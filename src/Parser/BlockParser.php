@@ -3454,6 +3454,7 @@ class BlockParser
             if (!preg_match('/^:(?: +(.*))?$/', $line, $matches)) {
                 break;
             }
+            $iterationStart = $i;
 
             // Collect all consecutive terms (multiple `: term` lines can share one definition)
             /** @var array<array{lines: array<string>, attributes: array<string, string>, sourceLine: int}> $terms */
@@ -3603,8 +3604,9 @@ class BlockParser
                     continue;
                 }
 
-                // Check for continuation marker `: +` - creates new dd for same term
-                if ($defLine === ': +') {
+                // Check for continuation marker `: +` - creates new dd for same term.
+                // Must match the term loop's check, which accepts any number of spaces.
+                if (preg_match('/^: +\+$/', $defLine)) {
                     $lazyState['paragraphOpen'] = false;
                     if ($defLines !== []) {
                         $allDefBlocks[] = ['lines' => $defLines, 'map' => $defLineMap];
@@ -3699,6 +3701,11 @@ class BlockParser
                     $def->setAttribute('data-source-line', (string)($defSourceLine + 1));
                 }
                 $defList->appendChild($def);
+            }
+
+            // A line neither loop consumed would restart this loop forever.
+            if ($i === $iterationStart) {
+                break;
             }
         }
 
