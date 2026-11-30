@@ -24,6 +24,13 @@ composer fuzz-strict
 php vendor/bin/php-fuzzer fuzz fuzz/target-strict.php fuzz/corpus/
 ```
 
+This target also varies the parser options. The first byte of each input is a
+bitmask: 1 `significantNewlines`, 2 `nestedBlocksInLists`, 4
+`blocksInterruptParagraphs`, 8 `nestedListsWithoutBlankLine`, 16
+`roundTripMode`, 32 `sourceLines`, 64 turns `sections` off, 128 `xhtml`. The
+rest of the input is the document. A crash file therefore reproduces with the
+same options.
+
 ## How It Works
 
 The fuzzer generates random inputs based on:
