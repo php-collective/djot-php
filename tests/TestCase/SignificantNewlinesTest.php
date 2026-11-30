@@ -535,4 +535,25 @@ DJOT;
         $this->assertInstanceOf(Paragraph::class, $children[0]);
         $this->assertInstanceOf(ListBlock::class, $children[1]);
     }
+
+    public function testWhitespaceOnlyLineInListRaisesNoWarning(): void
+    {
+        $converter = new DjotConverter(significantNewlines: true);
+        $errors = [];
+        set_error_handler(function (int $no, string $message) use (&$errors): bool {
+            $errors[] = $message;
+
+            return true;
+        });
+        try {
+            $spaces = $converter->convert("- a\n  \n  b\n");
+            $tab = $converter->convert("-\n\t");
+        } finally {
+            restore_error_handler();
+        }
+
+        $this->assertSame([], $errors);
+        $this->assertSame($converter->convert("- a\n\n  b\n"), $spaces);
+        $this->assertSame("<ul>\n<li>\n</li>\n</ul>\n", $tab);
+    }
 }

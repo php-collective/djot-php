@@ -5099,6 +5099,10 @@ class BlockParser
      */
     protected function startsNewBlockSignificant(string $line, ?array $lines = null, int $index = -1): bool
     {
+        if ($line === '') {
+            return false;
+        }
+
         // Use first-char switch to avoid unnecessary regex checks
         $first = $line[0];
 
