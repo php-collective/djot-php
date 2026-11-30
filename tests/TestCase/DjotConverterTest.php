@@ -717,6 +717,15 @@ DJOT;
         $this->assertSame(2, substr_count($result, '<dd>'));
     }
 
+    public function testDefinitionListContinuationMarkerWithExtraSpaces(): void
+    {
+        $result = $this->converter->convert(": a\n\n  one\n:   +\n\n  two\n");
+        $this->assertSame($this->converter->convert(": a\n\n  one\n: +\n\n  two\n"), $result);
+
+        // Used to loop forever, appending empty dd elements until memory ran out.
+        $this->assertSame("<p>x</p>\n<dl>\n<dd>\n</dd>\n</dl>\n", $this->converter->convert("x\n\n:  +"));
+    }
+
     public function testDefinitionListDlAttribute(): void
     {
         $djot = "{.vocabulary}\n: Term\n\n  Definition";
