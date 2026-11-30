@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Djot\Test;
 
 use Djot\DjotConverter;
+use Djot\Exception\ParseException;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 
@@ -255,6 +256,56 @@ class FuzzTest extends TestCase
             $result = $this->converter->convert($input);
             $this->assertIsString($result);
         }
+    }
+
+    /**
+     * Edge inputs under every parser option on its own and all of them at once.
+     * PHP warnings and notices count as failures, and so do hangs (they hit the memory limit).
+     */
+    public function testEdgeInputsAcrossOptionsRaiseNoWarnings(): void
+    {
+        $options = ['significantNewlines', 'nestedBlocksInLists', 'blocksInterruptParagraphs', 'nestedListsWithoutBlankLine', 'roundTripMode', 'strict', 'sourceLines', 'xhtml'];
+        $configs = [[], ['sections' => false], array_fill_keys($options, true)];
+        foreach ($options as $option) {
+            $configs[] = [$option => true];
+        }
+
+        $markers = ['-', '* ', '1.', '>', ':', ': +', ':  +', '|', ':::', '```', '{', '[^a]:', '#'];
+        $inputs = [];
+        foreach ($markers as $marker) {
+            foreach (['- a', '> a', ': a', '[^a]: a', 'a'] as $before) {
+                foreach (["\n", "\n  \n", "\n\t\n", "\r\n  \r\n"] as $between) {
+                    $inputs[] = $before . $between . $marker;
+                    $inputs[] = $before . $between . '  ' . $marker . "\n  b\n";
+                }
+            }
+        }
+
+        $errors = [];
+        set_error_handler(function (int $no, string $message, string $file, int $line) use (&$errors): bool {
+            $errors[] = $message . ' at ' . basename($file) . ':' . $line;
+
+            return true;
+        });
+        try {
+            foreach ($configs as $config) {
+                $converter = new DjotConverter(...$config);
+                foreach ($inputs as $input) {
+                    try {
+                        $converter->convert($input);
+                    } catch (ParseException) {
+                        // Strict mode rejects some of these inputs by design.
+                    }
+                    if ($errors !== []) {
+                        $this->fail(json_encode($config) . ' ' . json_encode($input) . ': ' . $errors[0]);
+                    }
+                }
+            }
+        } finally {
+            restore_error_handler();
+        }
+
+        $this->assertSame([], $errors);
     }
 
     // ==================== Pathological Patterns ====================
