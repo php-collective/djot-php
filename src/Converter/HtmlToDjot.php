@@ -2618,7 +2618,8 @@ class HtmlToDjot
         // `]` is escaped alongside `[` so that a literal bracket in text never
         // closes an enclosing link/span label early on the next parse. Structural
         // `]` emitted by child-element processors is not text and is unaffected.
-        $escaped = preg_replace('/[\\\\`*\[\]{~^<]/', '\\\\$0', $text) ?? $text;
+        // `}` too: after a quote it forms a forced closer (`"}`) that eats the brace.
+        $escaped = preg_replace('/[\\\\`*\[\]{}~^<]/', '\\\\$0', $text) ?? $text;
         $firstPunctuation = true;
         $escaped = preg_replace_callback(
             '/\x{2014}|\x{2013}|\x{2026}|---|--|\.\.\./u',
