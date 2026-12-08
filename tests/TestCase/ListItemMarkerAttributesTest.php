@@ -305,4 +305,15 @@ class ListItemMarkerAttributesTest extends TestCase
 
         $this->assertStringContainsString('<li class="c">', $this->converter->convert($source));
     }
+
+    /**
+     * A list marker needs a space unless a valid attribute block follows it, so
+     * `-{-}` or `2.{+}` stay paragraph text, as in djot.js.
+     */
+    public function testInvalidMarkerAttributeIsNotAListItem(): void
+    {
+        foreach (['-{-}', '*{1}', '+{+}', '-{=}', '2.{+}'] as $source) {
+            $this->assertSame('<p>' . $source . "</p>\n", $this->converter->convert($source));
+        }
+    }
 }
