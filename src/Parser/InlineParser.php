@@ -2014,8 +2014,10 @@ class InlineParser
             }
         }
         // An unmatched double quote is a left one, as in djot.js; forced quotes keep their direction.
+        // It also opens, so a later `"` can close it (`foo"bar"` gives foo“bar”).
         if ($quote === '"' && !$opening && $forced === null && $this->doubleQuoteOpeners === []) {
             $glyph = $this->openDoubleQuote;
+            $opening = true;
         }
         $this->flushText($parent, $buffer, true);
         $buffer = '';
