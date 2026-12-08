@@ -2567,7 +2567,7 @@ class BlockParser
                             $subRaw[] = $subLine;
                             $sawBlankLine = false;
                             $i++;
-                        } elseif ($lineIndent <= $baseIndent) {
+                        } else {
                             // Line is at or before base indent - check if it starts a new block or list item
                             $trimmedLine = ltrim($subLine);
                             // After a blank line, content dropping back to base indent
@@ -2599,9 +2599,6 @@ class BlockParser
                             $subRaw[] = null;
                             $sawBlankLine = false;
                             $i++;
-                        } else {
-                            // End of list
-                            break;
                         }
                     }
                     // Remove trailing blank lines from subLines
@@ -3574,8 +3571,7 @@ class BlockParser
             // If term started with code fence, add it to definition content
             if ($codeFenceInfo !== null) {
                 $defLines[] = $codeFenceInfo;
-                $lastTerm = end($terms);
-                $defLineMap[] = $lastTerm === false ? -1 : $lastTerm['sourceLine'];
+                $defLineMap[] = $terms[array_key_last($terms)]['sourceLine'];
             }
 
             $lazyState = [
