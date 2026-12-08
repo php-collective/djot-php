@@ -6,6 +6,7 @@ namespace Djot\Parser\Block;
 
 use Djot\Node\Block\ListBlock;
 use Djot\Node\Block\ListItem;
+use Djot\Parser\Utility\AttributeParser;
 
 /**
  * Parser for list blocks (bullet, ordered, task lists).
@@ -247,6 +248,14 @@ class ListParser
     private function matchMarker(string $pattern, string $line, ?array &$matches): ?string
     {
         if (!preg_match($pattern, $line, $matches)) {
+            return null;
+        }
+        // Without a space after the marker only a valid attribute block makes it a
+        // marker: `-{.a}` is an item, `-{-}` and `*{1}` stay paragraph text.
+        if (
+            preg_match('/\{([^{}]+)\}/', $matches[0], $attrs) === 1
+            && !AttributeParser::isValid($attrs[1])
+        ) {
             return null;
         }
 
