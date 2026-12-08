@@ -55,4 +55,30 @@ class SingleQuoteMatchingTest extends TestCase
 
         $this->assertStringContainsString($expected, $html);
     }
+
+    /**
+     * @return array<string, array{string, string}>
+     */
+    public static function precedenceProvider(): array
+    {
+        return [
+            'double quote closes before emphasis' => ['"_"_', '“_”_'],
+            'explicit single quote closes before emphasis' => ["{'_'}_", '‘_’_'],
+            'explicit double quote closes before subscript' => ['{"~"}~', '“~”~'],
+            'quote closes before highlight' => ['"{="=}', '“{=”=}'],
+            'escaped brace inside quote' => ["'*\\{'*", '‘*{’*'],
+            'closest emphasis opener' => ['{_{_`x`_}', '{_<em><code>x</code></em>'],
+            'closest highlight opener' => ['{={=`x`=}', '{=<mark><code>x</code></mark>'],
+            'explicit quote stays open at plain closer' => ['{"+"', '“+“'],
+            'explicit quote stays open across code' => ['{"`x`"', '“<code>x</code>“'],
+            'quote pair stays in braced span' => ['{="=}{="', '<mark>“</mark>{=“'],
+            'quoted opener cannot steal outer braced closer' => ['{+hello "{+world"+}', '<ins>hello “{+world”</ins>'],
+        ];
+    }
+
+    #[DataProvider('precedenceProvider')]
+    public function testQuotePrecedence(string $input, string $expected): void
+    {
+        $this->assertSame("<p>{$expected}</p>\n", (new DjotConverter())->convert($input . "\n"));
+    }
 }
