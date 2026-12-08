@@ -85,6 +85,17 @@ class HtmlToDjotEscapeTest extends TestCase
     }
 
     /**
+     * A quote followed by `}` is Djot's forced closing quote and eats the brace,
+     * so `{"a"}` lost its `}`. Smart quotes still curl, the brace must survive.
+     */
+    public function testClosingBraceAfterQuoteSurvives(): void
+    {
+        $djot = $this->converter->convert('<p>json {"k": 1} and {\'a\'}</p>');
+
+        $this->assertSame("<p>json {\u{201C}k\u{201D}: 1} and {\u{2018}a\u{2019}}</p>", trim($this->renderer->convert($djot)));
+    }
+
+    /**
      * Djot emphasis works intraword, so unescaped `snake_case_names` would
      * re-parse as snake<em>case</em>names.
      */
