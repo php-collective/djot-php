@@ -124,6 +124,9 @@ final class BorrowedHtmlLayout
     {
         return (strlen($source) <= self::MAX_SOURCE_BYTES || $this->largePlainSource($source))
             && $this->eligibleText($source)
+            // A quote pair can close over a delimiter; the inline parser decides. Intraword apostrophes cannot.
+            && !(strpbrk($source, '_*^~') !== false
+                && preg_match('/"|(?<![\p{L}\p{N}])\'|\'(?![\p{L}\p{N}])/u', $source) === 1)
             && !str_starts_with($source, '---')
             && !str_contains($source, '[^')
             && !str_contains($source, '^[')

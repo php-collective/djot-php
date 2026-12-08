@@ -202,6 +202,23 @@ class InlineParser
      */
     private array $bracedClosers = [];
 
+    /**
+     * @var array<string, array<int, int>>
+     */
+    private array $bracedCloserByOpener = [];
+
+    private ?string $quotePairText = null;
+
+    /**
+     * @var array<int, int>
+     */
+    private array $quotePairEnds = [];
+
+    /**
+     * @var array<int, true>
+     */
+    private array $quotePairsWithDelimiters = [];
+
     private ?string $terminatorText = null;
 
     /**
@@ -264,6 +281,21 @@ class InlineParser
      * @var array<\Djot\Node\Inline\Text>
      */
     private array $doubleQuoteOpeners = [];
+
+    /**
+     * @var array<\Djot\Node\Inline\Text>
+     */
+    private array $explicitDoubleQuoteOpeners = [];
+
+    /**
+     * @var list<int>
+     */
+    private array $explicitSingleQuoteDepths = [];
+
+    /**
+     * @var list<int>
+     */
+    private array $explicitDoubleQuoteDepths = [];
 
     /**
      * @var array<\Djot\Node\Inline\Text>
@@ -388,6 +420,9 @@ class InlineParser
         $this->singleQuoteOpen = false;
         $this->demoteSingleQuote = false;
         $this->doubleQuoteOpeners = [];
+        $this->explicitDoubleQuoteOpeners = [];
+        $this->explicitSingleQuoteDepths = [];
+        $this->explicitDoubleQuoteDepths = [];
         $this->singleQuoteOpeners = [];
         $this->lastQuoteEnd = -1;
         $this->lastQuoteContext = '';
@@ -452,6 +487,13 @@ class InlineParser
         $outerDelimiterText = $this->delimiterScanText;
         $outerDelimiterFailures = $this->delimiterNoCloseFrom;
         $outerDelimiterRuns = $this->openingDelimiterRuns;
+        $outerQuotePairText = $this->quotePairText;
+        $outerQuotePairEnds = $this->quotePairEnds;
+        $outerQuotePairsWithDelimiters = $this->quotePairsWithDelimiters;
+        $outerBracedCloserByOpener = $this->bracedCloserByOpener;
+        $outerDoubleQuoteCount = count($this->doubleQuoteOpeners);
+        $outerExplicitSingleCount = count($this->explicitSingleQuoteDepths);
+        $outerExplicitDoubleCount = count($this->explicitDoubleQuoteDepths);
         $outerAttributeText = $this->attributeScanText;
         $outerAttributeEnds = $this->attributeEnds;
         $outerInvalidAttributes = $this->invalidAttributeStarts;
@@ -482,6 +524,20 @@ class InlineParser
             $this->delimiterScanText = $outerDelimiterText;
             $this->delimiterNoCloseFrom = $outerDelimiterFailures;
             $this->openingDelimiterRuns = $outerDelimiterRuns;
+            $this->quotePairText = $outerQuotePairText;
+            $this->quotePairEnds = $outerQuotePairEnds;
+            $this->quotePairsWithDelimiters = $outerQuotePairsWithDelimiters;
+            $this->bracedCloserByOpener = $outerBracedCloserByOpener;
+            // Keep the measured direction of a lone quote in emphasis (PR #304).
+            if (count($this->doubleQuoteOpeners) > $outerDoubleQuoteCount && !($parent instanceof Emphasis && $text === '"')) {
+                array_splice($this->doubleQuoteOpeners, $outerDoubleQuoteCount);
+            }
+            if (count($this->explicitSingleQuoteDepths) > $outerExplicitSingleCount) {
+                array_splice($this->explicitSingleQuoteDepths, $outerExplicitSingleCount);
+            }
+            if (count($this->explicitDoubleQuoteDepths) > $outerExplicitDoubleCount) {
+                array_splice($this->explicitDoubleQuoteDepths, $outerExplicitDoubleCount);
+            }
             $this->attributeScanText = $outerAttributeText;
             $this->attributeEnds = $outerAttributeEnds;
             $this->invalidAttributeStarts = $outerInvalidAttributes;
@@ -863,7 +919,7 @@ class InlineParser
                     continue;
                 }
                 $literalBrace = $pos;
-                $literalEnd = $this->failedAttributeLiteralEnd($text, $pos);
+                $literalEnd = $nextChar === '-' ? $pos + 1 : $this->failedAttributeLiteralEnd($text, $pos);
                 if ($literalEnd > $pos + 1) {
                     $textBuffer .= substr($text, $pos, $literalEnd - $pos);
                     $pos = $literalEnd;
@@ -1585,12 +1641,129 @@ class InlineParser
         return null;
     }
 
+    private function quotePairEnd(string $text, int $pos): ?int
+    {
+        if ($this->quotePairText !== $text) {
+            $this->quotePairText = $text;
+            $this->quotePairEnds = [];
+            $this->quotePairsWithDelimiters = [];
+            $this->bracedCloserByOpener = [];
+            if (strpbrk($text, "\"'{") === false) {
+                return null;
+            }
+            $length = strlen($text);
+            $openerTypes = [];
+            $openerPositions = [];
+            $openerEnds = [];
+            $openerDelimiters = [];
+            $openerPrevious = [];
+            $lastByType = [];
+            $delimiterCount = 0;
+            $lastBracket = strrpos($text, ']');
+            for ($i = 0; $i < $length; $i++) {
+                $char = $text[$i];
+                if ($char === '\\') {
+                    $i++;
+
+                    continue;
+                }
+                if ($char === '`') {
+                    $end = $this->findVerbatimEnd($text, $i);
+                    if ($end !== null) {
+                        $i = $end - 1;
+
+                        continue;
+                    }
+                }
+                if ($char === '[' && ($text[$i + 1] ?? '') === '^' && $lastBracket !== false && $lastBracket > $i + 2) {
+                    $end = strpos($text, ']', $i + 2);
+                    if ($end !== false && $end > $i + 2) {
+                        $i = $end;
+
+                        continue;
+                    }
+                }
+                $explicitOpen = $char === '{' && isset($text[$i + 1]) && str_contains("_*^~+=-\"'", $text[$i + 1]);
+                if ($explicitOpen) {
+                    $i++;
+                    $char = $text[$i];
+                } elseif (!str_contains("_*^~+=-\"'", $char)) {
+                    continue;
+                }
+                $explicitClose = !$explicitOpen && ($text[$i + 1] ?? '') === '}';
+                if ($char === '-' && !$explicitOpen && !$explicitClose) {
+                    $runEnd = $i + strspn($text, '-', $i);
+                    $i = ($text[$runEnd] ?? '') === '}' ? $runEnd - 2 : $runEnd - 1;
+
+                    continue;
+                }
+                if (str_contains('_*^~', $char) || ($explicitOpen && $char === '=')) {
+                    $delimiterCount++;
+                }
+                if (str_contains('+=-', $char) && !$explicitOpen && !$explicitClose) {
+                    continue;
+                }
+                $previous = $text[$i - 1] ?? '';
+                $next = $text[$i + 1] ?? '';
+                $canClose = $explicitClose || (!$explicitOpen && ($i === 0 || !ctype_space($previous)));
+                $type = ($explicitOpen || $explicitClose ? '{' : '') . $char;
+                $matching = $canClose ? ($lastByType[$type] ?? null) : null;
+                if ($matching !== null && $openerEnds[$matching] !== $i - 1) {
+                    $start = $openerPositions[$matching];
+                    if ($char === '"' || $char === "'") {
+                        if ($delimiterCount > $openerDelimiters[$matching]) {
+                            $this->quotePairsWithDelimiters[$i] = true;
+                        }
+                        // Each byte is assigned once, including bytes in nested pairs.
+                        for ($at = $start + 1; $at <= $i; $at++) {
+                            if (isset($this->quotePairEnds[$at])) {
+                                $at = $this->quotePairEnds[$at];
+                            } else {
+                                $this->quotePairEnds[$at] = $i;
+                            }
+                        }
+                    } elseif ($explicitClose) {
+                        $this->bracedCloserByOpener[$char][$start] = $i;
+                    }
+                    for ($j = count($openerTypes) - 1; $j >= $matching; $j--) {
+                        $lastByType[$openerTypes[$j]] = $openerPrevious[$j];
+                    }
+                    array_splice($openerTypes, $matching);
+                    array_splice($openerPositions, $matching);
+                    array_splice($openerEnds, $matching);
+                    array_splice($openerDelimiters, $matching);
+                    array_splice($openerPrevious, $matching);
+
+                    if ($explicitClose) {
+                        $i++;
+                    }
+
+                    continue;
+                }
+                $singleCanOpen = $char !== "'" || $i === 0 || str_contains(" \t\r\n\"'-([", $previous);
+                if ($explicitOpen || (!$explicitClose && $next !== '' && !ctype_space($next) && $singleCanOpen)) {
+                    $openerPrevious[] = $lastByType[$type] ?? null;
+                    $lastByType[$type] = count($openerTypes);
+                    $openerTypes[] = $type;
+                    $openerPositions[] = $explicitOpen ? $i - 1 : $i;
+                    $openerEnds[] = $i;
+                    $openerDelimiters[] = $delimiterCount;
+                }
+                if ($explicitClose) {
+                    $i++;
+                }
+            }
+        }
+
+        return $this->quotePairEnds[$pos] ?? null;
+    }
+
     /**
      * Parse delimited inline elements like _emphasis_ or *strong*
      *
-     * @param string $delimiter
-     * @param int $pos
      * @param string $text
+     * @param int $pos
+     * @param string $delimiter
      * @param class-string<\Djot\Node\Node> $nodeClass
      *
      * @return array{node: \Djot\Node\Node, pos: int}|null
@@ -1739,6 +1912,10 @@ class InlineParser
                 $after = $text[$searchPos + 1] ?? ' ';
                 $lastOpener = $openers[count($openers) - 1];
                 $canClose = !ctype_space($before) && $after !== '}' && $lastOpener !== $searchPos - 1;
+                $quoteEnd = $this->quotePairEnd($text, $pos);
+                if ($quoteEnd !== null && $quoteEnd < $searchPos) {
+                    break;
+                }
                 if ($canClose) {
                     $closingRunEnd = $searchPos + strspn($text, $delimiter, $searchPos);
                     $closerCount = $closingRunEnd - $searchPos;
@@ -1879,7 +2056,9 @@ class InlineParser
         if (!$this->hasTerminatorAfter($text, $marker . '}', $pos + 2)) {
             return null;
         }
-        $searchPos = $this->findBracedCloser($text, $marker, $pos + 2);
+        // Build the cached opener-to-closer index before selecting this opener.
+        $this->findBracedCloser($text, $marker, $pos + 2);
+        $searchPos = $this->bracedCloserByOpener[$marker][$pos] ?? null;
         // A closer right after the opener closes no span (`{==}`); a later one may.
         if ($searchPos === $pos + 2) {
             $searchPos = $this->findBracedCloser($text, $marker, $pos + 3);
@@ -2008,6 +2187,12 @@ class InlineParser
             $opening = false;
         }
         $opening = $forced ?? $opening;
+        if ($forced === null && $opening && ($quote === '"' ? $this->doubleQuoteOpeners !== [] : $this->singleQuoteOpeners !== [])) {
+            $this->quotePairEnd($text, $pos);
+            if (isset($this->quotePairsWithDelimiters[$pos])) {
+                $opening = false;
+            }
+        }
         $apostrophe = false;
         $closesSpan = $forced === false || !$space($prev);
         $glyph = $opening ? $this->openDoubleQuote : $this->closeDoubleQuote;
@@ -2052,10 +2237,29 @@ class InlineParser
         $node = new Text($glyph);
         $parent->appendChild($node);
         if ($quote === '"') {
-            if ($opening) {
+            if ($forced === true) {
+                $this->explicitDoubleQuoteOpeners[] = $node;
+                $this->explicitDoubleQuoteDepths[] = count($this->doubleQuoteOpeners);
+            } elseif ($forced === false) {
+                array_pop($this->explicitDoubleQuoteOpeners);
+                $depth = array_pop($this->explicitDoubleQuoteDepths);
+                if ($depth !== null && count($this->doubleQuoteOpeners) > $depth) {
+                    array_splice($this->doubleQuoteOpeners, $depth);
+                }
+            } elseif ($opening) {
                 $this->doubleQuoteOpeners[] = $node;
             } else {
                 array_pop($this->doubleQuoteOpeners);
+            }
+        } elseif ($forced === true) {
+            $this->explicitSingleQuoteDepths[] = count($this->doubleQuoteOpeners);
+        } elseif ($forced === false) {
+            $depth = array_pop($this->explicitSingleQuoteDepths);
+            if ($depth !== null && count($this->doubleQuoteOpeners) > $depth) {
+                array_splice($this->doubleQuoteOpeners, $depth);
+            }
+            if ($depth === null) {
+                array_pop($this->singleQuoteOpeners);
             }
         } elseif (!$opening) {
             // djot.js lets an apostrophe inside a word close an open single quote too.
@@ -2064,7 +2268,7 @@ class InlineParser
                 $this->singleQuoteOpen = false;
                 $this->singleQuoteOpener = null;
             }
-        } elseif (!$apostrophe && $forced === null) {
+        } elseif (!$apostrophe) {
             $this->singleQuoteOpeners[] = $node;
         }
         if ($apostrophe) {
@@ -2360,6 +2564,7 @@ class InlineParser
      */
     private function findBracedCloser(string $text, string $marker, int $pos): ?int
     {
+        $this->quotePairEnd($text, $pos);
         if ($this->bracedCloserText !== $text) {
             $this->bracedCloserText = $text;
             $this->bracedClosers = [];
