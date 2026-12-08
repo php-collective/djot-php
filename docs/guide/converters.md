@@ -228,7 +228,8 @@ echo "Hello";
   next parse. Text such as `a *b* c`, a leading `- item`, or `[text](url)` that
   came from outside Djot (a WYSIWYG editor, CMS export, or pasted HTML) stays
   literal instead of being re-interpreted as emphasis, a list, or a link.
-  Intraword underscores (`snake_case`) are left untouched, and verbatim contexts
+  Underscores are escaped everywhere, including intraword (`snake\_case`),
+  because Djot emphasis works inside words. Verbatim contexts
   (`<pre>`/code) are never escaped.
 - Preserves whitespace inside `<pre>` blocks
 - Detects code language from `class="language-xxx"` attribute
