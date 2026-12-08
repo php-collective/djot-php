@@ -99,6 +99,38 @@ class InlineParityTest extends TestCase
                 "a----}\n",
                 "<p>a—-}</p>\n",
             ],
+            'Unclosed delete opener before two more hyphens' => [
+                '{---',
+                "<p>{-–</p>\n",
+            ],
+            'Unclosed delete opener before one more hyphen' => [
+                '{--_',
+                "<p>{--_</p>\n",
+            ],
+            'Unclosed delete opener before a smart quote' => [
+                '{--"',
+                "<p>{--“</p>\n",
+            ],
+            'Unclosed delete opener after code' => [
+                '`x`{---',
+                "<p><code>x</code>{-–</p>\n",
+            ],
+            'Unclosed delete opener across a line break' => [
+                "{--\né",
+                "<p>{--\né</p>\n",
+            ],
+            'Unclosed delete opener before a colon' => [
+                '{--:',
+                "<p>{--:</p>\n",
+            ],
+            'Unclosed delete opener before a heading marker' => [
+                "{--\n=",
+                "<p>{--\n=</p>\n",
+            ],
+            'Closed delete with a hyphen in its content' => [
+                '{---}',
+                "<p><del>-</del></p>\n",
+            ],
             'F25 comment-only attribute with a blank' => [
                 "{ %}\npara\n",
                 "<p>para</p>\n",
