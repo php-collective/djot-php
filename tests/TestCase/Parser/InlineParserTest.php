@@ -166,6 +166,33 @@ class InlineParserTest extends TestCase
         $this->assertSame('smile', $symbol->getName());
     }
 
+    public function testSymbolConsumesDashesAndEmphasisDelimiters(): void
+    {
+        $converter = new DjotConverter();
+        $this->assertSame("<p>:--:</p>\n", $converter->convert(':--:'));
+        $this->assertSame("<p>_:_:</p>\n", $converter->convert('_:_:'));
+
+        $symbol = $this->getFirstChild($this->parseInline(':a+b:'));
+        $this->assertInstanceOf(Symbol::class, $symbol);
+        $this->assertSame('a+b', $symbol->getName());
+    }
+
+    public function testUnclosedNestedReferenceBracketsStayLiteral(): void
+    {
+        $converter = new DjotConverter();
+        $this->assertSame("<p>[][[]</p>\n", $converter->convert('[][[]'));
+        $this->assertSame("<p>[a][[b]]</p>\n", $converter->convert('[a][[b]]'));
+        $this->assertSame(
+            "<p><a href=\"/url\">x</a></p>\n",
+            $converter->convert("[x][a`[b`c]\n\n[a`[b`c]: /url\n"),
+        );
+        $this->assertSame(
+            "<p><a href=\"/url\">x</a></p>\n",
+            $converter->convert("[x][a<https://a[b>c]\n\n[a<https://a[b>c]: /url\n"),
+        );
+        $this->assertStringStartsWith('<p>[x][a<code>b</code>[c]]</p>', $converter->convert("[x][a`b`[c]]\n\n[a`b`[c]]: /url\n"));
+    }
+
     public function testParseMath(): void
     {
         $para = $this->parseInline('$`x^2`');

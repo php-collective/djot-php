@@ -140,6 +140,12 @@ class BlockParserTest extends TestCase
         $this->assertSame("echo 'hello';\n", $codeBlock->getContent());
     }
 
+    public function testBacktickInFenceLanguageKeepsLineInline(): void
+    {
+        $converter = new DjotConverter();
+        $this->assertSame("<p><code>x`</code></p>\n", $converter->convert('```x`'));
+    }
+
     public function testParseCodeBlockWithTildes(): void
     {
         $doc = $this->parser->parse("~~~\ncode\n~~~");

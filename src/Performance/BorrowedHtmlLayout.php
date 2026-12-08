@@ -569,7 +569,7 @@ final class BorrowedHtmlLayout
                         return null;
                     }
                     $key = substr($text, $labelEnd + 2, $close - $labelEnd - 2);
-                    if ($key === '' || $key !== trim($key) || str_contains($key, '  ')) {
+                    if ($key === '' || $key !== trim($key) || str_contains($key, '  ') || str_contains($key, '[')) {
                         return null;
                     }
                     $href = $definitions[$key]['href'] ?? null;
@@ -654,7 +654,7 @@ final class BorrowedHtmlLayout
                 $direct = ($match[6][0] ?? '') !== '';
                 $label = $direct ? ($match[5][0] ?? '') : ($match[7][0] ?? '');
                 $key = $match[8][0] ?? '';
-                if (!$direct && ($key !== trim($key) || str_contains($key, '  '))) {
+                if (!$direct && ($key !== trim($key) || str_contains($key, '  ') || str_contains($key, '['))) {
                     return false;
                 }
                 $href = $direct ? ($match[6][0] ?? '') : ($definitions[$match[8][0] ?? '']['href'] ?? null);
