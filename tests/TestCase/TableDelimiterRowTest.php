@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Djot\Test\TestCase;
 
 use Djot\DjotConverter;
+use Djot\Parser\BlockParser;
 use PHPUnit\Framework\TestCase;
 
 /**
@@ -52,5 +53,29 @@ class TableDelimiterRowTest extends TestCase
 
         $this->assertStringNotContainsString('<th>', $result);
         $this->assertStringContainsString('<td>H</td>', $result);
+    }
+
+    public function testLonePipeIsParagraph(): void
+    {
+        $this->assertSame("<p>|</p>\n", $this->converter->convert("|\n"));
+        $this->assertSame("<p>|</p>\n", (new DjotConverter(parser: new BlockParser()))->convert("|\n"));
+    }
+
+    public function testEscapedBacktickStaysInTableCell(): void
+    {
+        $expected = "<table>\n<tr>\n<td>`</td>\n</tr>\n</table>\n";
+        $input = "|\\`|\n";
+
+        $this->assertSame($expected, $this->converter->convert($input));
+        $this->assertSame($expected, (new DjotConverter(parser: new BlockParser()))->convert($input));
+    }
+
+    public function testBackslashDoesNotEscapeBacktickInsideCodeCell(): void
+    {
+        $expected = "<table>\n<tr>\n<td><code>a\\</code></td>\n</tr>\n</table>\n";
+        $input = "|`a\\`|\n";
+
+        $this->assertSame($expected, $this->converter->convert($input));
+        $this->assertSame($expected, (new DjotConverter(parser: new BlockParser()))->convert($input));
     }
 }

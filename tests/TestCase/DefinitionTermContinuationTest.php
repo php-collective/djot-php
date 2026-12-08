@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Djot\Test\TestCase;
 
 use Djot\DjotConverter;
+use Djot\Parser\BlockParser;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 
@@ -26,6 +27,18 @@ class DefinitionTermContinuationTest extends TestCase
     public static function casesProvider(): array
     {
         return [
+            'empty term ends before unindented paragraph' => [
+                ":\na",
+                "<dl>\n<dt></dt>\n<dd>\n</dd>\n</dl>\n<p>a</p>\n",
+            ],
+            'empty term continues on an indented line' => [
+                ":\n a\nb",
+                "<dl>\n<dt>a\nb</dt>\n<dd>\n</dd>\n</dl>\n",
+            ],
+            'spaced empty term ends before unindented paragraph' => [
+                ":  \na",
+                "<dl>\n<dt></dt>\n<dd>\n</dd>\n</dl>\n<p>a</p>\n",
+            ],
             'unindented line' => [
                 ": t\ntail",
                 "<dl>\n<dt>t\ntail</dt>\n<dd>\n</dd>\n</dl>\n",
@@ -51,5 +64,12 @@ class DefinitionTermContinuationTest extends TestCase
                 "<dl>\n<dt>t</dt>\n<dd>\n<p>def</p>\n</dd>\n</dl>\n",
             ],
         ];
+    }
+
+    public function testEmptyTermContinuationKeepsMarkerSourceLine(): void
+    {
+        $converter = new DjotConverter(parser: new BlockParser(trackSourceLines: true), sourceLines: true);
+
+        $this->assertStringContainsString('<dt data-source-line="1">a</dt>', $converter->convert(":\n a\n"));
     }
 }

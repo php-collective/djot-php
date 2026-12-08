@@ -825,7 +825,7 @@ final class BorrowedHtmlLayout
         $i = $start;
         while (isset($lines[$i]) && str_starts_with($lines[$i], '|')) {
             $line = $lines[$i];
-            if (!str_ends_with($line, '|') || str_contains($line, '\\|')) {
+            if (strlen($line) < 2 || !str_ends_with($line, '|') || str_contains($line, '\\|')) {
                 return null;
             }
             $cells = explode('|', substr($line, 1, -1));
