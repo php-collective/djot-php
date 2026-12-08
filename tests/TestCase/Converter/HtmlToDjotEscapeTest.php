@@ -96,18 +96,16 @@ class HtmlToDjotEscapeTest extends TestCase
     }
 
     /**
-     * Intraword underscores (`snake_case`) are literal in Djot and must not be
-     * escaped: emitting `snake\_case` is correct but noisy, and import output is
-     * full of identifiers, filenames and URLs that would otherwise be peppered
-     * with backslashes. Asterisks get no such exemption (Djot emphasis works
-     * intraword), nor do sub/superscript markers (`H~2~O` is a real subscript).
+     * Djot emphasis works intraword, so unescaped `snake_case_names` would
+     * re-parse as snake<em>case</em>names.
      */
-    public function testIntrawordUnderscoreIsNotEscaped(): void
+    public function testIntrawordUnderscoreIsEscaped(): void
     {
-        $this->assertSame(
-            'use snake_case and SCREAMING_CASE here',
-            trim($this->converter->convert('<p>use snake_case and SCREAMING_CASE here</p>')),
-        );
+        $html = '<p>use snake_case_names and SCREAMING_CASE here</p>';
+        $djot = $this->converter->convert($html);
+
+        $this->assertSame('use snake\_case\_names and SCREAMING\_CASE here', trim($djot));
+        $this->assertSame($html, trim($this->renderer->convert($djot)));
     }
 
     public function testBoundaryUnderscoreStillEscaped(): void

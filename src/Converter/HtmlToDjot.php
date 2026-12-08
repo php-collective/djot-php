@@ -2639,10 +2639,9 @@ class HtmlToDjot
             $escaped,
         ) ?? $escaped;
 
-        // Underscores only delimit emphasis at word boundaries; intraword `_`
-        // (snake_case, SCREAMING_CASE, file_name) is literal in Djot, so leave
-        // it unescaped to keep imported identifiers and URLs readable.
-        $escaped = preg_replace('/(?<![\p{L}\p{N}])_|_(?![\p{L}\p{N}])/u', '\\\\$0', $escaped) ?? $escaped;
+        // Djot emphasis works intraword (`snake_case_names` parses as
+        // snake<em>case</em>names), so every `_` is escaped.
+        $escaped = str_replace('_', '\\_', $escaped);
 
         if ($atLineStart) {
             $escaped = $this->escapeLeadingBlockMarker($escaped);

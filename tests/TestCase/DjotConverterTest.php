@@ -2737,6 +2737,12 @@ DJOT;
         $this->assertStringContainsString("\u{201C}\u{2018}Shelob\u{2019}", $result);
     }
 
+    public function testSmartQuotesIntrawordDoubleQuotesPair(): void
+    {
+        $this->assertSame("<p>foo\u{201C}bar\u{201D}baz</p>\n", $this->converter->convert('foo"bar"baz'));
+        $this->assertSame("<p>a\u{201C}b\u{201D}c\u{201C}d\u{201D}e</p>\n", $this->converter->convert('a"b"c"d"e'));
+    }
+
     public function testMultipleDashes(): void
     {
         $djot = 'Single - dash, double -- dash, triple --- dash, quad ---- dash';
