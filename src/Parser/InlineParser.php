@@ -2186,6 +2186,10 @@ class InlineParser
         ) {
             $opening = false;
         }
+        // An unforced quote after `{` follows an escaped brace, which is plain text: it may close.
+        if ($forced === null && $prev === '{' && ($quote === '"' ? $this->doubleQuoteOpeners : $this->singleQuoteOpeners) !== []) {
+            $opening = false;
+        }
         $opening = $forced ?? $opening;
         if ($forced === null && $opening && ($quote === '"' ? $this->doubleQuoteOpeners !== [] : $this->singleQuoteOpeners !== [])) {
             $this->quotePairEnd($text, $pos);

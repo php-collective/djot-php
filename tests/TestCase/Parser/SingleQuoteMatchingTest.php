@@ -73,6 +73,10 @@ class SingleQuoteMatchingTest extends TestCase
             'explicit quote stays open across code' => ['{"`x`"', '“<code>x</code>“'],
             'quote pair stays in braced span' => ['{="=}{="', '<mark>“</mark>{=“'],
             'quoted opener cannot steal outer braced closer' => ['{+hello "{+world"+}', '<ins>hello “{+world”</ins>'],
+            'double quote closes after escaped brace' => ['"a\\{"', '“a{”'],
+            'single quote closes after escaped brace' => ["'a\\{'", '‘a{’'],
+            'escaped brace before an opening quote' => ['\\{"a"\\}', '{“a”}'],
+            'quote after escaped brace closes, a later one opens' => ['"a\\{"a"', '“a{”a“'],
         ];
     }
 
