@@ -200,7 +200,7 @@ class TableParser
             $char = $line[$i];
 
             // Track code spans (backticks)
-            if ($char === '`' && !$inCode) {
+            if ($char === '`' && !$this->isEscapedBacktick($line, $i) && !$inCode) {
                 // Count backticks for code span opener
                 $backtickCount = 1;
                 while ($i + $backtickCount < $length && $line[$i + $backtickCount] === '`') {
@@ -351,7 +351,7 @@ class TableParser
             }
             $char = $line[$i];
 
-            if ($char === '`' && !$inCode) {
+            if ($char === '`' && !$this->isEscapedBacktick($line, $i) && !$inCode) {
                 $backtickCount = 1;
                 while ($i + $backtickCount < $length && $line[$i + $backtickCount] === '`') {
                     $backtickCount++;
@@ -675,7 +675,7 @@ class TableParser
             $char = $line[$i];
 
             // Track code spans
-            if ($char === '`' && !$inCode) {
+            if ($char === '`' && !$this->isEscapedBacktick($line, $i) && !$inCode) {
                 $backtickCount = 1;
                 while ($i + $backtickCount < $length && $line[$i + $backtickCount] === '`') {
                     $backtickCount++;
@@ -708,6 +708,16 @@ class TableParser
 
         // The line ends with | outside code span if the last | is at the end and not escaped
         return $lastPipeOutsideCode === $length - 1 && ($line[$length - 2] ?? '') !== '\\';
+    }
+
+    private function isEscapedBacktick(string $line, int $position): bool
+    {
+        $backslashes = 0;
+        while ($position > 0 && $line[--$position] === '\\') {
+            $backslashes++;
+        }
+
+        return $backslashes % 2 === 1;
     }
 
     /**

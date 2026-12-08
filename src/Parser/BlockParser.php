@@ -3497,11 +3497,14 @@ class BlockParser
                 $termAttributes = [];
                 $i++;
 
-                // The term is a paragraph: it runs to a blank line, and an
-                // unindented line continues it unless it opens a block.
+                // The term is a paragraph: it runs to a blank line, and an unindented
+                // line continues it unless it opens a block or the term is still empty.
                 while ($i < $count) {
                     $nextLine = $lines[$i];
                     if (IndentationHelper::isBlankLine($nextLine)) {
+                        break;
+                    }
+                    if ($termLines === [''] && !in_array($nextLine[0], [' ', "\t"], true)) {
                         break;
                     }
                     if (
@@ -3509,6 +3512,9 @@ class BlockParser
                         && ($nextLine[0] === '{' || $this->isBlockElementStart($nextLine) || $this->opensBlock($nextLine))
                     ) {
                         break;
+                    }
+                    if ($termLines === ['']) {
+                        $termLines = [];
                     }
                     $termLines[] = ltrim($nextLine, " \t");
                     $termLineMap[] = $this->sourceLineFor($lineMap, $i);
