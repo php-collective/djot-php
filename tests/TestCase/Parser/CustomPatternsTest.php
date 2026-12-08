@@ -798,4 +798,12 @@ class CustomPatternsTest extends TestCase
         $this->assertCount(1, $blockPatterns);
         $this->assertArrayHasKey('/^block1$/', $blockPatterns);
     }
+
+    public function testCustomPatternMatchesHyphenOfFailedDeleteOpener(): void
+    {
+        $converter = new DjotConverter();
+        $converter->getParser()->getInlineParser()->addInlinePattern('/--_/', fn () => new Text('[X]'));
+
+        $this->assertSame("<p>{[X]</p>\n", $converter->convert('{--_'));
+    }
 }

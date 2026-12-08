@@ -538,6 +538,7 @@ class InlineParser
         $pos = 0;
         $textBuffer = '';
         $literalBrace = -1;
+        $literalHyphen = -1;
 
         while ($pos < $length) {
             // Fast path: bulk-copy a run of plain text in a single C-level scan,
@@ -846,6 +847,14 @@ class InlineParser
 
                     continue;
                 }
+                // A failed delete opener keeps its hyphen literal; custom patterns still see it.
+                if ($nextChar === '-') {
+                    $textBuffer .= '{';
+                    $pos++;
+                    $literalHyphen = $pos;
+
+                    continue;
+                }
                 $literalBrace = $pos;
                 $literalEnd = $this->failedAttributeLiteralEnd($text, $pos);
                 if ($literalEnd > $pos + 1) {
@@ -871,7 +880,7 @@ class InlineParser
             }
 
             // Smart dashes
-            if ($char === '-' && $nextChar === '-') {
+            if ($char === '-' && $nextChar === '-' && $pos !== $literalHyphen) {
                 $this->flushText($parent, $textBuffer);
                 $textBuffer = '';
                 $result = $this->parseSmartDash($text, $pos);
