@@ -145,6 +145,13 @@ class InlineParser
      */
     private array $bracketEnds = [];
 
+    /**
+     * Bracket openers whose pair holds another bracket pair, outside code spans and autolinks.
+     *
+     * @var array<int, true>
+     */
+    private array $bracketNested = [];
+
     private int|false $lastBracketCloser = false;
 
     private ?string $delimiterScanText = null;
@@ -1228,6 +1235,7 @@ class InlineParser
                 }
             }
             if ($char === '[') {
+                $this->bracketNested[$starts[count($starts) - 1]] = true;
                 $starts[] = $at;
             } elseif ($char === ']') {
                 $start = array_pop($starts);
@@ -1270,6 +1278,7 @@ class InlineParser
         if ($text !== $this->bracketText) {
             $this->bracketText = $text;
             $this->bracketEnds = [];
+            $this->bracketNested = [];
             $this->lastBracketCloser = strrpos($text, ']');
         }
         if ($this->lastBracketCloser === false || $this->lastBracketCloser <= $pos) {
@@ -1343,8 +1352,12 @@ class InlineParser
 
         // Reference link: [text][ref] or [text][]{.class}
         if ($afterBracket < $length && $text[$afterBracket] === '[') {
-            $refEnd = strpos($text, ']', $afterBracket + 1);
-            if ($refEnd !== false) {
+            $refEnd = $this->findBalancedBracketEnd($text, $afterBracket);
+            if ($refEnd !== null) {
+                // A reference label cannot hold another bracket pair, as in djot.js.
+                if (isset($this->bracketNested[$afterBracket])) {
+                    return null;
+                }
                 $ref = substr($text, $afterBracket + 1, $refEnd - $afterBracket - 1);
 
                 // For empty reference [text][], use link text as reference
@@ -1642,7 +1655,7 @@ class InlineParser
         $openers = range($pos, $lastOpeningPos);
         $searchPos = $openingRunEnd;
         $bulkScan = $firstClose - $openingRunEnd >= 32;
-        $significant = $delimiter . '{`<]\\';
+        $significant = $delimiter . '{`<]\\:';
         $literalBrace = -1;
         while ($searchPos < $length) {
             if (isset($this->delimiterNoCloseFrom[$delimiter][$searchPos])) {
@@ -1655,6 +1668,12 @@ class InlineParser
                 }
             }
             $char = $text[$searchPos];
+
+            if ($char === ':' && preg_match('/\G:[a-zA-Z0-9_+\-]+:/', $text, $symbol, 0, $searchPos) === 1) {
+                $searchPos += strlen($symbol[0]);
+
+                continue;
+            }
 
             // Only valid attributes can hide delimiters inside their payload.
             if ($char === '{') {
@@ -2782,8 +2801,7 @@ class InlineParser
      */
     protected function parseSymbol(string $text, int $pos): ?array
     {
-        // Match :word: - \G anchors at offset position, avoiding extra strpos check
-        if (!preg_match('/\G:([a-zA-Z_][a-zA-Z0-9_-]*):/', $text, $matches, 0, $pos)) {
+        if (!preg_match('/\G:([a-zA-Z0-9_+\-]+):/', $text, $matches, 0, $pos)) {
             return null;
         }
 

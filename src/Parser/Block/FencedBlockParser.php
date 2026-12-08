@@ -42,6 +42,9 @@ class FencedBlockParser
         $fenceChar = $fence[0];
         $fenceLength = strlen($fence);
         $info = trim($matches[3]);
+        if (str_contains($info, '`')) {
+            return null;
+        }
         if (
             preg_match('/\s/', $info) === 1
             && preg_match('/^(?:[^\s\[]+\s*)?\[[^\]]+\]$/', $info) !== 1
