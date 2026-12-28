@@ -2115,7 +2115,14 @@ DJOT;
         $djot = $this->converter->convert('<dl><dt> <strong>-</strong></dt><dd>note</dd></dl>');
         $this->assertStringContainsString('<dt><strong>-</strong></dt>', (new DjotConverter())->convert($djot));
 
-        $djot = $this->converter->convert('<dl><dt> —</dt><dd>note</dd></dl>');
-        $this->assertStringContainsString('<dt>—</dt>', (new DjotConverter())->convert($djot));
+        foreach (['<span></span>(a) x' => '(a) x', '<span></span>: x' => ': x', '<span></span># h' => '# h', '<span></span>- a' => '- a'] as $dt => $text) {
+            $djot = $this->converter->convert('<dl><dt>' . $dt . '</dt><dd>note</dd></dl>');
+            $this->assertStringContainsString('<dt>' . $text . '</dt>', (new DjotConverter())->convert($djot));
+        }
+
+        foreach (['—', '——', '––', '—–', '—––'] as $dashes) {
+            $djot = $this->converter->convert('<dl><dt> ' . $dashes . '</dt><dd>note</dd></dl>');
+            $this->assertStringContainsString('<dt>' . $dashes . '</dt>', (new DjotConverter())->convert($djot));
+        }
     }
 }

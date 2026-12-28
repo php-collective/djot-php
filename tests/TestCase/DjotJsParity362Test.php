@@ -129,6 +129,18 @@ class DjotJsParity362Test extends TestCase
                 "{x=\"a\nb\" _c_}",
                 "<p>{x=“a\nb” _c_}</p>\n",
             ],
+            'escaped brace is no attribute' => [
+                '\\{ _2_}',
+                "<p>{ _2_}</p>\n",
+            ],
+            'brace in code is no attribute' => [
+                '`{ _2_}` { _3_}',
+                "<p><code>{ _2_}</code> { <em>3</em>}</p>\n",
+            ],
+            'escaped line break in a quoted value ends the attribute' => [
+                "{x=\"a\\\n\" _c_}",
+                "<p>{x=“a<br>\n“ _c_}</p>\n",
+            ],
             'underscore closer without an attribute stays literal' => [
                 '_a_}',
                 "<p>_a_}</p>\n",
@@ -138,6 +150,13 @@ class DjotJsParity362Test extends TestCase
                 "<p>{ *2*} { ^2^} { ~2~} { =2=} { +2+} { -2-}</p>\n",
             ],
         ];
+    }
+
+    public function testCloserAfterEscapedQuoteInValue(): void
+    {
+        // djot.js renders the escaped quote differently; only the emphasis is compared here.
+        $html = (new DjotConverter())->convert('{x="a\\"b" y=1 _c_}');
+        $this->assertStringContainsString(' <em>c</em>}', $html);
     }
 
     #[DataProvider('footnoteProvider')]
