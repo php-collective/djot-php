@@ -222,6 +222,27 @@ class MarkdownRendererTest extends TestCase
         $this->assertStringContainsString('[x]', $result);
     }
 
+    public function testNestedListIndentsByParentMarkerWidth(): void
+    {
+        $result = $this->renderer->render($this->converter->parse("- a\n\n  - b\n\n    - c"));
+
+        $this->assertStringContainsString("\n  - b\n", $result);
+        $this->assertStringContainsString("\n    - c\n", $result);
+
+        $result = $this->renderer->render($this->converter->parse("1. a\n\n   1. b\n\n      1. c"));
+
+        $this->assertStringContainsString("\n   1. b\n", $result);
+        $this->assertStringContainsString("\n      1. c\n", $result);
+    }
+
+    public function testTaskListContentIndentIgnoresCheckbox(): void
+    {
+        $result = $this->renderer->render($this->converter->parse("- [x] a\n\n  second\n\n  - b"));
+
+        $this->assertStringContainsString("\n  second\n", $result);
+        $this->assertStringContainsString("\n  - b\n", $result);
+    }
+
     public function testBlockQuote(): void
     {
         $djot = '> This is quoted text.';
