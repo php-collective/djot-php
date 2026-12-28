@@ -243,6 +243,20 @@ class MarkdownRendererTest extends TestCase
         $this->assertStringContainsString("\n  - b\n", $result);
     }
 
+    public function testListBlankLinesCarryNoTrailingWhitespace(): void
+    {
+        $result = $this->renderer->render($this->converter->parse("- a\n\n  - b\n\n    para\n\n    ```\n    x\n\n    y\n    ```"));
+
+        $this->assertSame("- a\n\n  - b\n\n    para\n\n    ```\n    x\n\n    y\n    ```\n", $result);
+    }
+
+    public function testListKeepsConsecutiveBlankLinesInCode(): void
+    {
+        $result = $this->renderer->render($this->converter->parse("- a\n\n  ```\n  x\n\n\n  y\n  ```"));
+
+        $this->assertStringContainsString("  ```\n  x\n  \n  \n  y\n  ```\n", $result);
+    }
+
     public function testBlockQuote(): void
     {
         $djot = '> This is quoted text.';
