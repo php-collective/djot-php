@@ -2003,7 +2003,7 @@ class HtmlToDjot
                 $tag = strtolower($child->tagName);
                 if ($tag === 'dt') {
                     // Term: `: term` format
-                    $output .= ': ' . trim($this->processChildren($child)) . "\n";
+                    $output .= ': ' . $this->escapeDefinitionTerm(trim($this->processChildren($child))) . "\n";
                     // dt attributes on next line
                     $dtAttrs = $this->getElementAttributes($child);
                     if ($dtAttrs !== '') {
@@ -2651,6 +2651,49 @@ class HtmlToDjot
     }
 
     /**
+     * Keep a term from opening a block in its definition.
+     *
+     * Text nodes are escaped one by one, so the trimmed, joined term can still
+     * start a block; generated inline syntax (a `#tag`) must stay as it is.
+     */
+    protected function escapeDefinitionTerm(string $term): string
+    {
+        if (preg_match('/^(?:[-*][ \t]*){3,}$/', $term) === 1) {
+            // Hyphen runs here are generated dashes: write them as the dash characters.
+            // Same split as smart dashes: all em, else all en, else ems then ens.
+            $neutral = preg_replace_callback('/-+/', static function (array $run): string {
+                $n = strlen($run[0]);
+                if ($n === 1) {
+                    return '\\-';
+                }
+                if ($n % 3 === 0) {
+                    return str_repeat("\u{2014}", intdiv($n, 3));
+                }
+                if ($n % 2 === 0) {
+                    return str_repeat("\u{2013}", intdiv($n, 2));
+                }
+                $ens = $n % 3 === 2 ? 1 : 2;
+
+                return str_repeat("\u{2014}", intdiv($n - 2 * $ens, 3)) . str_repeat("\u{2013}", $ens);
+            }, $term) ?? $term;
+
+            return $neutral === $term ? '\\' . $term : $neutral;
+        }
+        if (str_starts_with($term, '|') || preg_match('/^[*+-](?:[ \t]|$)/', $term) === 1) {
+            return '\\' . $term;
+        }
+        if (preg_match('/^(?:#{1,6}(?:[ \t]|$)|>(?:[ \t]|$)|:(?:[ \t]|$|::))/', $term) === 1) {
+            return '\\' . $term;
+        }
+        $marker = '(?:\d+|[A-Za-z]|[ivxlcdmIVXLCDM]+)';
+        if (preg_match('/^(?:' . $marker . '[.)]|\(' . $marker . '\))(?:\s|$)/', $term) === 1) {
+            return $this->escapeLeadingBlockMarker($term);
+        }
+
+        return $term;
+    }
+
+    /**
      * Escape a leading block-level marker so a paragraph that happens to begin
      * with `-`, `+`, `#`, `>`, `:` or `1.` is not re-parsed as a list, heading,
      * blockquote, definition list or fenced div.
@@ -2660,8 +2703,13 @@ class HtmlToDjot
      */
     protected function escapeLeadingBlockMarker(string $text): string
     {
-        if (preg_match('/^(\d+)[.)](\s|$)/', $text, $matches) === 1) {
+        if (preg_match('/^(\d+|[A-Za-z]|[ivxlcdmIVXLCDM]+)[.)](\s|$)/', $text, $matches) === 1) {
             return $matches[1] . '\\' . substr($text, strlen($matches[1]));
+        }
+
+        // `(1) x` and `(a) x` open lists.
+        if (preg_match('/^\((?:\d+|[A-Za-z]|[ivxlcdmIVXLCDM]+)\)(?:\s|$)/', $text) === 1) {
+            return '\\' . $text;
         }
 
         // A leading colon opens a definition-list item (`: term`) and a run of

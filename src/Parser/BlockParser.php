@@ -3417,6 +3417,21 @@ class BlockParser
     }
 
     /**
+     * Whether the text after a definition item's `: ` opens a block other than a paragraph.
+     *
+     * Reference and footnote definitions stay term text: they leave no visible block.
+     */
+    private function definitionStartsWithBlock(string $content): bool
+    {
+        return $this->isQuotePrefixAt($content, 0) || $content === '>'
+            || preg_match('/^#{1,6}(?: |$)/', $content) === 1
+            || $this->fencedBlockParser->parseDivFenceOpener($content) !== null
+            || $this->tableParser->isTableRow($content)
+            || preg_match('/^(?:[-*][ \t]*){3,}$/', $content) === 1
+            || $this->listParser->parseListItemMarker($content) !== null;
+    }
+
+    /**
      * Parse djot-style definition list (: term with indented definition)
      *
      * @param \Djot\Node\Node $parent
@@ -3457,6 +3472,7 @@ class BlockParser
             /** @var array<array{lines: array<string>, attributes: array<string, string>, sourceLine: int}> $terms */
             $terms = [];
             $codeFenceInfo = null;
+            $blockStartLine = null;
 
             while ($i < $count) {
                 $termLine = $lines[$i];
@@ -3475,8 +3491,9 @@ class BlockParser
 
                 $termContent = $termMatch[1] ?? '';
 
-                // Check for continuation marker `: +` - not a new term, breaks term collection
-                if ($termContent === '+') {
+                // Check for continuation marker `: +` - not a new term, breaks term collection.
+                // Before any term it is an empty list item, handled as a block below.
+                if ($termContent === '+' && $terms !== []) {
                     break;
                 }
 
@@ -3486,6 +3503,16 @@ class BlockParser
                 if ($termStartsWithCodeFence) {
                     // Code fence starts definition - create empty term and break
                     $codeFenceInfo = $termContent;
+                    $terms[] = ['lines' => [], 'attributes' => [], 'sourceLine' => $this->sourceLineFor($lineMap, $i)];
+                    $i++;
+
+                    break;
+                }
+
+                // Any other block that is not a paragraph likewise leaves the term empty.
+                if ($this->definitionStartsWithBlock($termContent)) {
+                    // Keep the block's column relative to the definition body, which drops two columns.
+                    $blockStartLine = str_repeat(' ', max(0, strlen($termLine) - strlen($termContent) - 2)) . $termContent;
                     $terms[] = ['lines' => [], 'attributes' => [], 'sourceLine' => $this->sourceLineFor($lineMap, $i)];
                     $i++;
 
@@ -3579,6 +3606,10 @@ class BlockParser
                 $defLines[] = $codeFenceInfo;
                 $defLineMap[] = $terms[array_key_last($terms)]['sourceLine'];
             }
+            if ($blockStartLine !== null) {
+                $defLines[] = $blockStartLine;
+                $defLineMap[] = $terms[array_key_last($terms)]['sourceLine'];
+            }
 
             $lazyState = [
                 'inFence' => false,
@@ -3593,6 +3624,9 @@ class BlockParser
             }
             $divFences = [];
             $quoteDepth = 0;
+            if ($blockStartLine !== null) {
+                $this->trackDefinitionLazyState($blockStartLine, $lazyState, $divFences, $quoteDepth);
+            }
 
             while ($i < $count) {
                 $defLine = $lines[$i];

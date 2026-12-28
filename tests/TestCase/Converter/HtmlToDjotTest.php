@@ -2097,4 +2097,25 @@ DJOT;
 
         $this->assertSame("# !!!\n", $this->converter->convert($html));
     }
+
+    public function testDefinitionTermThatLooksLikeABlockStaysATerm(): void
+    {
+        foreach (
+            [
+                '<dl><dt>A. Smith</dt><dd>note</dd></dl>',
+                '<dl><dt> A. Smith</dt><dd>note</dd></dl>',
+                '<dl><dt><span>A</span>. Smith</dt><dd>note</dd></dl>',
+            ] as $html
+        ) {
+            $djot = $this->converter->convert($html);
+            $this->assertSame(": A\\. Smith\n\n  note\n", $djot);
+            $this->assertStringContainsString('<dt>A. Smith</dt>', (new DjotConverter())->convert($djot));
+        }
+
+        $djot = $this->converter->convert('<dl><dt> <strong>-</strong></dt><dd>note</dd></dl>');
+        $this->assertStringContainsString('<dt><strong>-</strong></dt>', (new DjotConverter())->convert($djot));
+
+        $djot = $this->converter->convert('<dl><dt> —</dt><dd>note</dd></dl>');
+        $this->assertStringContainsString('<dt>—</dt>', (new DjotConverter())->convert($djot));
+    }
 }
