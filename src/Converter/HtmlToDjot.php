@@ -77,6 +77,11 @@ class HtmlToDjot
 
     protected bool $inPre = false;
 
+    /**
+     * A table cell escapes every pipe itself, so its paragraphs leave a leading pipe alone.
+     */
+    protected bool $inTableCell = false;
+
     protected bool $preserveTextWhitespace = false;
 
     /**
@@ -1929,12 +1934,18 @@ class HtmlToDjot
             }
         }
 
-        $content = $hasBlockChildren ? $this->processBlock($cell) : $this->processChildren($cell);
+        $outerInTableCell = $this->inTableCell;
+        $this->inTableCell = true;
+        try {
+            $content = $hasBlockChildren ? $this->processBlock($cell) : $this->processChildren($cell);
+        } finally {
+            $this->inTableCell = $outerInTableCell;
+        }
         $content = trim($content);
 
         $content = preg_replace('/\s+/', ' ', $content) ?? $content;
 
-        return str_replace('|', '\|', $content);
+        return str_replace('|', '\\|', $content);
     }
 
     protected function findFirstDirectChildByTagName(DOMElement $node, string $tagName): ?DOMElement
@@ -2695,8 +2706,8 @@ class HtmlToDjot
 
     /**
      * Escape a leading block-level marker so a paragraph that happens to begin
-     * with `-`, `+`, `#`, `>`, `:` or `1.` is not re-parsed as a list, heading,
-     * blockquote, definition list or fenced div.
+     * with `-`, `+`, `#`, `>`, `:`, `|` or `1.` is not re-parsed as a list, heading,
+     * blockquote, definition list, fenced div, table or line block.
      *
      * Runs after inline escaping, so a leading inline marker (for example `*`)
      * has already been neutralized and is no longer a block concern here.
@@ -2714,8 +2725,8 @@ class HtmlToDjot
 
         // A leading colon opens a definition-list item (`: term`) and a run of
         // three or more opens a fenced div (`::: name`); escaping the first
-        // colon neutralizes both.
-        if (preg_match('/^[-+#>:]/', $text) === 1) {
+        // colon neutralizes both. A leading pipe opens a table row or line block.
+        if (preg_match($this->inTableCell ? '/^[-+#>:]/' : '/^[-+#>:|]/', $text) === 1) {
             return '\\' . $text;
         }
 

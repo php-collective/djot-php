@@ -257,6 +257,95 @@ class MarkdownRendererTest extends TestCase
         $this->assertStringContainsString("  ```\n  x\n  \n  \n  y\n  ```\n", $result);
     }
 
+    public function testCodeBlockKeepsConsecutiveBlankLines(): void
+    {
+        $result = $this->renderer->render($this->converter->parse("```\nx\n\n\ny\n```\n"));
+
+        $this->assertSame("```\nx\n\n\ny\n```\n", $result);
+    }
+
+    public function testCodeBlockInDivKeepsConsecutiveBlankLines(): void
+    {
+        $result = $this->renderer->render($this->converter->parse("a\n\n::: d\n```\nx\n\n\ny\n```\n:::\n\nb\n"));
+
+        $this->assertSame("a\n\n```\nx\n\n\ny\n```\n\nb\n", $result);
+    }
+
+    public function testRawHtmlKeepsConsecutiveBlankLinesButNotAtItsEdges(): void
+    {
+        $result = $this->renderer->render($this->converter->parse("a\n\n```=html\n\n\n<pre>\n\n\n</pre>\n\n\n```\n\nb\n"));
+
+        $this->assertSame("a\n\n<pre>\n\n\n</pre>\n\nb\n", $result);
+    }
+
+    public function testListenerBlockOutputKeepsConsecutiveBlankLines(): void
+    {
+        $this->renderer->on('render.code_block', function (RenderEvent $event): void {
+            $event->setHtml("~~~\nx\n\n\ny\n~~~\n\n\n\n");
+        });
+
+        $result = $this->renderer->render($this->converter->parse("a\n\n```\nignored\n```\n\nb\n"));
+
+        $this->assertSame("a\n\n~~~\nx\n\n\ny\n~~~\n\nb\n", $result);
+    }
+
+    public function testListenerNewlineOnlyBlockKeepsSeparator(): void
+    {
+        $this->renderer->on('render.heading', function (RenderEvent $event): void {
+            $event->setHtml('Title');
+        });
+        $this->renderer->on('render.thematic_break', function (RenderEvent $event): void {
+            $event->setHtml("\n\n\n\n");
+        });
+
+        $result = $this->renderer->render($this->converter->parse("# Title\n\n---\n\nBody\n"));
+
+        $this->assertSame("Title\n\nBody\n", $result);
+    }
+
+    public function testListenerCrlfSeparatorCountsOnce(): void
+    {
+        $this->renderer->on('render.heading', function (RenderEvent $event): void {
+            $event->setHtml("Title\r\n\r\n\r\n\r\n");
+        });
+
+        $result = $this->renderer->render($this->converter->parse("# Title\n\nBody\n"));
+
+        $this->assertSame("Title\n\nBody\n", $result);
+    }
+
+    public function testListenerSeparatorSurvivesUntitledDiv(): void
+    {
+        $this->renderer->on('render.heading', function (RenderEvent $event): void {
+            $event->setHtml('Title');
+        });
+        $this->renderer->on('render.paragraph', function (RenderEvent $event): void {
+            $event->setHtml("\n\nBody");
+        });
+
+        $result = $this->renderer->render($this->converter->parse("# Title\n\n::: note\nbody\n:::\n"));
+
+        $this->assertSame("Title\n\nBody\n", $result);
+    }
+
+    public function testListenerSeparatorInDefinitionListIsLimited(): void
+    {
+        $this->renderer->on('render.definition_term', function (RenderEvent $event): void {
+            $event->setHtml("Term\n\n\n\n");
+        });
+
+        $result = $this->renderer->render($this->converter->parse(": t\n\n  a\n"));
+
+        $this->assertSame("Term\n\n: a\n", $result);
+    }
+
+    public function testBlockSeparatorsStayOneBlankLine(): void
+    {
+        $result = $this->renderer->render($this->converter->parse("::: note\n# t\n\nx\n:::\n\n- a\n- b\n\n{% note %}\n\n: term\n\n  def\n\nend\n"));
+
+        $this->assertSame("# t\n\nx\n\n- a\n- b\n\n**term**\n: def\n\nend\n", $result);
+    }
+
     public function testBlockQuote(): void
     {
         $djot = '> This is quoted text.';

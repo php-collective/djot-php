@@ -88,6 +88,13 @@ class BlockParser
      */
     private int $tableLineOffset = 0;
 
+    /**
+     * Source line map of the lines parseBlocksImpl() is parsing, for block parsers that take none.
+     *
+     * @var array<int>|null
+     */
+    private ?array $blockLineMap = null;
+
     private bool $mayHaveTableRowspans = true;
 
     protected InlineParser $inlineParser;
@@ -805,6 +812,23 @@ class BlockParser
      */
     private function parseBlocksImpl(Node $parent, array $lines, int $indent, ?array $lineMap): void
     {
+        $outerLineMap = $this->blockLineMap;
+        $this->blockLineMap = $lineMap;
+        try {
+            $this->parseBlockLines($parent, $lines, $indent, $lineMap);
+        } finally {
+            $this->blockLineMap = $outerLineMap;
+        }
+    }
+
+    /**
+     * @param \Djot\Node\Node $parent
+     * @param array<string> $lines
+     * @param int $indent
+     * @param array<int>|null $lineMap
+     */
+    private function parseBlockLines(Node $parent, array $lines, int $indent, ?array $lineMap): void
+    {
         $i = 0;
         $count = count($lines);
         /** @var array<int, array<string>> $dedented */
@@ -977,6 +1001,25 @@ class BlockParser
                 $children[$k]->setAttribute('data-source-line', (string)($sourceLine + 1));
             }
         }
+    }
+
+    /**
+     * The source lines of the given local line indexes, as an inline source-line map;
+     * null when the lines being parsed are the document's own.
+     *
+     * @param list<int> $indexes
+     *
+     * @return list<int>|null
+     */
+    private function blockInlineLineMap(array $indexes): ?array
+    {
+        if ($this->blockLineMap === null) {
+            return null;
+        }
+        $map = array_map(fn (int $index): int => $this->sourceLineFor($this->blockLineMap, $index), $indexes);
+
+        // A line without document coordinates (-1, see parseBlockContent()) keeps the local index.
+        return ($map[0] ?? -1) >= 0 ? $map : null;
     }
 
     /**
@@ -1618,6 +1661,7 @@ class BlockParser
 
         $level = strlen($matches[1]);
         $content = trim($matches[2] ?? '');
+        $contentLines = $content === '' ? [] : [$start];
 
         // Collect continuation lines
         $i = $start + 1;
@@ -1640,6 +1684,7 @@ class BlockParser
                         $content .= "\n";
                     }
                     $content .= $contContent;
+                    $contentLines[] = $i;
                 }
                 $i++;
             } elseif (preg_match('/^[ ]{0,3}#{1,6}(?: |$)/', $nextLine)) {
@@ -1651,6 +1696,7 @@ class BlockParser
                     $content .= "\n";
                 }
                 $content .= $nextLine;
+                $contentLines[] = $i;
                 $i++;
             } else {
                 break;
@@ -1658,7 +1704,8 @@ class BlockParser
         }
 
         $heading = new Heading($level);
-        $this->inlineParser->parse($heading, trim($content), $start);
+        $inlineLineMap = $this->blockInlineLineMap($contentLines);
+        $this->inlineParser->parse($heading, trim($content), $inlineLineMap[0] ?? $start, $inlineLineMap);
         $this->applyPendingAttributes($heading);
         $parent->appendChild($heading);
 
@@ -2297,6 +2344,19 @@ class BlockParser
         return false;
     }
 
+    /**
+     * Whether a line outside the container of an open paragraph opens a block instead of continuing it.
+     */
+    private function closesLazyParagraph(string $line): bool
+    {
+        // `>` opens a quote only before a space or the line end; an indented `%%%` is text, as in opensBlock().
+        $trimmed = ltrim($line, " \t");
+
+        return ($this->isBlockElementStart($trimmed) || preg_match('/^\[\^[^\]]+\]:(?=[ \t]|$)/', $trimmed) === 1)
+            && preg_match('/^>(?![ \t]|$)/', $trimmed) !== 1
+            && !($trimmed !== $line && str_starts_with($trimmed, '%%%'));
+    }
+
     private function isSingleLineBlock(string $line): bool
     {
         return preg_match('/^(?:[-*][ \t]*){3,}$/', $line) === 1
@@ -2307,12 +2367,15 @@ class BlockParser
 
     /**
      * @param string $content
-     * @param array{inFence:bool,fenceChar:string,fenceLength:int,inComment:bool,commentLength:int,paragraphOpen:bool} $state
+     * @param array{inFence:bool,fenceChar:string,fenceLength:int,inComment:bool,commentLength:int,paragraphOpen:bool,listColumns?:list<int>} $state
+     *   With `listColumns` set, the marker columns of the open list items are tracked: a block line at
+     *   or left of the innermost one ends its paragraph.
      * @param array<int> $divFences
      * @param int $quoteDepth
      * @param int $level Containers already opened on this line.
      * @param int|null $breakRun Length of the line's trailing run of `-`, `*`, space and tab; every
      *   nested call sees a suffix of the line, so this tells in O(1) whether a suffix can be a thematic break.
+     * @param int $column Column where $content starts.
      */
     private function trackDefinitionLazyState(
         string $content,
@@ -2321,8 +2384,10 @@ class BlockParser
         int &$quoteDepth,
         int $level = 0,
         ?int $breakRun = null,
+        int $column = 0,
     ): void {
         $breakRun ??= strlen($content) - strlen(rtrim($content, "-* \t"));
+        $tracksItems = array_key_exists('listColumns', $state);
         if ($state['inFence'] || $state['inComment']) {
             for ($depth = 0; $depth < $quoteDepth; $depth++) {
                 if (!preg_match('/^>[ \t]?(.*)$/', $content, $matches)) {
@@ -2353,8 +2418,12 @@ class BlockParser
 
                 return;
             }
-            if ($markers > 0 || !$this->startsNewBlock(ltrim($content, " \t"))) {
+            $closesQuote = $markers === 0 && $tracksItems && $this->closesLazyParagraph($content);
+            if (!$closesQuote && ($markers > 0 || !$this->startsNewBlock(ltrim($content, " \t")))) {
                 return;
+            }
+            if ($closesQuote) {
+                $state['paragraphOpen'] = false;
             }
             $quoteDepth = 0;
         }
@@ -2366,7 +2435,26 @@ class BlockParser
                 return;
             }
             // Indentation does not change which block a line opens.
-            $content = ltrim($content, " \t");
+            $lead = strspn($content, " \t");
+            $column += $lead;
+            $indentedLine = $content;
+            $content = substr($content, $lead);
+            if ($tracksItems && $level === 0) {
+                $listColumns = $state['listColumns'] ?? [];
+                // A block line outside the innermost list item is no lazy continuation (djot.js).
+                if (
+                    $state['paragraphOpen'] && $listColumns !== [] && $column <= $listColumns[count($listColumns) - 1]
+                    && $this->closesLazyParagraph($indentedLine)
+                ) {
+                    $state['paragraphOpen'] = false;
+                }
+                if (!$state['paragraphOpen']) {
+                    while ($listColumns !== [] && end($listColumns) >= $column) {
+                        array_pop($listColumns);
+                    }
+                }
+                $state['listColumns'] = $listColumns;
+            }
             $divFence = $divFences !== [] ? $divFences[count($divFences) - 1] : null;
             if ($divFence !== null && $this->fencedBlockParser->isDivFenceCloser($content, $divFence)) {
                 array_pop($divFences);
@@ -2409,8 +2497,10 @@ class BlockParser
                         return;
                     }
                 }
-                if (preg_match('/^>[ \t]?(.*)$/', $content, $matches)) {
-                    $this->trackDefinitionLazyState($matches[1], $state, $divFences, $quoteDepth, $level + 1, $breakRun);
+                // With list tracking on, `>` needs a space or the line end, as in tryParseBlockQuote().
+                if (preg_match($tracksItems ? '/^>(?:[ \t]|$)(.*)$/' : '/^>[ \t]?(.*)$/', $content, $matches)) {
+                    $quoteColumn = $column + strlen($content) - strlen($matches[1]);
+                    $this->trackDefinitionLazyState($matches[1], $state, $divFences, $quoteDepth, $level + 1, $breakRun, $quoteColumn);
                     if ($state['inFence'] || $state['inComment'] || $state['paragraphOpen']) {
                         $quoteDepth++;
                     }
@@ -2419,7 +2509,11 @@ class BlockParser
                 }
                 $marker = $this->listParser->parseListItemMarker($content);
                 if ($marker !== null) {
-                    $this->trackDefinitionLazyState($marker['content'], $state, $divFences, $quoteDepth, $level + 1, $breakRun);
+                    if ($tracksItems) {
+                        $state['listColumns'][] = $column;
+                    }
+                    $contentColumn = $column + strlen($content) - strlen($marker['content']);
+                    $this->trackDefinitionLazyState($marker['content'], $state, $divFences, $quoteDepth, $level + 1, $breakRun, $contentColumn);
 
                     return;
                 }
@@ -3432,6 +3526,69 @@ class BlockParser
     }
 
     /**
+     * Whether a definition body ends inside a code fence or comment opened at its own column,
+     * where nothing before it can make the opener text: the body start, a blank line or a div fence.
+     * A fence line seen where it may be text makes later fence lines ambiguous, so the answer is no.
+     *
+     * @param array<string> $lines Stripped body lines.
+     */
+    private function endsInOpenBodyFence(array $lines): bool
+    {
+        $fence = null;
+        $comment = null;
+        $canOpen = true;
+        $ambiguous = false;
+        foreach ($lines as $line) {
+            if ($fence !== null) {
+                if ($this->fencedBlockParser->isCodeFenceCloser($line, $fence['char'], $fence['length'])) {
+                    $fence = null;
+                }
+
+                continue;
+            }
+            if ($comment !== null) {
+                if ($this->fencedBlockParser->isFencedCommentCloser($line, $comment)) {
+                    $comment = null;
+                }
+
+                continue;
+            }
+            $atColumn = $line !== '' && $line[0] !== ' ' && $line[0] !== "\t";
+            if ($atColumn && ($line[0] === '`' || $line[0] === '~')) {
+                $opener = $this->fencedBlockParser->parseCodeFenceOpener($line);
+                if ($opener !== null && $canOpen) {
+                    $fence = $opener;
+
+                    continue;
+                }
+                $ambiguous = $ambiguous || $opener !== null;
+            }
+            if ($atColumn && str_starts_with($line, '%%%')) {
+                $comment = $this->fencedBlockParser->parseFencedCommentOpener($line)['length'] ?? null;
+                if ($comment !== null) {
+                    continue;
+                }
+            }
+            $canOpen = IndentationHelper::isBlankLine($line) || ($atColumn && str_starts_with($line, ':::'));
+        }
+
+        return !$ambiguous && ($fence !== null || $comment !== null);
+    }
+
+    /**
+     * Strip up to the two columns past the `:` marker from each definition body line; a tab
+     * counts as one column, as in djot.js.
+     *
+     * @param array<string> $lines Body lines; lazy lines are unindented.
+     *
+     * @return array<string>
+     */
+    private function stripDefinitionIndent(array $lines): array
+    {
+        return array_map(static fn (string $line): string => substr($line, min(2, strspn($line, " \t"))), $lines);
+    }
+
+    /**
      * Parse djot-style definition list (: term with indented definition)
      *
      * @param \Djot\Node\Node $parent
@@ -3469,7 +3626,7 @@ class BlockParser
             $iterationStart = $i;
 
             // Collect all consecutive terms (multiple `: term` lines can share one definition)
-            /** @var array<array{lines: array<string>, attributes: array<string, string>, sourceLine: int}> $terms */
+            /** @var array<array{lines: array<string>, attributes: array<string, string>, sourceLine: int, map?: list<int>}> $terms */
             $terms = [];
             $codeFenceInfo = null;
             $blockStartLine = null;
@@ -3511,8 +3668,8 @@ class BlockParser
 
                 // Any other block that is not a paragraph likewise leaves the term empty.
                 if ($this->definitionStartsWithBlock($termContent)) {
-                    // Keep the block's column relative to the definition body, which drops two columns.
-                    $blockStartLine = str_repeat(' ', max(0, strlen($termLine) - strlen($termContent) - 2)) . $termContent;
+                    // Keep the block's column; the body's indent is stripped from it with the other lines.
+                    $blockStartLine = str_repeat(' ', strlen($termLine) - strlen($termContent)) . $termContent;
                     $terms[] = ['lines' => [], 'attributes' => [], 'sourceLine' => $this->sourceLineFor($lineMap, $i)];
                     $i++;
 
@@ -3520,7 +3677,8 @@ class BlockParser
                 }
 
                 $termLines = [$termContent];
-                $termLineMap = [$this->sourceLineFor($lineMap, $i)];
+                $termSourceLine = $this->sourceLineFor($lineMap, $i);
+                $termLineMap = [$termSourceLine];
                 $termAttributes = [];
                 $i++;
 
@@ -3542,6 +3700,7 @@ class BlockParser
                     }
                     if ($termLines === ['']) {
                         $termLines = [];
+                        $termLineMap = [];
                     }
                     $termLines[] = ltrim($nextLine, " \t");
                     $termLineMap[] = $this->sourceLineFor($lineMap, $i);
@@ -3557,7 +3716,7 @@ class BlockParser
                     }
                 }
 
-                $terms[] = ['lines' => $termLines, 'attributes' => $termAttributes, 'sourceLine' => $termLineMap[0]];
+                $terms[] = ['lines' => $termLines, 'attributes' => $termAttributes, 'sourceLine' => $termSourceLine, 'map' => $termLineMap];
 
                 // Check if next non-blank line is another term or definition content
                 $peekIdx = $i;
@@ -3576,7 +3735,8 @@ class BlockParser
                 $term = new DefinitionTerm();
                 $termLines = $termData['lines'];
                 if ($termLines !== []) {
-                    $this->inlineParser->parse($term, rtrim(implode("\n", $termLines), ' '), $start);
+                    $termMap = $lineMap !== null && ($termData['map'][0] ?? -1) >= 0 ? $termData['map'] : null;
+                    $this->inlineParser->parse($term, rtrim(implode("\n", $termLines), ' '), $termMap[0] ?? $start, $termMap);
                 }
                 // Apply term attributes
                 if ($termData['attributes'] !== []) {
@@ -3618,6 +3778,7 @@ class BlockParser
                 'inComment' => false,
                 'commentLength' => 0,
                 'paragraphOpen' => false,
+                'listColumns' => [],
             ];
             if ($codeFenceInfo !== null) {
                 $this->trackBlockQuoteLazyState($codeFenceInfo, $lazyState);
@@ -3625,7 +3786,7 @@ class BlockParser
             $divFences = [];
             $quoteDepth = 0;
             if ($blockStartLine !== null) {
-                $this->trackDefinitionLazyState($blockStartLine, $lazyState, $divFences, $quoteDepth);
+                $this->trackDefinitionLazyState(substr($blockStartLine, 2), $lazyState, $divFences, $quoteDepth);
             }
 
             while ($i < $count) {
@@ -3659,10 +3820,11 @@ class BlockParser
                     break;
                 }
 
-                // Definition content is indented past the `:` marker
-                if (preg_match('/^  ?(.*)$/', $defLine, $defMatch)) {
-                    $this->trackDefinitionLazyState($defMatch[1], $lazyState, $divFences, $quoteDepth);
-                    $defLines[] = $defMatch[1];
+                // Definition content is indented past the `:` marker. The lines keep
+                // their indent until the body's common indent is known.
+                if ($defLine[0] === ' ' || $defLine[0] === "\t") {
+                    $this->trackDefinitionLazyState(substr($defLine, min(2, strspn($defLine, " \t"))), $lazyState, $divFences, $quoteDepth);
+                    $defLines[] = $defLine;
                     $defLineMap[] = $this->sourceLineFor($lineMap, $i);
                     $i++;
                 } elseif (
@@ -3702,10 +3864,15 @@ class BlockParser
                         array_pop($block);
                         array_pop($blockLineMap);
                     }
+                    $block = $this->stripDefinitionIndent($block);
 
                     // Check if last line is a standalone attribute block for the dd
                     $blockCount = count($block);
-                    if ($blockCount > 0 && preg_match('/^\{([^{}]+)\}\s*$/', $block[$blockCount - 1], $attrMatch)) {
+                    // A last line inside an unclosed fence or comment is no attribute block.
+                    if (
+                        $blockCount > 0 && preg_match('/^\{([^{}]+)\}\s*$/', $block[$blockCount - 1], $attrMatch)
+                        && !$this->endsInOpenBodyFence($block)
+                    ) {
                         $defAttributes = AttributeParser::parse($attrMatch[1]);
                         array_pop($block);
                         array_pop($blockLineMap);
@@ -3853,7 +4020,8 @@ class BlockParser
         // Parse each line as a paragraph with hard breaks between them
         $paragraph = new Paragraph();
         foreach ($contentLines as $index => $contentLine) {
-            $this->inlineParser->parse($paragraph, $contentLine, $start + $index);
+            $inlineLineMap = $this->blockInlineLineMap([$start + $index]);
+            $this->inlineParser->parse($paragraph, $contentLine, $inlineLineMap[0] ?? $start + $index, $inlineLineMap);
             if ($index < count($contentLines) - 1) {
                 $paragraph->appendChild(new HardBreak());
             }
@@ -4172,7 +4340,8 @@ class BlockParser
                     if ($trimmedContent !== '' && $this->isPlainText($trimmedContent)) {
                         $cell->appendChild(new Text($trimmedContent));
                     } else {
-                        $this->inlineParser->parse($cell, $trimmedContent, $baseLineForRow, endsLine: false);
+                        $cellLineMap = $this->blockInlineLineMap([$baseLineForRow]);
+                        $this->inlineParser->parse($cell, $trimmedContent, $cellLineMap[0] ?? $baseLineForRow, $cellLineMap, endsLine: false);
                     }
                     if (!$indexedSpans) {
                         $row->appendChild($cell);
@@ -4988,6 +5157,8 @@ class BlockParser
         }
 
         $captionText = implode("\n", $captionLines);
+        $captionLineMap = $this->blockInlineLineMap(range($start, $i - 1));
+        $captionLine = $captionLineMap[0] ?? $start;
 
         // Get the last child to attach the caption to
         $children = $parent->getChildren();
@@ -5003,7 +5174,7 @@ class BlockParser
         // Handle Table - add caption directly to table
         if ($lastChild instanceof Table) {
             $caption = new Caption();
-            $this->inlineParser->parse($caption, $captionText, $start);
+            $this->inlineParser->parse($caption, $captionText, $captionLine, $captionLineMap);
             $lastChild->setCaption($caption);
             $this->markAttachedCaption($parent, $start);
 
@@ -5022,7 +5193,7 @@ class BlockParser
 
             // Create caption
             $caption = new Caption();
-            $this->inlineParser->parse($caption, $captionText, $start);
+            $this->inlineParser->parse($caption, $captionText, $captionLine, $captionLineMap);
 
             // Build figure: blockquote + caption
             $figure->appendChild($lastChild);
@@ -5053,7 +5224,7 @@ class BlockParser
 
                 // Create caption
                 $caption = new Caption();
-                $this->inlineParser->parse($caption, $captionText, $start);
+                $this->inlineParser->parse($caption, $captionText, $captionLine, $captionLineMap);
 
                 // Build figure: image + caption
                 $figure->appendChild($image);
@@ -5290,8 +5461,8 @@ class BlockParser
             return true;
         }
 
-        // Thematic breaks (---, ***, ___)
-        if (preg_match('/^([-*_])[ \t]*\1[ \t]*\1/', $line)) {
+        // Thematic breaks (---, ***, ___, and mixed `-*-`)
+        if (preg_match('/^([-*_])[ \t]*\1[ \t]*\1/', $line) || preg_match('/^(?:[-*][ \t]*){3,}$/', $line)) {
             return true;
         }
 

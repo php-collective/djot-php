@@ -66,6 +66,9 @@ class HtmlToDjotEscapeTest extends TestCase
             'ordered dot' => ['<p>1. not an ordered list</p>'],
             'ordered paren' => ['<p>1) not an ordered list</p>'],
             'blockquote marker' => ['<p>&gt; not a quote</p>'],
+            'table row pipes' => ['<p>| x |</p>'],
+            'table cell pipes' => ['<p>| a | b |</p>'],
+            'unspaced table row pipes' => ['<p>|x|</p>'],
             // Escape character itself.
             'literal backslash' => ['<p>a \\ b</p>'],
         ];
@@ -88,6 +91,27 @@ class HtmlToDjotEscapeTest extends TestCase
      * A quote followed by `}` is Djot's forced closing quote and eats the brace,
      * so `{"a"}` lost its `}`. Smart quotes still curl, the brace must survive.
      */
+    public function testLeadingPipeInTableCellIsEscapedOnce(): void
+    {
+        $djot = $this->converter->convert('<table><tr><td><p>|foo</p></td><td>a|b</td></tr></table>');
+
+        $this->assertSame("| \\|foo | a\\|b |\n", $djot);
+    }
+
+    public function testPipeOpeningFormattedCellParagraphIsEscapedOnce(): void
+    {
+        $djot = $this->converter->convert('<table><tr><td><p><strong>|a</strong></p></td></tr></table>');
+
+        $this->assertSame("| *\\|a* |\n", $djot);
+    }
+
+    public function testBackslashBeforePipeInTableCodeSurvives(): void
+    {
+        $html = '<table><tr><td><code>a\\|b</code></td></tr></table>';
+
+        $this->assertStringContainsString('<code>a\\|b</code>', $this->renderer->convert($this->converter->convert($html)));
+    }
+
     public function testClosingBraceAfterQuoteSurvives(): void
     {
         $djot = $this->converter->convert('<p>json {"k": 1} and {\'a\'}</p>');
@@ -128,6 +152,7 @@ class HtmlToDjotEscapeTest extends TestCase
         return [
             'span dash' => ['<p><span>- x</span></p>', '<ul'],
             'span hash' => ['<p><span># x</span></p>', '<h1'],
+            'span pipe' => ['<p><span>| x |</span></p>', '<table'],
             'em then span dash' => ['<p><em>a</em> <span>- x</span></p>', '<ul'],
         ];
     }

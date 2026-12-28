@@ -61,6 +61,14 @@ class SmallConformanceLeftoversTest extends TestCase
                 "> ```=html\n> ```\n",
                 "<blockquote>\n</blockquote>\n",
             ],
+            'line block stops at an indented table row' => [
+                "| a\n| b\n  | c | d |\n  | e | f |\n",
+                "<div class=\"line-block\">\n<p>a<br>\nb</p>\n</div>\n<table>\n<tr>\n<td>c</td>\n<td>d</td>\n</tr>\n<tr>\n<td>e</td>\n<td>f</td>\n</tr>\n</table>\n",
+            ],
+            'line block needs a valid second line' => [
+                "| alone\n  |word\n",
+                "<p>| alone\n|word</p>\n",
+            ],
             'raw block with one blank line' => [
                 "```=html\n\n```\n",
                 "\n",
