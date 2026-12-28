@@ -249,8 +249,6 @@ class MarkdownRenderer implements RendererInterface
 
         foreach ($node->getChildren() as $child) {
             if ($child instanceof ListItem) {
-                $indent = str_repeat('  ', $this->listDepth - 1);
-
                 if ($node->getListType() === ListBlock::TYPE_ORDERED) {
                     // Normalize to standard Markdown: numeric with . or )
                     // Roman/alpha styles and (n) format are Djot-specific
@@ -259,26 +257,31 @@ class MarkdownRenderer implements RendererInterface
                         $marker = '.';
                     }
                     $prefix = $counter . $marker . ' ';
+                    $contentIndent = strlen($prefix);
                     $counter++;
                 } elseif ($node->getListType() === ListBlock::TYPE_TASK) {
                     $marker = $node->getMarker() ?? '-';
                     $checkbox = $child->getChecked() ? '[x] ' : '[ ] ';
                     $prefix = $marker . ' ' . $checkbox;
+                    $contentIndent = strlen($marker) + 1;
                 } else {
                     $marker = $node->getMarker() ?? '-';
                     $prefix = $marker . ' ';
+                    $contentIndent = strlen($prefix);
                 }
 
                 $content = trim($this->renderChildren($child));
                 // Handle multi-line list items
                 $lines = explode("\n", $content);
                 $firstLine = array_shift($lines);
-                $output .= $indent . $prefix . $firstLine . "\n";
+                $output .= $prefix . $firstLine . "\n";
 
                 if ($lines) {
-                    $continuation = str_repeat(' ', strlen($prefix));
+                    // The parent item indents a nested list, so only this item's
+                    // own marker width counts here. A task checkbox is content.
+                    $continuation = str_repeat(' ', $contentIndent);
                     foreach ($lines as $line) {
-                        $output .= $indent . $continuation . $line . "\n";
+                        $output .= $continuation . $line . "\n";
                     }
                 }
             }
