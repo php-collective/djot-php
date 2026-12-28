@@ -143,8 +143,8 @@ class ListParser
             ], $matches[2] ?? '');
         }
 
-        // Roman numeral ordered list
-        $content = $this->matchMarker('/^([ivxlcdmIVXLCDM]+)([.)])(?:\{([^{}]+)\})?(?: +|$)/', $line, $matches);
+        // Roman numeral ordered list, all lowercase or all uppercase (`Md.` is an abbreviation)
+        $content = $this->matchMarker('/^([ivxlcdm]+|[IVXLCDM]+)([.)])(?:\{([^{}]+)\})?(?: +|$)/', $line, $matches);
         if ($content !== null) {
             $roman = $matches[1];
             $isLower = ctype_lower($roman[0]);
@@ -168,7 +168,7 @@ class ListParser
             }
         }
 
-        $content = $this->matchMarker('/^\(([ivxlcdmIVXLCDM]+)\)(?:\{([^{}]+)\})?(?: +|$)/', $line, $matches);
+        $content = $this->matchMarker('/^\(([ivxlcdm]+|[IVXLCDM]+)\)(?:\{([^{}]+)\})?(?: +|$)/', $line, $matches);
         if ($content !== null) {
             $roman = $matches[1];
             $isLower = ctype_lower($roman[0]);

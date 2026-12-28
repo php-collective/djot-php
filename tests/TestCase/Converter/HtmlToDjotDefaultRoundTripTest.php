@@ -37,6 +37,11 @@ class HtmlToDjotDefaultRoundTripTest extends TestCase
             'explicit heading id' => ["{#myid}\n# Heading"],
             'explicit id on punctuation heading' => ["{#custom}\n# !!!"],
             'auto heading id' => ['# Heading'],
+            'letter list marker as text' => ['A\\. Smith'],
+            'roman list marker as text' => ['iv\\. x'],
+            'parenthesized list marker as text' => ['\\(1) x'],
+            'letter list marker in a term' => [": A\\. Smith\n\n  w"],
+            'leading pipe in a term' => [": \\|x|\n\n  w"],
             'transliterated heading id' => ['# Über café'],
         ];
     }

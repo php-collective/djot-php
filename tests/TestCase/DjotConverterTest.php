@@ -723,7 +723,8 @@ DJOT;
         $this->assertSame($this->converter->convert(": a\n\n  one\n: +\n\n  two\n"), $result);
 
         // Used to loop forever, appending empty dd elements until memory ran out.
-        $this->assertSame("<p>x</p>\n<dl>\n<dd>\n</dd>\n</dl>\n", $this->converter->convert("x\n\n:  +"));
+        // Before any term, `+` is an empty list item in the definition (matches djot.js).
+        $this->assertSame("<p>x</p>\n<dl>\n<dt></dt>\n<dd>\n<ul>\n<li>\n</li>\n</ul>\n</dd>\n</dl>\n", $this->converter->convert("x\n\n:  +"));
     }
 
     public function testDefinitionListDlAttribute(): void

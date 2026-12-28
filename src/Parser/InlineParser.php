@@ -221,6 +221,22 @@ class InlineParser
 
     private ?string $terminatorText = null;
 
+    private ?string $plainCloseBraceText = null;
+
+    private int $plainCloseBraceOrigin = 0;
+
+    /**
+     * Plain braces found in outer texts, by offset in the whole inline text.
+     *
+     * @var array<int, true>
+     */
+    private array $plainCloseBracesAt = [];
+
+    /**
+     * @var array<int, true>
+     */
+    private array $plainCloseBraces = [];
+
     /**
      * @var array<string, int|false>
      */
@@ -420,6 +436,8 @@ class InlineParser
         $this->singleQuoteOpen = false;
         $this->demoteSingleQuote = false;
         $this->doubleQuoteOpeners = [];
+        $this->plainCloseBracesAt = [];
+        $this->plainCloseBraceText = null;
         $this->explicitDoubleQuoteOpeners = [];
         $this->explicitSingleQuoteDepths = [];
         $this->explicitDoubleQuoteDepths = [];
@@ -503,6 +521,9 @@ class InlineParser
         $outerBacktickRuns = $this->backtickRuns;
         $outerTerminatorText = $this->terminatorText;
         $outerTerminators = $this->lastTerminators;
+        $outerPlainCloseBraceText = $this->plainCloseBraceText;
+        $outerPlainCloseBraceOrigin = $this->plainCloseBraceOrigin;
+        $outerPlainCloseBraces = $this->plainCloseBraces;
         $outerWordBoundary = $this->attributeWordBoundary;
         $outerWordBeforeEmpty = $this->attributeWordBeforeEmpty;
         $outerWordBoundaryEnd = $this->attributeWordBoundaryEnd;
@@ -547,6 +568,9 @@ class InlineParser
             $this->backtickRuns = $outerBacktickRuns;
             $this->terminatorText = $outerTerminatorText;
             $this->lastTerminators = $outerTerminators;
+            $this->plainCloseBraceText = $outerPlainCloseBraceText;
+            $this->plainCloseBraceOrigin = $outerPlainCloseBraceOrigin;
+            $this->plainCloseBraces = $outerPlainCloseBraces;
             $this->attributeWordBoundary = $outerWordBoundary;
             $this->attributeWordBeforeEmpty = $outerWordBeforeEmpty;
             $this->attributeWordBoundaryEnd = $outerWordBoundaryEnd;
@@ -1675,9 +1699,9 @@ class InlineParser
                         continue;
                     }
                 }
-                if ($char === '[' && ($text[$i + 1] ?? '') === '^' && $lastBracket !== false && $lastBracket > $i + 2) {
+                if ($char === '[' && ($text[$i + 1] ?? '') === '^' && $lastBracket !== false && $lastBracket >= $i + 2) {
                     $end = strpos($text, ']', $i + 2);
-                    if ($end !== false && $end > $i + 2) {
+                    if ($end !== false) {
                         $i = $end;
 
                         continue;
@@ -1690,7 +1714,8 @@ class InlineParser
                 } elseif (!str_contains("_*^~+=-\"'", $char)) {
                     continue;
                 }
-                $explicitClose = !$explicitOpen && ($text[$i + 1] ?? '') === '}';
+                $explicitClose = !$explicitOpen && ($text[$i + 1] ?? '') === '}'
+                    && !($char === '_' && isset($this->plainCloseBraces($text)[$i + 1]));
                 if ($char === '-' && !$explicitOpen && !$explicitClose) {
                     $runEnd = $i + strspn($text, '-', $i);
                     $i = ($text[$runEnd] ?? '') === '}' ? $runEnd - 2 : $runEnd - 1;
@@ -1781,8 +1806,10 @@ class InlineParser
             return null;
         }
 
+        $plainBraces = $delimiter === '_' ? $this->plainCloseBraces($text) : [];
+
         // Can't open if followed by } (closer marker in djot)
-        if ($nextChar === '}') {
+        if ($nextChar === '}' && !isset($plainBraces[$pos + 1])) {
             return null;
         }
 
@@ -1822,7 +1849,7 @@ class InlineParser
         }
         // Skip the opening run to look for content and closing run
         $lastOpeningPos = $openingRunEnd - 1;
-        if (ctype_space($text[$openingRunEnd]) || $text[$openingRunEnd] === '}') {
+        if (ctype_space($text[$openingRunEnd]) || ($text[$openingRunEnd] === '}' && !isset($plainBraces[$openingRunEnd]))) {
             $lastOpeningPos--;
         }
         $openers = range($pos, $lastOpeningPos);
@@ -1910,6 +1937,9 @@ class InlineParser
                 }
                 $before = $text[$searchPos - 1] ?? ' ';
                 $after = $text[$searchPos + 1] ?? ' ';
+                if ($after === '}' && isset($plainBraces[$searchPos + 1])) {
+                    $after = '';
+                }
                 $lastOpener = $openers[count($openers) - 1];
                 $canClose = !ctype_space($before) && $after !== '}' && $lastOpener !== $searchPos - 1;
                 $quoteEnd = $this->quotePairEnd($text, $pos);
@@ -1919,7 +1949,7 @@ class InlineParser
                 if ($canClose) {
                     $closingRunEnd = $searchPos + strspn($text, $delimiter, $searchPos);
                     $closerCount = $closingRunEnd - $searchPos;
-                    if (($text[$closingRunEnd] ?? '') === '}') {
+                    if (($text[$closingRunEnd] ?? '') === '}' && !isset($plainBraces[$closingRunEnd])) {
                         $closerCount--;
                     }
                     $openerCount = count($openers);
@@ -2106,6 +2136,102 @@ class InlineParser
         $char = substr($text, $pos, $lead >= 0xF0 ? 4 : ($lead >= 0xE0 ? 3 : 2));
 
         return preg_match('/^.\z/us', $char) === 1 ? $char : '';
+    }
+
+    /**
+     * Braces in `_}` that end a failed attribute key, as in `{ _2_}`.
+     *
+     * djot.js reparses a failed attribute without the brace it failed on, so
+     * that `_` is a plain delimiter instead of an explicit closer. Nested texts
+     * also see the braces of attributes that began in an outer text.
+     *
+     * @return array<int, true>
+     */
+    private function plainCloseBraces(string $text): array
+    {
+        if ($this->plainCloseBraceText === $text && $this->plainCloseBraceOrigin === $this->textOrigin) {
+            return $this->plainCloseBraces;
+        }
+        $this->plainCloseBraceText = $text;
+        $this->plainCloseBraceOrigin = $this->textOrigin;
+        $this->plainCloseBraces = [];
+        if (!str_contains($text, '_}')) {
+            return [];
+        }
+        $length = strlen($text);
+        if ($this->plainCloseBracesAt !== []) {
+            for ($at = strpos($text, '_}'); $at !== false; $at = strpos($text, '_}', $at + 2)) {
+                if (isset($this->plainCloseBracesAt[$this->textOrigin + $at + 1])) {
+                    $this->plainCloseBraces[$at + 1] = true;
+                }
+            }
+        }
+        for ($i = 0; $i < $length; $i++) {
+            $char = $text[$i];
+            if ($char === '\\') {
+                $i++;
+
+                continue;
+            }
+            if ($char === '`') {
+                $end = $this->findVerbatimEnd($text, $i);
+                if ($end !== null) {
+                    $i = $end - 1;
+                }
+
+                continue;
+            }
+            if ($char !== '{' || str_contains("_*^~+=-\"'", $text[$i + 1] ?? '')) {
+                continue;
+            }
+            $state = 'scan';
+            for ($j = $i + 1; $j < $length; $j++) {
+                $c = $text[$j];
+                if ($c === "\n" || $c === "\r") {
+                    break;
+                }
+                if ($state === 'quoted' || $state === 'comment') {
+                    // A brace ends a comment, and with it the attribute.
+                    if ($state === 'comment' && $c === '}') {
+                        break;
+                    }
+                    if ($state === 'quoted' && $c === '\\') {
+                        if (($text[$j + 1] ?? "\n") === "\n" || $text[$j + 1] === "\r") {
+                            break;
+                        }
+                        $j++;
+                    } elseif ($c === ($state === 'quoted' ? '"' : '%')) {
+                        $state = $state === 'quoted' ? 'quoted-end' : 'scan';
+                    }
+
+                    continue;
+                }
+                $blank = $c === ' ' || $c === "\t";
+                $keyChar = ctype_alnum($c) || $c === '_' || $c === ':' || $c === '-';
+                if ($state === 'key' && $c === '}') {
+                    if ($text[$j - 1] === '_') {
+                        $this->plainCloseBraces[$j] = true;
+                        $this->plainCloseBracesAt[$this->textOrigin + $j] = true;
+                    }
+
+                    break;
+                }
+                $state = match ($state) {
+                    'scan' => $blank ? 'scan' : ($c === '#' ? 'id' : ($c === '.' ? 'class' : ($c === '%' ? 'comment' : ($keyChar ? 'key' : 'fail')))),
+                    'quoted-end' => $blank ? 'scan' : 'fail',
+                    'value' => $c === '"' ? 'quoted' : ($keyChar ? 'bare' : 'fail'),
+                    'id', 'class', 'bare' => $blank ? 'scan' : ($keyChar ? $state : 'fail'),
+                    'key' => $c === '=' ? 'value' : ($keyChar ? 'key' : 'fail'),
+                    default => $keyChar ? 'bare' : 'fail',
+                };
+                if ($state === 'fail') {
+                    break;
+                }
+            }
+            $i = $j - 1;
+        }
+
+        return $this->plainCloseBraces;
     }
 
     /**
@@ -2936,7 +3062,7 @@ class InlineParser
         // The label is normalized before lookup, so a reference a text editor
         // has wrapped still binds to the one-line definition. The definition
         // marker itself stays single-line; that half is the block parser's.
-        if (!preg_match('/\G\[\^([^\]]+)\]/', $text, $matches, 0, $pos)) {
+        if (!preg_match('/\G\[\^([^\]]*)\]/', $text, $matches, 0, $pos)) {
             return null;
         }
 
