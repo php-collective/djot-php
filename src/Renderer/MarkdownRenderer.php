@@ -280,8 +280,11 @@ class MarkdownRenderer implements RendererInterface
                     // The parent item indents a nested list, so only this item's
                     // own marker width counts here. A task checkbox is content.
                     $continuation = str_repeat(' ', $contentIndent);
-                    foreach ($lines as $line) {
-                        $output .= $continuation . $line . "\n";
+                    foreach ($lines as $i => $line) {
+                        // A lone empty line needs no indent. A run of them keeps it, so
+                        // render()'s blank-line normalization cannot shorten literal content.
+                        $inRun = $line === '' && (($lines[$i - 1] ?? null) === '' || ($lines[$i + 1] ?? null) === '');
+                        $output .= ($line === '' && !$inRun ? '' : $continuation . $line) . "\n";
                     }
                 }
             }
