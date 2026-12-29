@@ -4548,6 +4548,8 @@ class BlockParser
                                 segmentBreaks: $source['breaks'] ?? null,
                             );
                         } finally {
+                            // A parse() override that never reaches the fragment parser must not pass the pipe on.
+                            $this->inlineParser->precedeNextParseWith('');
                             $this->tableCellFrame = $outerFrame;
                             if ($outerInlineState !== null) {
                                 $this->inlineParser->restoreWarningState($outerInlineState);

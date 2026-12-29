@@ -793,6 +793,7 @@ class InlineParser
         $outerBracedCloserByOpener = $this->bracedCloserByOpener;
         $outerDoubleQuoteCount = count($this->doubleQuoteOpeners);
         $outerQuoteOpenerCount = $this->quoteOpenerCount;
+        $outerSingleQuoteCount = count($this->singleQuoteOpeners);
         $outerExplicitSingleCount = count($this->explicitSingleQuoteDepths);
         $outerExplicitDoubleCount = count($this->explicitDoubleQuoteDepths);
         $outerAttributeText = $this->attributeScanText;
@@ -834,6 +835,10 @@ class InlineParser
             $this->bracedCloserByOpener = $outerBracedCloserByOpener;
             // djot.js clears the quote openers inside a finished link, span or emphasis.
             $this->encloseQuoteOpeners($outerQuoteOpenerCount);
+            // A bracket inside may pair differently in djot.js, which then ends the container elsewhere.
+            if ($this->quoteModel && $this->inlineDepth > 1 && !$this->bracketsDiverge && !str_contains($text, '[')) {
+                $this->encloseSingleQuoteOpeners($outerSingleQuoteCount);
+            }
             // Keep the measured direction of a lone quote in emphasis (PR #304).
             if (count($this->doubleQuoteOpeners) > $outerDoubleQuoteCount && !($parent instanceof Emphasis && $text === '"')) {
                 array_splice($this->doubleQuoteOpeners, $outerDoubleQuoteCount);
@@ -2720,14 +2725,6 @@ class InlineParser
                 $this->singleQuoteOpener = null;
             }
         }
-        // A quote "closing" an opener the colon rule made an apostrophe has nothing to close in djot.js either.
-        $top = end($this->singleQuoteOpeners);
-        if (
-            $quote === "'" && $forced === null && !$opening && !$apostrophe && $top !== false
-            && isset($this->djotQuoteNodes[$top]) && $top->getContent() === $this->apostrophe
-        ) {
-            $glyph = $this->apostrophe;
-        }
         // An unmatched double quote is a left one, as in djot.js; forced quotes keep their direction.
         // It also opens, so a later `"` can close it (`foo"bar"` gives foo“bar”).
         if ($quote === '"' && !$opening && $forced === null && $this->doubleQuoteOpeners === []) {
@@ -2749,6 +2746,23 @@ class InlineParser
             }
             $djotOpens = $djotCloser === null && !$djotSpace($rawNext)
                 && ($quote === '"' || $djotSpace($rawPrev) || str_contains("\"'-([", $rawPrev));
+        }
+        // djot.js opens no single quote right after an emphasis or mark delimiter, so it is an apostrophe there.
+        if (
+            $quote === "'" && $forced === null && $this->quoteModel && $pos === 0 && $this->inlineDepth > 1
+            && $opening && !$apostrophe && !$djotOpens && $djotCloser === null && $alnum($next)
+        ) {
+            $apostrophe = true;
+            $glyph = $this->apostrophe;
+        }
+        // A quote "closing" an opener the colon rule made an apostrophe has nothing to close in djot.js either,
+        // unless djot.js has a live opener for it.
+        $top = end($this->singleQuoteOpeners);
+        if (
+            $quote === "'" && $forced === null && !$opening && !$apostrophe && $top !== false && $djotCloser === null
+            && isset($this->djotQuoteNodes[$top]) && $top->getContent() === $this->apostrophe
+        ) {
+            $glyph = $this->apostrophe;
         }
         // After `:`, and in a quote run that starts there, the glyph follows djot.js, unless it closes an opener
         // in a braced run or a bracket lies between them: braced runs and links keep the heuristics.
@@ -2990,6 +3004,21 @@ class InlineParser
         while (($opener = end($this->djotSingleOpeners)) !== false && $this->quoteOpenerOrder[$opener] > $after) {
             array_pop($this->djotSingleOpeners);
             $opener->setContent($this->apostrophe);
+        }
+    }
+
+    /**
+     * Gives the heuristic single quotes left open in a finished container the right quote djot.js renders.
+     * They stay on the stack, so the heuristics around the container read the same as before.
+     */
+    private function encloseSingleQuoteOpeners(int $outerCount): void
+    {
+        for ($i = $outerCount, $count = count($this->singleQuoteOpeners); $i < $count; $i++) {
+            $opener = $this->singleQuoteOpeners[$i];
+            // The colon rule already gave its quotes djot.js's glyph.
+            if (!isset($this->djotQuoteNodes[$opener])) {
+                $opener->setContent($this->apostrophe);
+            }
         }
     }
 

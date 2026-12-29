@@ -40,23 +40,27 @@ class SmartQuoteAfterColonTest extends TestCase
     #[DataProvider('quoteRunProvider')]
     public function testQuoteRunsScaleLinearly(string $opener, string $closer): void
     {
-        $time = static function (int $n, int $runs) use ($opener, $closer): float {
-            $source = str_repeat($opener, $n) . str_repeat($closer, $n);
-            $best = INF;
-            for ($run = 0; $run < $runs; $run++) {
-                $start = hrtime(true);
-                (new DjotConverter())->convert($source);
-                $best = min($best, hrtime(true) - $start);
-            }
+        // CPU time of this process: unlike wall time, it does not grow while other processes hold the CPU.
+        $time = static function (string $source): float {
+            $before = getrusage();
+            (new DjotConverter())->convert($source);
+            $after = getrusage();
 
-            return (float)$best;
+            return ($after['ru_utime.tv_sec'] - $before['ru_utime.tv_sec']) * 1e6
+                + $after['ru_utime.tv_usec'] - $before['ru_utime.tv_usec'];
         };
-        $time(500, 1);
-        $small = $time(500, 3);
-        $large = $time(4000, 2);
+        $small = str_repeat($opener, 500) . str_repeat($closer, 500);
+        $large = str_repeat($opener, 8000) . str_repeat($closer, 8000);
+        $time($small);
+        $best = ['small' => INF, 'large' => INF];
+        // Interleaved, so cache pressure from other work hits both sizes; the best run of each drops the rest.
+        for ($run = 0; $run < 4; $run++) {
+            $best['small'] = min($best['small'], $time($small), $time($small));
+            $best['large'] = min($best['large'], $time($large));
+        }
 
-        // Eight times the input: linear work grows about 8x, quadratic work 64x.
-        self::assertLessThan(24, $large / $small);
+        // Sixteen times the input: linear work grows about 16x, quadratic work 256x.
+        self::assertLessThan(64, $best['large'] / $best['small']);
     }
 
     /**
@@ -94,6 +98,12 @@ class SmartQuoteAfterColonTest extends TestCase
             'literal destination opener in plain text' => ['"a ](b x:"c"', 'x:“c”'],
             // A colon quote never rewrites a braced run, so these keep the heuristics.
             'braced run closing an outer quote' => ['a "b {"""""} x:"c x:"d e', '<p>a “b “”“”“ x:“c x:“d e</p>'],
+            // A quote left open in a finished link or emphasis is a right quote, and the text after it reads on.
+            'opener left open in a link after a colon apostrophe' => ["'Note:'s [trip 'round](url) isn't ready", '<p>‘Note:’s <a href="url">trip ’round</a> isn’t ready</p>'],
+            'opener left open in emphasis before a contraction' => ["'Note:'s _trip 'round_ don't 'q'", '<p>‘Note:’s <em>trip ’round</em> don’t ‘q’</p>'],
+            'quote right after an emphasis delimiter' => ["'Note:'s _'a's_", '<p>‘Note:’s <em>’a’s</em></p>'],
+            'colon quotes left open in emphasis' => ["*'a 'b:' c:'*", '<p><strong>’a ‘b:’ c:’</strong></p>'],
+            'opener in a link holding a bracket' => ["p [a 'b [d] 'c ](x) 'c x:'v'", '<a href="x">a ‘b [d] ’c </a> ‘c x:’v’'],
             'braced run leaving several openers' => ['a "b {""""""} x:"c x:"d x:"e f', '<p>a “b “”“”“” x:“c x:“d x:“e f</p>'],
         ];
     }
@@ -262,6 +272,38 @@ class SmartQuoteAfterColonTest extends TestCase
         $this->assertStringContainsString('key:“value”', (new HtmlRenderer())->renderNodeFragment($paragraph));
     }
 
+    public function testTableCellQuoteContextEndsWithTheCell(): void
+    {
+        $blockParser = new class extends BlockParser {
+            public function __construct()
+            {
+                parent::__construct();
+                // Renders cells itself and never reaches the fragment parser that reads the cell context.
+                $this->inlineParser = new class ($this) extends InlineParser {
+                    public function parse(
+                        Node $parent,
+                        string $text,
+                        int $sourceLine = 0,
+                        ?array $sourceLineMap = null,
+                        ?int $sourceColumn = null,
+                        bool $endsLine = true,
+                        ?array $segmentBreaks = null,
+                    ): void {
+                        if ($text === '_cell_') {
+                            $parent->appendChild(new Text($text));
+
+                            return;
+                        }
+                        parent::parse($parent, $text, $sourceLine, $sourceLineMap, $sourceColumn, $endsLine, $segmentBreaks);
+                    }
+                };
+            }
+        };
+        $document = $blockParser->parse("|_cell_|\n\n'Note:'");
+
+        $this->assertStringContainsString('<p>‘Note:’</p>', (new HtmlRenderer())->render($document));
+    }
+
     public function testParsedDocumentIsNotRetainedByTheParser(): void
     {
         $converter = new DjotConverter();
@@ -304,24 +346,29 @@ class SmartQuoteAfterColonTest extends TestCase
     }
 
     /**
-     * @return array<string, array{string, string}>
+     * @return array<string, array{string, string, string}>
      */
     public static function localeProvider(): array
     {
         return [
-            'fr' => ['fr', "<p>key:’value’ x</p>\n"],
-            'de' => ['de', "<p>key:’value’ x</p>\n"],
+            'fr' => ['fr', "key:'value' x", "<p>key:’value’ x</p>\n"],
+            'de' => ['de', "key:'value' x", "<p>key:’value’ x</p>\n"],
+            // The run's second quote opens in djot.js, so the last one closes it with the locale's glyph.
+            'fr digit run' => ['fr', "key:''123'", "<p>key:’‹\u{00A0}123\u{00A0}›</p>\n"],
+            'de digit run' => ['de', "key:''123'", "<p>key:’‚123‘</p>\n"],
+            'fr elision run' => ['fr', "key:''tis x'", "<p>key:’‹\u{00A0}tis x\u{00A0}›</p>\n"],
+            'de elision run' => ['de', "key:''tis x'", "<p>key:’‚tis x‘</p>\n"],
         ];
     }
 
     #[DataProvider('localeProvider')]
-    public function testColonApostropheKeepsItsPartnerAnApostropheInEveryLocale(string $locale, string $html): void
+    public function testColonApostropheKeepsItsPartnerAnApostropheInEveryLocale(string $locale, string $source, string $html): void
     {
         $converter = new DjotConverter();
         $converter->addExtension(new SmartQuotesExtension(locale: $locale));
 
         // In English both quotes read ’: the first is an apostrophe, so the second closes nothing.
-        self::assertSame($html, $converter->convert("key:'value' x"));
+        self::assertSame($html, $converter->convert($source));
     }
 
     public function testNestedParseNeedsNoCloneOfTheParser(): void
