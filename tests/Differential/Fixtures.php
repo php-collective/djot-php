@@ -39,6 +39,8 @@ class Fixtures
     /**
      * @param string $name
      * @param array<string, array<string, string>> $rows
+     *
+     * @throws \RuntimeException
      */
     public static function write(string $name, array $rows): void
     {
@@ -49,6 +51,8 @@ class Fixtures
         foreach ($rows as $id => $row) {
             $lines .= json_encode(['id' => (string)$id] + $row, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR) . "\n";
         }
-        file_put_contents(self::DIRECTORY . '/' . $name, $lines);
+        if (file_put_contents(self::DIRECTORY . '/' . $name, $lines) !== strlen($lines)) {
+            throw new RuntimeException('Cannot write ' . $name);
+        }
     }
 }

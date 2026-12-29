@@ -41,7 +41,7 @@ class HtmlCanonicalizer
      *
      * @var array<string, string>
      */
-    private const VERBATIM = [' ' => "\u{E000}", "\n" => "\u{E001}"];
+    private const VERBATIM = [' ' => "\u{F8F0}", "\n" => "\u{F8F1}"];
 
     /**
      * @var array
@@ -133,7 +133,7 @@ class HtmlCanonicalizer
             return '<code>' . $this->verbatim(str_replace("\n", ' ', $node->textContent)) . '</code>';
         }
         if ($tag === 'input' && $node->getAttribute('type') === 'checkbox') {
-            return $node->hasAttribute('checked') ? '[x] ' : '[ ] ';
+            return $node->hasAttribute('checked') ? '<input checked> ' : '<input> ';
         }
         if ($tag === 'br') {
             return '<br>';

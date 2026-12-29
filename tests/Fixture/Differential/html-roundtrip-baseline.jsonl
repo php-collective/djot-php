@@ -55,6 +55,7 @@
 {"id":"0852ee8fedb8","html":"<table>\n<tr>\n<th><a href=\"/a\\`b\">&gt; x</a><img alt=\"a]b\" src=\"/a b\"></th>\n</tr>\n<tr>\n<td>x</td>\n</tr>\n</table>\n","djot":"| [> x](/a\\`b)![a\\]b](/a b) |\n|---|\n| x |\n"}
 {"id":"0864f1b12eb6","html":"<ol start=\"3\" class=\"a:b\">\n<li>\nfoo<br>\nx: <ins>a|b</ins>\n</li>\n</ol>\n","djot":"{.a:b}\n\n3. \n\n   foo\\\n    x: {+a|b+}\n"}
 {"id":"08db09b2d945","html":"<ul>\n<li>\nx<br>\na\\b <code>``</code>\n</li>\n<li>\nx\n</li>\n</ul>\n","djot":"- \n\n  x\\\n   a\\\\b ``` `` ```\n- x\n"}
+{"id":"08feab7f0273","html":"<table>\n<tr>\n<th><code>a  b</code></th>\n</tr>\n<tr>\n<td>x</td>\n</tr>\n</table>\n","djot":"| `a b` |\n|---|\n| x |\n"}
 {"id":"0950d62b4e46","html":"<ul id=\"x-1\" class=\"c\">\n<li>\n<p>x<br>\n:x:</p>\n</li>\n<li>\n<p>x</p>\n</li>\n</ul>\n","djot":"{#x-1 .c}\n\n- \n\n  x\\\n   :x:\n\n- x\n"}
 {"id":"09583bc22511","html":"<ol start=\"2\" class=\"c d\">\n<li>\n<p>a]b |x</p>\n<p>x</p>\n</li>\n</ol>\n","djot":"{.c .d}\n\n2. a\\]b |x\n\n   x\n"}
 {"id":"09b8a7f13f41","html":"<p><a href=\"/a\\*b\">x)</a></p>\n","djot":"[x\\)](/a\\*b)\n"}
@@ -115,6 +116,10 @@
 {"id":"10de8d535c9d","html":"<blockquote>\n<p>foo<br>\n1. x<a href=\"/a\\)b\">a|b</a></p>\n</blockquote>\n","djot":"> foo\\\n>  1. x[a|b](/a\\)b)\n"}
 {"id":"10e18f166c0d","html":"<table class=\"c d\">\n<tr>\n<th><span class=\"a:b\">| x |</span></th>\n</tr>\n<tr>\n<td>x</td>\n</tr>\n</table>\n","djot":"{.c .d}\n\n| [\\| x \\|]{.a:b} |\n|---|\n| x |\n"}
 {"id":"10eda277e144","html":"<ul class=\"a:b\">\n<li>\nfoo<br>\n^x^\n</li>\n<li>\nx\n</li>\n</ul>\n","djot":"{.a:b}\n\n- \n\n  foo\\\n   \\^x\\^\n- x\n"}
+{"id":"151137895368","html":"<ul id=\"p-1.5\" class=\"a.b\">\n<li>\n<p><abbr title=\"a)b\">a|b</abbr></p>\n</li>\n<li>\n<p>x</p>\n</li>\n</ul>\n","djot":"{#p-1.5 .a.b}\n\n- [a|b]{abbr=\"a)b\"}\n\n- x\n"}
+{"id":"179450033116","html":"<div class=\"a:b\">\n<p>foo<br>\n+</p>\n</div>\n","djot":"::: a:b\nfoo\\\n+\n:::\n"}
+{"id":"221272391645","html":"<div class=\"p-1.5\">\n<p><del>x</del></p>\n</div>\n","djot":"::: p-1.5\n{-x-}\n:::\n"}
+{"id":"261438039369","html":"<ul>\n<li>\nx\n<ul id=\"p-1.5\">\n<li>\n~x~\n</li>\n</ul>\n</li>\n</ul>\n","djot":"- x\n\n  - \\~x\\~\n"}
 {"id":"11121e261751","html":"<p>x<a id=\"fnref1\" href=\"#fn1\" role=\"doc-noteref\"><sup>1</sup></a></p>\n<section role=\"doc-endnotes\">\n<hr>\n<ol>\n<li id=\"fn1\">\n<ul>\n<li>\n<q>a b</q> \"q\"\n</li>\n</ul>\n<p><a href=\"#fnref1\" role=\"doc-backlink\">↩︎</a></p>\n</li>\n</ol>\n</section>\n","djot":"x[^1]\n\n[^1]: - “a b” \"q\"\n"}
 {"id":"1144c53cde4f","html":"<ol start=\"2\" id=\"a:b\" class=\"x-1\">\n<li>\n<p><img alt=\"a]b\" src=\"/a\\)b\"></p>\n<p>x</p>\n</li>\n</ol>\n<pre><code>c|d\n</code></pre>\n","djot":"{#a:b .x-1}\n\n2. ![a\\]b](/a\\)b)\n\n   x\n\n```\nc|d\n```\n"}
 {"id":"114cf7bf7c79","html":"<p>x<a id=\"fnref1\" href=\"#fn1\" role=\"doc-noteref\"><sup>1</sup></a></p>\n<section role=\"doc-endnotes\">\n<hr>\n<ol>\n<li id=\"fn1\">\n<ul>\n<li>\nx<br>\na]b\n</li>\n</ul>\n<p><a href=\"#fnref1\" role=\"doc-backlink\">↩︎</a></p>\n</li>\n</ol>\n</section>\n","djot":"x[^1]\n\n[^1]: - \n  \n    x\\\n     a\\]b\n"}
@@ -135,7 +140,6 @@
 {"id":"1465c6706025","html":"<div class=\"p-1.5\">\n<p><img alt=\"\" src=\"/u\\\"> x<br>\n^x^</p>\n</div>\n","djot":"::: p-1.5\n![](/u\\) x\\\n\\^x\\^\n:::\n"}
 {"id":"147394e6538d","html":"<ul>\n<li>\n1. x\n</li>\n<li>\nx\n</li>\n</ul>\n","djot":"- 1. x\n- x\n"}
 {"id":"14c251ded990","html":"<p id=\"a_b\"><img alt=\"\" src=\"/a|b\" title=\"t &quot;q&quot;\"></p>\n<pre><code> x\n</code></pre>\n","djot":"{#a_b}\n![](/a|b \"t \\\"q\\\"\")\n\n```\n x\n```\n"}
-{"id":"151137895368","html":"<ul id=\"p-1.5\" class=\"a.b\">\n<li>\n<p><abbr title=\"a)b\">a|b</abbr></p>\n</li>\n<li>\n<p>x</p>\n</li>\n</ul>\n","djot":"{#p-1.5 .a.b}\n\n- [a|b]{abbr=\"a)b\"}\n\n- x\n"}
 {"id":"153e7096557d","html":"<ol start=\"3\">\n<li>\n<a href=\"/a|b\"><code>x)</code></a><img alt=\"\" src=\"/a\\`b\" title=\"(t)\">\n</li>\n</ol>\n","djot":"3. [`x)`](/a|b)![](/a\\`b \"(t)\")\n"}
 {"id":"155f399963af","html":"<div class=\"p-1.5\">\n<p><a href=\"/a(b&quot;c\">a&lt;b</a></p>\n</div>\n","djot":"::: p-1.5\n[a\\<b](/a(b\"c)\n:::\n"}
 {"id":"15aab23fe969","html":"<dl>\n<dt><span class=\"p-1.5\"><em>x</em></span> <img alt=\"a*b\" src=\"/a`b\"></dt>\n<dd>\n<p>x</p>\n</dd>\n</dl>\n","djot":": [_x_]{.p-1.5} ![a*b](/a`b)\n\n  x\n"}
@@ -145,7 +149,6 @@
 {"id":"1726a2cb2025","html":"<ul>\n<li>\n<img alt=\"i\" src=\"/a&quot;b\" title=\"x'y\"> x<br>\nfoo bar\n</li>\n<li>\nx\n</li>\n</ul>\n","djot":"- \n\n  ![i](/a\"b \"x'y\") x\\\n   foo bar\n- x\n"}
 {"id":"174af6c3b504","html":"<blockquote>\n<p><code>\n\nx</code></p>\n</blockquote>\n","djot":"> `\n>\n> x`\n"}
 {"id":"175f8f3ded69","html":"<p>x<a id=\"fnref1\" href=\"#fn1\" role=\"doc-noteref\"><sup>1</sup></a></p>\n<pre><code>a\n\nb\n</code></pre>\n<section role=\"doc-endnotes\">\n<hr>\n<ol>\n<li id=\"fn1\">\n<ul>\n<li>\n1. x\n</li>\n</ul>\n<p><a href=\"#fnref1\" role=\"doc-backlink\">↩︎</a></p>\n</li>\n</ol>\n</section>\n","djot":"x[^1]\n\n```\na\n\nb\n```\n\n[^1]: - 1. x\n"}
-{"id":"179450033116","html":"<div class=\"a:b\">\n<p>foo<br>\n+</p>\n</div>\n","djot":"::: a:b\nfoo\\\n+\n:::\n"}
 {"id":"17e376cd8d83","html":"<ol start=\"2\" id=\"a:b\">\n<li>\n<p><code>a  b</code></p>\n<p>x</p>\n</li>\n</ol>\n","djot":"{#a:b}\n\n2. `a  b`\n\n   x\n"}
 {"id":"17f677e50f06","html":"<div class=\"a.b\">\n<p>foo<br>\na&amp;b</p>\n</div>\n<table>\n<tr>\n<td>foo bar</td>\n<td>x</td>\n</tr>\n</table>\n","djot":"::: a.b\nfoo\\\na&b\n:::\n\n| foo bar | x |\n"}
 {"id":"188d87897d39","html":"<p>x<a id=\"fnref1\" href=\"#fn1\" role=\"doc-noteref\"><sup>1</sup></a></p>\n<section role=\"doc-endnotes\">\n<hr>\n<ol>\n<li id=\"fn1\">\n<ul>\n<li>\n<span class=\"p-1.5\"><code>a\\</code></span><a href=\"/a\\`b\"><code>``</code></a>\n</li>\n</ul>\n<p><a href=\"#fnref1\" role=\"doc-backlink\">↩︎</a></p>\n</li>\n</ol>\n</section>\n","djot":"x[^1]\n\n[^1]: - [`a\\`]{.p-1.5}[``` `` ```](/a\\`b)\n"}
@@ -195,7 +198,6 @@
 {"id":"2131247320c0","html":"<div class=\"c d\">\n<p><abbr title=\"t &quot;q&quot;\">A</abbr><a href=\"/a(b&quot;c\"><em>|x</em></a></p>\n</div>\n","djot":"{.d}\n::: c\n[A]{abbr=\"t \\\"q\\\"\"}[_|x_](/a(b\"c)\n:::\n"}
 {"id":"215c1e0ae1df","html":"<div class=\"a.b\">\n<p>~x~ <code>``</code></p>\n</div>\n","djot":"::: a.b\n\\~x\\~ ``` `` ```\n:::\n"}
 {"id":"216f39a44439","html":"<table id=\"a:b\">\n<tr>\n<th><code>a\\</code><abbr title=\"x'y\">A</abbr></th>\n</tr>\n<tr>\n<td>x</td>\n</tr>\n</table>\n","djot":"{#a:b}\n\n| `a\\`[A]{abbr=\"x'y\"} |\n|---|\n| x |\n"}
-{"id":"221272391645","html":"<div class=\"p-1.5\">\n<p><del>x</del></p>\n</div>\n","djot":"::: p-1.5\n{-x-}\n:::\n"}
 {"id":"22553f75581e","html":"<ul>\n<li>\nx\n<ul>\n<li>\n<img alt=\"i\" src=\"/a`b\" title=\"t &quot;q&quot;\"> &gt; x\n</li>\n</ul>\n</li>\n</ul>\n","djot":"- x\n\n  - ![i](/a`b \"t \\\"q\\\"\") > x\n"}
 {"id":"226bd28b0c5b","html":"<ul>\n<li>\nx\n<ul class=\"c d\">\n<li>\n<span class=\"a.b\">_u_</span>\n</li>\n</ul>\n</li>\n</ul>\n","djot":"- x\n\n  - [\\_u\\_]{.a.b}\n"}
 {"id":"22ef1f1011ec","html":"<ol start=\"3\">\n<li>\n<img alt=\"i\" src=\"/a(b)c\" title=\"a|b\"><strong>a|b</strong>\n</li>\n</ol>\n","djot":"3. ![i](/a(b)c \"a|b\")*a|b*\n"}
@@ -212,7 +214,6 @@
 {"id":"25a114bcf87a","html":"<p><a href=\"/a(b&quot;c\" title=\"(t)\"><sub>x</sub></a></p>\n","djot":"[~x~](/a(b\"c \"(t)\")\n"}
 {"id":"2606a4397094","html":"<ul id=\"a.b\">\n<li>\n<q>a|b</q>\n</li>\n<li>\nx\n</li>\n</ul>\n<p>x<a id=\"fnref1\" href=\"#fn1\" role=\"doc-noteref\"><sup>1</sup></a></p>\n<section role=\"doc-endnotes\">\n<hr>\n<ol>\n<li id=\"fn1\">\n<p>(y<span class=\"c d\"><code>a  b</code></span><a href=\"#fnref1\" role=\"doc-backlink\">↩︎</a></p>\n</li>\n</ol>\n</section>\n","djot":"{#a.b}\n\n- “a|b”\n- x\n\nx[^1]\n\n[^1]: (y[`a  b`]{.c .d}\n"}
 {"id":"260cbe1f5f8f","html":"<div class=\"p-1.5\" id=\"a.b\">\n<p>[^x]</p>\n</div>\n","djot":"{#a.b}\n::: p-1.5\n\\[\\^x\\]\n:::\n"}
-{"id":"261438039369","html":"<ul>\n<li>\nx\n<ul id=\"p-1.5\">\n<li>\n~x~\n</li>\n</ul>\n</li>\n</ul>\n","djot":"- x\n\n  - \\~x\\~\n"}
 {"id":"2635ffbdd4c9","html":"<ol start=\"2\">\n<li>\n<p><a href=\"/a)(b\" title=\"a)b\">&gt; x</a> x<br>\n_u_</p>\n<p>x</p>\n</li>\n</ol>\n","djot":"2. \n\n   [\\> x](/a)(b \"a)b\") x\\\n    \\_u\\_\n\n   x\n"}
 {"id":"265d01420216","html":"<ul>\n<li>\nx\n<ul>\n<li class=\"a.b\">\n<em>a|b</em><span class=\"c d\">a|b</span>\n</li>\n</ul>\n</li>\n</ul>\n","djot":"- x\n\n  - _a|b_[a|b]{.c .d}\n    {.a.b}\n"}
 {"id":"2682cacd7409","html":"<p>x<a id=\"fnref1\" href=\"#fn1\" role=\"doc-noteref\"><sup>1</sup></a></p>\n<section role=\"doc-endnotes\">\n<hr>\n<ol>\n<li id=\"fn1\">\n<ul>\n<li>\n<img alt=\"\" src=\"/u\\\" title=\"a)b\">\n</li>\n</ul>\n<p><a href=\"#fnref1\" role=\"doc-backlink\">↩︎</a></p>\n</li>\n</ol>\n</section>\n","djot":"x[^1]\n\n[^1]: - ![](/u\\ \"a)b\")\n"}
@@ -313,6 +314,7 @@
 {"id":"35c884598571","html":"<ul>\n<li>\nx\n<ul>\n<li class=\"a:b\">\n<img alt=\"\" src=\"/a&quot;b\" title=\"a)b\"><a href=\"/u\\\"><code> x</code></a>\n</li>\n</ul>\n</li>\n</ul>\n","djot":"- x\n\n  - ![](/a\"b \"a)b\")[` x`](/u\\)\n    {.a:b}\n"}
 {"id":"35d3ebd03e8f","html":"<ul id=\"a.b\" class=\"a.b\">\n<li>\n<p><code>x\n</code> <img alt=\"\" src=\"\"></p>\n<p>x</p>\n</li>\n</ul>\n","djot":"{#a.b .a.b}\n\n- \n\n  `x\n  ` ![]()\n\n  x\n"}
 {"id":"360716c59ec8","html":"<p class=\"x-1\"><a href=\"/a\\`b\">^x^</a><em>x</em></p>\n","djot":"{.x-1}\n[\\^x\\^](/a\\`b)_x_\n"}
+{"id":"361aabc7ea96","html":"<table>\n<tr>\n<th><code>\n\nx</code></th>\n</tr>\n<tr>\n<td>x</td>\n</tr>\n</table>\n","djot":"| ` x` |\n|---|\n| x |\n"}
 {"id":"366d968e8548","html":"<table>\n<tr>\n<td>x<br>\n{x}foo bar</td>\n<td>x</td>\n</tr>\n</table>\n","djot":"| x\\ \\{x\\}foo bar | x |\n"}
 {"id":"367c1c0ed175","html":"<p>x<a id=\"fnref1\" href=\"#fn1\" role=\"doc-noteref\"><sup>1</sup></a></p>\n<section role=\"doc-endnotes\">\n<hr>\n<ol>\n<li id=\"fn1\">\n<p><a href=\"/u\\\">: x</a><a href=\"#fnref1\" role=\"doc-backlink\">↩︎</a></p>\n</li>\n</ol>\n</section>\n","djot":"x[^1]\n\n[^1]: [\\: x](/u\\)\n"}
 {"id":"367fb6fa0aee","html":"<p><img alt=\"a*b\" src=\"/a\\)b\"></p>\n","djot":"![a*b](/a\\)b)\n"}
@@ -396,6 +398,7 @@
 {"id":"4396fb88e821","html":"<ul>\n<li>\n<a href=\"/u\\\">_u_</a>\n</li>\n<li>\nx\n</li>\n</ul>\n","djot":"- [\\_u\\_](/u\\)\n- x\n"}
 {"id":"439b98b27603","html":"<ul id=\"p-1.5\">\n<li>\n<p><img alt=\"a]b\" src=\"/u\"></p>\n<p>x</p>\n</li>\n</ul>\n","djot":"{#p-1.5}\n\n- ![a\\]b](/u)\n\n  x\n"}
 {"id":"43a9a5d9b388","html":"<p><span class=\"c d\"><sup>|x</sup></span> *s*</p>\n","djot":"[^|x^]{.c .d} \\*s\\*\n"}
+{"id":"43aec5d0c555","html":"<table>\n<tr>\n<th><code>a  b</code><span class=\"x-1\"><code>``</code></span></th>\n</tr>\n<tr>\n<td>x</td>\n</tr>\n</table>\n","djot":"| `a b`[``` `` ```]{.x-1} |\n|---|\n| x |\n"}
 {"id":"449cb44408e4","html":"<dl>\n<dt><a href=\"/a b\" title=\"a|b\"><code> x</code></a></dt>\n<dd>\n<p>x</p>\n</dd>\n</dl>\n","djot":": [` x`](/a b \"a|b\")\n\n  x\n"}
 {"id":"44a0cbb5f2d7","html":"<ul>\n<li>\n<p><img alt=\"a|b\" src=\"/a(b)c\" title=\"t &quot;q&quot;\"><q>a b</q></p>\n</li>\n<li>\n<p>x</p>\n</li>\n</ul>\n","djot":"- ![a|b](/a(b)c \"t \\\"q\\\"\")“a b”\n\n- x\n"}
 {"id":"44bd494eff41","html":"<div class=\"c d\">\n<p><code>`</code><code>\n\nx</code></p>\n</div>\n<pre><code>|\n</code></pre>\n","djot":"{.d}\n::: c\n`` ` ``{}`\n\nx`\n:::\n\n```\n|\n```\n"}
@@ -789,6 +792,7 @@
 {"id":"81d414f90c1c","html":"<ol start=\"3\" id=\"p-1.5\" class=\"c\">\n<li>\n<span class=\"a.b\"><code>x\n</code></span>\n</li>\n</ol>\n","djot":"{#p-1.5 .c}\n\n3. \n\n   [`x\n   `]{.a.b}\n"}
 {"id":"81ff51ef9734","html":"<table>\n<tr>\n<th><a href=\"/a\\)b\"><code> x</code></a></th>\n</tr>\n<tr>\n<td>x</td>\n</tr>\n</table>\n","djot":"| [` x`](/a\\)b) |\n|---|\n| x |\n"}
 {"id":"82001176ea96","html":"<p id=\"a.b\"><img alt=\"\" src=\"/a|b\" title=\"x'y\"> <code>c</code></p>\n","djot":"{#a.b}\n![](/a|b \"x'y\") `c`\n"}
+{"id":"8234724de2f4","html":"<table>\n<tr>\n<td><abbr title=\"x'y\">C++</abbr><a href=\"/u\"><code>a\n\nb</code></a></td>\n<td>x</td>\n</tr>\n</table>\n","djot":"| [C++]{abbr=\"x'y\"}[`a b`](/u) | x |\n"}
 {"id":"823f57844781","html":"<ol start=\"3\">\n<li>\n<code>\n\nx</code>\n</li>\n</ol>\n","djot":"3. \n\n   `\n\n   x`\n"}
 {"id":"824e62fd9cab","html":"<dl>\n<dt>x</dt>\n<dd>\n<p><img alt=\"a|b\" src=\"/a)b\" title=\"(t)\"><img alt=\"a*b\" src=\"/u\"></p>\n</dd>\n</dl>\n","djot":": x\n\n  ![a|b](/a)b \"(t)\")![a*b](/u)\n"}
 {"id":"8260c7ad243d","html":"<p><span class=\"c d\"><sup>a|b</sup></span></p>\n","djot":"[^a|b^]{.c .d}\n"}
@@ -911,6 +915,7 @@
 {"id":"957073d51a39","html":"<ol start=\"3\">\n<li>\n<a href=\"https://e.x/?a=1&amp;b=2\" title=\"a|b\">_u_</a>a\\\n</li>\n</ol>\n","djot":"3. [\\_u\\_](https://e.x/?a=1&b=2 \"a|b\")a\\\\\n"}
 {"id":"95c59564afd5","html":"<ul class=\"c\">\n<li>\n<p><a href=\"/a*b\" title=\"(t)\">(y</a></p>\n</li>\n<li>\n<p>x</p>\n</li>\n</ul>\n","djot":"{.c}\n\n- [(y](/a*b \"(t)\")\n\n- x\n"}
 {"id":"95d4d1735b32","html":"<p><span class=\"x-1\"><code>\n\nx</code></span></p>\n","djot":"[`\n\nx`]{.x-1}\n"}
+{"id":"95f2896c5ed6","html":"<table>\n<tr>\n<td><code>\n\nx</code><code>c|d</code></td>\n<td>x</td>\n</tr>\n</table>\n<pre><code>a  b\n</code></pre>\n","djot":"| ` x`{}`c\\|d` | x |\n\n```\na  b\n```\n"}
 {"id":"961de2d54fec","html":"<ol start=\"3\">\n<li>\n<code>`</code> <img alt=\"a]b\" src=\"/a`b\">\n</li>\n</ol>\n<pre><code>``\n</code></pre>\n","djot":"3. `` ` `` ![a\\]b](/a`b)\n\n```\n``\n```\n"}
 {"id":"96b39673fe0d","html":"<p>x<a id=\"fnref1\" href=\"#fn1\" role=\"doc-noteref\"><sup>1</sup></a></p>\n<pre><code>c|d\n</code></pre>\n<section role=\"doc-endnotes\">\n<hr>\n<ol>\n<li id=\"fn1\">\n<ul>\n<li>\n<img alt=\"a*b\" src=\"/a&quot;b\" title=\"t &quot;q&quot;\">\n</li>\n</ul>\n<p><a href=\"#fnref1\" role=\"doc-backlink\">↩︎</a></p>\n</li>\n</ol>\n</section>\n","djot":"x[^1]\n\n```\nc|d\n```\n\n[^1]: - ![a*b](/a\"b \"t \\\"q\\\"\")\n"}
 {"id":"96b93cbaecb4","html":"<p id=\"a\" class=\"p-1.5\"><a href=\"/a*b\" title=\"t\">^x^</a></p>\n","djot":"{#a .p-1.5}\n[\\^x\\^](/a*b \"t\")\n"}
@@ -957,6 +962,7 @@
 {"id":"9d0b6d28522b","html":"<dl>\n<dt><ins>a b</ins></dt>\n<dd>\n<p>x</p>\n</dd>\n</dl>\n<p>x<a id=\"fnref1\" href=\"#fn1\" role=\"doc-noteref\"><sup>1</sup></a></p>\n<section role=\"doc-endnotes\">\n<hr>\n<ol>\n<li id=\"fn1\">\n<p><abbr title=\"a\\b\">A</abbr> <span class=\"a:b\"><code>\n\nx</code></span><a href=\"#fnref1\" role=\"doc-backlink\">↩︎</a></p>\n</li>\n</ol>\n</section>\n","djot":": {+a b+}\n\n  x\n\nx[^1]\n\n[^1]: [A]{abbr=\"a\\\\b\"} [`\n  \n  x`]{.a:b}\n"}
 {"id":"9d2f13c335e7","html":"<p>x<a id=\"fnref1\" href=\"#fn1\" role=\"doc-noteref\"><sup>1</sup></a></p>\n<section role=\"doc-endnotes\">\n<hr>\n<ol>\n<li id=\"fn1\">\n<ul>\n<li>\nfoo<br>\n:x:\n</li>\n</ul>\n<p><a href=\"#fnref1\" role=\"doc-backlink\">↩︎</a></p>\n</li>\n</ol>\n</section>\n","djot":"x[^1]\n\n[^1]: - \n  \n    foo\\\n     :x:\n"}
 {"id":"9d4c2a77c534","html":"<ol start=\"3\">\n<li>\n<ins>|x</ins>\n</li>\n</ol>\n<div class=\"a.b\" id=\"a:b\">\n<p># h</p>\n</div>\n","djot":"3. {+|x+}\n\n{#a:b}\n::: a.b\n\\# h\n:::\n"}
+{"id":"9d8d47745b74","html":"<table>\n<tr>\n<th>1. x <code>a\n\nb</code></th>\n</tr>\n<tr>\n<td>x</td>\n</tr>\n</table>\n","djot":"| 1. x `a b` |\n|---|\n| x |\n"}
 {"id":"9da0a2a000f2","html":"<ol start=\"3\">\n<li>\n<img alt=\"i\" src=\"/a\\)b\">\n</li>\n</ol>\n","djot":"3. ![i](/a\\)b)\n"}
 {"id":"9dbc15ed15e4","html":"<table>\n<tr>\n<th><a href=\"/a\\)b\"><code>a\\</code></a></th>\n</tr>\n<tr>\n<td>x</td>\n</tr>\n</table>\n","djot":"| [`a\\`](/a\\)b) |\n|---|\n| x |\n"}
 {"id":"9de2eac2f7a4","html":"<dl>\n<dt><img alt=\"a*b\" src=\"/u\\\"></dt>\n<dd>\n<p>x</p>\n</dd>\n</dl>\n","djot":": ![a*b](/u\\)\n\n  x\n"}
@@ -990,10 +996,12 @@
 {"id":"a1684f391d84","html":"<ol start=\"3\" id=\"p-1.5\" class=\"a.b\">\n<li>\n<code> x</code>\n</li>\n</ol>\n<pre><code>\n\nx\n</code></pre>\n","djot":"{#p-1.5 .a.b}\n\n3. ` x`\n\n```\n\nx\n```\n"}
 {"id":"a1a29f9042b3","html":"<dl>\n<dt>x</dt>\n<dd>\n<p><a href=\"https://e.x/?a=1&amp;b=2\"><sup>|x</sup></a></p>\n</dd>\n</dl>\n<pre><code>a\\\n</code></pre>\n","djot":": x\n\n  [^|x^](https://e.x/?a=1&b=2)\n\n```\na\\\n```\n"}
 {"id":"a1eff15dbe5b","html":"<div class=\"p-1.5\">\n<p><abbr title=\"a)b\">A</abbr></p>\n</div>\n<table>\n<tr>\n<th><span class=\"c d\">foo bar</span></th>\n</tr>\n<tr>\n<td>x</td>\n</tr>\n</table>\n","djot":"::: p-1.5\n[A]{abbr=\"a)b\"}\n:::\n\n| [foo bar]{.c .d} |\n|---|\n| x |\n"}
+{"id":"a212da9d3abc","html":"<table>\n<tr>\n<th><a href=\"/a&lt;b\"><code>\n\nx</code></a></th>\n</tr>\n<tr>\n<td>x</td>\n</tr>\n</table>\n","djot":"| [` x`](/a<b) |\n|---|\n| x |\n"}
 {"id":"a22503aa2678","html":"<div class=\"x-1\">\n<p><a href=\"/a&quot;b\" title=\"a\\b\"><sup>a b</sup></a> <img alt=\"a|b\" src=\"/a\\)b\"></p>\n</div>\n","djot":"::: x-1\n[^a b^](/a\"b \"a\\\\b\") ![a|b](/a\\)b)\n:::\n"}
 {"id":"a25f49ee48a5","html":"<dl class=\"a:b\">\n<dt><sub>x</sub> <a href=\"/a\\`b\">{x}</a></dt>\n<dd>\n<p>x</p>\n</dd>\n</dl>\n","djot":"{.a:b}\n: ~x~ [\\{x\\}](/a\\`b)\n\n  x\n"}
 {"id":"a2ff98c79c01","html":"<ul id=\"a.b\" class=\"a.b\">\n<li>\n<code>\n\nx</code>\n</li>\n<li>\nx\n</li>\n</ul>\n","djot":"{#a.b .a.b}\n\n- \n\n  `\n\n  x`\n- x\n"}
 {"id":"a33d0df3d1bc","html":"<p># h<code>a\n\nb</code></p>\n<p id=\"a:b\" class=\"x-1\"><abbr title=\"a)b\">a|b</abbr> <code>c|d</code></p>\n","djot":"\\# h`a\n\nb`\n\n{#a:b .x-1}\n[a|b]{abbr=\"a)b\"} `c|d`\n"}
+{"id":"a3686dd31ed0","html":"<ol start=\"2\">\n<li>\n<p>a\\</p>\n<p>x</p>\n</li>\n</ol>\n<table>\n<tr>\n<td><span class=\"c d\"><code>a\n\nb</code></span><abbr title=\"t &quot;q&quot;\">C++</abbr></td>\n<td>x</td>\n</tr>\n</table>\n","djot":"2. a\\\\\n\n   x\n\n| [`a b`]{.c .d}[C++]{abbr=\"t \\\"q\\\"\"} | x |\n"}
 {"id":"a38a80330adb","html":"<p><a href=\"/a&quot;b\">\"q\"</a></p>\n","djot":"[\"q\"](/a\"b)\n"}
 {"id":"a38f703f6310","html":"<div class=\"p-1.5\">\n<p><abbr title=\"(t)\">a|b</abbr> a|b</p>\n</div>\n","djot":"::: p-1.5\n[a|b]{abbr=\"(t)\"} a|b\n:::\n"}
 {"id":"a39867911f36","html":"<table>\n<tr>\n<td><img alt=\"a]b\" src=\"/a`b\" title=\"a|b\"></td>\n<td>x</td>\n</tr>\n</table>\n","djot":"| ![a\\]b](/a`b \"a\\|b\") | x |\n"}
@@ -1017,6 +1025,7 @@
 {"id":"a734ae95bdb7","html":"<blockquote>\n<p><img alt=\"a]b\" src=\"/a(b\"></p>\n</blockquote>\n","djot":"> ![a\\]b](/a(b)\n"}
 {"id":"a7784a322f10","html":"<p>{x}</p>\n<ul>\n<li>\n<abbr title=\"t &quot;q&quot;\">A</abbr>\n</li>\n<li>\nx\n</li>\n</ul>\n","djot":"\\{x\\}\n\n- [A]{abbr=\"t \\\"q\\\"\"}\n- x\n"}
 {"id":"a7cd99762614","html":"<ul>\n<li>\nx\n<ul>\n<li>\n{x}\n</li>\n</ul>\n</li>\n</ul>\n<pre><code>x\n\n</code></pre>\n","djot":"- x\n\n  - \\{x\\}\n\n```\nx\n```\n"}
+{"id":"a7cdf32c6f17","html":"<ul>\n<li>\n`\n</li>\n<li>\nx\n</li>\n</ul>\n<table>\n<tr>\n<td><code>a  b</code>(y</td>\n<td>x</td>\n</tr>\n</table>\n","djot":"- \\`\n- x\n\n| `a b`(y | x |\n"}
 {"id":"a7fb898e70e6","html":"<ul id=\"x-1\">\n<li>\n<q>a|b</q>\n</li>\n<li>\nx\n</li>\n</ul>\n","djot":"{#x-1}\n\n- “a|b”\n- x\n"}
 {"id":"a8057327f7ef","html":"<dl>\n<dt>x</dt>\n<dd>\n<p><a href=\"/u\"><code>|</code></a></p>\n</dd>\n</dl>\n<ol start=\"3\">\n<li>\n<code> x</code> <img alt=\"a|b\" src=\"\" title=\"t\">\n</li>\n</ol>\n","djot":": x\n\n  [`|`](/u)\n\n3. ` x` ![a|b]( \"t\")\n"}
 {"id":"a8328f9d9bdf","html":"<p>x<a id=\"fnref1\" href=\"#fn1\" role=\"doc-noteref\"><sup>1</sup></a></p>\n<section role=\"doc-endnotes\">\n<hr>\n<ol>\n<li id=\"fn1\">\n<ul>\n<li>\nx<br>\n(ya\\b\n</li>\n</ul>\n<p><a href=\"#fnref1\" role=\"doc-backlink\">↩︎</a></p>\n</li>\n</ol>\n</section>\n","djot":"x[^1]\n\n[^1]: - \n  \n    x\\\n     (ya\\\\b\n"}
@@ -1046,6 +1055,7 @@
 {"id":"ae034626c32f","html":"<ol start=\"3\">\n<li>\n<code>\n\nx</code>\n</li>\n</ol>\n<pre><code>a\n\nb\n</code></pre>\n","djot":"3. \n\n   `\n\n   x`\n\n```\na\n\nb\n```\n"}
 {"id":"ae5860713c98","html":"<table id=\"a\">\n<tr>\n<th><a href=\"/a\\`b\" title=\"a)b\"><code>c</code></a></th>\n</tr>\n<tr>\n<td>x</td>\n</tr>\n</table>\n","djot":"{#a}\n\n| [`c`](/a\\`b \"a)b\") |\n|---|\n| x |\n"}
 {"id":"ae98837cbc1f","html":"<div class=\"a:b\">\n<p><code>``</code></p>\n</div>\n","djot":"::: a:b\n``` `` ```\n:::\n"}
+{"id":"aec0170611d6","html":"<table>\n<tr>\n<th><a href=\"/a&quot;b\"><code>\n\nx</code></a></th>\n</tr>\n<tr>\n<td>x</td>\n</tr>\n</table>\n","djot":"| [` x`](/a\"b) |\n|---|\n| x |\n"}
 {"id":"aee0ab62e081","html":"<ul id=\"a.b\" class=\"p-1.5\">\n<li>\n<a href=\"/a(b\" title=\"t\"><code>a  b</code></a>\n</li>\n<li>\nx\n</li>\n</ul>\n","djot":"{#a.b .p-1.5}\n\n- [`a  b`](/a(b \"t\")\n- x\n"}
 {"id":"aeebfbd33a4b","html":"<blockquote>\n<p id=\"a:b\"><a href=\"/a(b\"><code>\n\nx</code></a><img alt=\"a]b\" src=\"#f\"></p>\n</blockquote>\n","djot":"> {#a:b}\n> [`\n>\n> x`](/a(b)![a\\]b](#f)\n"}
 {"id":"aeeee4d77cef","html":"<ul>\n<li>\n<p>: x <img alt=\"i\" src=\"#f\" title=\"t\"></p>\n<p>x</p>\n</li>\n</ul>\n","djot":"- \\: x ![i](#f \"t\")\n\n  x\n"}
@@ -1167,6 +1177,7 @@
 {"id":"c0ca890dd0ad","html":"<p><code>\n\nx</code> <span class=\"a:b\">{x}</span></p>\n","djot":"`\n\nx` [\\{x\\}]{.a:b}\n"}
 {"id":"c0cb1d79ea0f","html":"<ul>\n<li>\nx<br>\n+ <img alt=\"a]b\" src=\"/a)(b\">\n</li>\n<li>\nx\n</li>\n</ul>\n","djot":"- \n\n  x\\\n   + ![a\\]b](/a)(b)\n- x\n"}
 {"id":"c0d8e999cce6","html":"<ul id=\"a\">\n<li>\n<p>^x^</p>\n</li>\n<li>\n<p>x</p>\n</li>\n</ul>\n","djot":"{#a}\n\n- \\^x\\^\n\n- x\n"}
+{"id":"c0e8fc359691","html":"<table>\n<tr>\n<th><span class=\"x-1\"><code>a\n\nb</code></span></th>\n</tr>\n<tr>\n<td>x</td>\n</tr>\n</table>\n","djot":"| [`a b`]{.x-1} |\n|---|\n| x |\n"}
 {"id":"c17963a9fb52","html":"<ul id=\"a:b\">\n<li>\n<p>+</p>\n<p>x</p>\n</li>\n</ul>\n","djot":"{#a:b}\n\n- \\+\n\n  x\n"}
 {"id":"c191619e16e8","html":"<ol start=\"2\">\n<li>\n<p><a href=\"/a(b)c\"><sup>x</sup></a></p>\n<p>x</p>\n</li>\n</ol>\n<ul>\n<li>\nx\n<ul>\n<li>\nx:\n</li>\n</ul>\n</li>\n</ul>\n","djot":"2. [^x^](/a(b)c)\n\n   x\n\n- x\n\n  - x:\n"}
 {"id":"c1cac5eaa271","html":"<dl>\n<dt>x</dt>\n<dd>\n<p><a href=\"/a)(b\"><sub>a b</sub></a> <q>a b</q></p>\n</dd>\n</dl>\n<table>\n<tr>\n<th><a href=\"/a(b\">(y</a></th>\n</tr>\n<tr>\n<td>x</td>\n</tr>\n</table>\n","djot":": x\n\n  [~a b~](/a)(b) “a b”\n\n| [(y](/a(b) |\n|---|\n| x |\n"}
@@ -1335,6 +1346,7 @@
 {"id":"d8a8119e91ff","html":"<blockquote>\n<p id=\"a:b\" class=\"a.b\"><a href=\"/a\\)b\">a]b</a></p>\n</blockquote>\n","djot":"> {#a:b .a.b}\n> [a\\]b](/a\\)b)\n"}
 {"id":"d8c56f13d0a5","html":"<div class=\"c\">\n<p><img alt=\"i\" src=\"/a)b\"> <img alt=\"a|b\" src=\"/a&lt;b\"></p>\n</div>\n<blockquote>\n<p>(y</p>\n</blockquote>\n","djot":"::: c\n![i](/a)b) ![a|b](/a<b)\n:::\n\n> (y\n"}
 {"id":"d8f7447fc32a","html":"<p>x<a id=\"fnref1\" href=\"#fn1\" role=\"doc-noteref\"><sup>1</sup></a></p>\n<section role=\"doc-endnotes\">\n<hr>\n<ol>\n<li id=\"fn1\">\n<p><a href=\"/a)b\" title=\"a\\b\"><code>c</code></a> <img alt=\"a*b\" src=\"/a*b\"><a href=\"#fnref1\" role=\"doc-backlink\">↩︎</a></p>\n</li>\n</ol>\n</section>\n","djot":"x[^1]\n\n[^1]: [`c`](/a)b \"a\\\\b\") ![a*b](/a*b)\n"}
+{"id":"d8f9bd1dd593","html":"<table>\n<tr>\n<th><a href=\"/a(b)c\"><code>\n\nx</code></a></th>\n</tr>\n<tr>\n<td>x</td>\n</tr>\n</table>\n","djot":"| [` x`](/a(b)c) |\n|---|\n| x |\n"}
 {"id":"d97feef75574","html":"<ul>\n<li>\n<p>{x}<a href=\"/u\"><code>a\n\nb</code></a></p>\n<p>x</p>\n</li>\n</ul>\n","djot":"- \n\n  \\{x\\}[`a\n\n  b`](/u)\n\n  x\n"}
 {"id":"d98f9f0947db","html":"<ol start=\"3\">\n<li>\n- x <span class=\"a:b\"><code>a  b</code></span>\n</li>\n</ol>\n","djot":"3. - x [`a  b`]{.a:b}\n"}
 {"id":"d993ff6f85ee","html":"<dl class=\"p-1.5\">\n<dt><a href=\"/a(b)c\">*s*</a></dt>\n<dd>\n<p>x</p>\n</dd>\n</dl>\n","djot":"{.p-1.5}\n: [\\*s\\*](/a(b)c)\n\n  x\n"}
@@ -1438,6 +1450,7 @@
 {"id":"e70dd7cf6ee6","html":"<p>x<a id=\"fnref1\" href=\"#fn1\" role=\"doc-noteref\"><sup>1</sup></a></p>\n<section role=\"doc-endnotes\">\n<hr>\n<ol>\n<li id=\"fn1\">\n<ul>\n<li>\n<code>a\nb</code><q>a|b</q>\n</li>\n</ul>\n<p><a href=\"#fnref1\" role=\"doc-backlink\">↩︎</a></p>\n</li>\n</ol>\n</section>\n","djot":"x[^1]\n\n[^1]: - \n  \n    `a\n    b`“a|b”\n"}
 {"id":"e71e2b4d8aff","html":"<p>x<a id=\"fnref1\" href=\"#fn1\" role=\"doc-noteref\"><sup>1</sup></a></p>\n<section role=\"doc-endnotes\">\n<hr>\n<ol>\n<li id=\"fn1\">\n<ul>\n<li>\n<q>a b</q><img alt=\"\" src=\"/a\\*b\">\n</li>\n</ul>\n<p><a href=\"#fnref1\" role=\"doc-backlink\">↩︎</a></p>\n</li>\n</ol>\n</section>\n","djot":"x[^1]\n\n[^1]: - “a b”![](/a\\*b)\n"}
 {"id":"e772fc2b4ec5","html":"<ul>\n<li>\n<p><a href=\"/a)b\">a\\</a></p>\n<p>x</p>\n</li>\n</ul>\n<pre><code>a  b\n</code></pre>\n","djot":"- [a\\\\](/a)b)\n\n  x\n\n```\na  b\n```\n"}
+{"id":"e772fe9fbcc6","html":"<table>\n<tr>\n<td><code>a\n\nb</code><q>a|b</q></td>\n<td>x</td>\n</tr>\n</table>\n<dl>\n<dt>x</dt>\n<dd>\n<p>`</p>\n</dd>\n</dl>\n","djot":"| `a b`“a\\|b” | x |\n\n: x\n\n  \\`\n"}
 {"id":"e799a9cc2722","html":"<ul>\n<li>\nx\n<ul>\n<li>\n# h a|b\n</li>\n</ul>\n</li>\n</ul>\n","djot":"- x\n\n  - \n\n    # h a|b\n"}
 {"id":"e79c87070a07","html":"<dl class=\"p-1.5\">\n<dt><span class=\"c\">|x</span></dt>\n<dd>\n<p>x</p>\n</dd>\n</dl>\n","djot":"{.p-1.5}\n: [|x]{.c}\n\n  x\n"}
 {"id":"e7ab6cccf719","html":"<ul>\n<li>\n<p><img alt=\"a*b\" src=\"/u\\\"></p>\n</li>\n<li>\n<p>x</p>\n</li>\n</ul>\n","djot":"- ![a*b](/u\\)\n\n- x\n"}
@@ -1596,6 +1609,7 @@
 {"id":"fe184586c917","html":"<ol start=\"3\">\n<li>\n1. x<code> </code>\n</li>\n</ol>\n","djot":"3. 1. x` `\n"}
 {"id":"fe4b08d3e84f","html":"<p>x<a id=\"fnref1\" href=\"#fn1\" role=\"doc-noteref\"><sup>1</sup></a></p>\n<section role=\"doc-endnotes\">\n<hr>\n<ol>\n<li id=\"fn1\">\n<p><img alt=\"a]b\" src=\"https://e.x/?a=1&amp;b=2\" title=\"x'y\"><a href=\"#fnref1\" role=\"doc-backlink\">↩︎</a></p>\n</li>\n</ol>\n</section>\n","djot":"x[^1]\n\n[^1]: ![a\\]b](https://e.x/?a=1&b=2 \"x'y\")\n"}
 {"id":"fe6a15d2ce12","html":"<table>\n<tr>\n<td><q>x</q> <img alt=\"a|b\" src=\"/a(b&quot;c\"></td>\n<td>x</td>\n</tr>\n</table>\n<table>\n<tr>\n<td>a|b</td>\n<td>x</td>\n</tr>\n</table>\n","djot":"| “x” ![a\\|b](/a(b\"c) | x |\n\n| a\\|b | x |\n"}
+{"id":"fea44173efd6","html":"<table>\n<tr>\n<th><code>a\n\nb</code></th>\n</tr>\n<tr>\n<td>x</td>\n</tr>\n</table>\n","djot":"| `a b` |\n|---|\n| x |\n"}
 {"id":"ff256ceb7237","html":"<p>x<a id=\"fnref1\" href=\"#fn1\" role=\"doc-noteref\"><sup>1</sup></a></p>\n<section role=\"doc-endnotes\">\n<hr>\n<ol>\n<li id=\"fn1\">\n<ul>\n<li>\n- x\n</li>\n</ul>\n<p><a href=\"#fnref1\" role=\"doc-backlink\">↩︎</a></p>\n</li>\n</ol>\n</section>\n","djot":"x[^1]\n\n[^1]: - - x\n"}
 {"id":"ff45cbb32c57","html":"<ul>\n<li>\nx\n<ul>\n<li class=\"c d\">\nx<br>\n*s*\n</li>\n</ul>\n</li>\n</ul>\n","djot":"- x\n\n  - \n\n    {.c .d}\n    x\\\n     \\*s\\*\n"}
 {"id":"ff481f7476cf","html":"<ul id=\"a_b\" class=\"x-1\">\n<li>\n<p><img alt=\"\" src=\"/a)b\"></p>\n</li>\n<li>\n<p>x</p>\n</li>\n</ul>\n","djot":"{#a_b .x-1}\n\n- ![](/a)b)\n\n- x\n"}

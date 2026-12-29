@@ -35,6 +35,21 @@ class HtmlRoundTripDifferential
     public const BASELINE = 'html-roundtrip-baseline.jsonl';
 
     /**
+     * normalizeHtml() with the whitespace of inline code kept; a line ending in
+     * inline code counts as a space, which is how HTML and Djot read it.
+     */
+    private function normalize(string $html): string
+    {
+        $html = (string)preg_replace_callback(
+            '#(<pre\b.*?</pre>)|<code>(.*?)</code>#s',
+            fn (array $m): string => $m[1] !== '' ? $m[1] : '<code>' . strtr($m[2], [' ' => "\u{F8F0}", "\n" => "\u{F8F0}"]) . '</code>',
+            $html,
+        );
+
+        return str_replace("\u{F8F0}", ' ', $this->normalizeHtml($html));
+    }
+
+    /**
      * @return array<string, string>
      */
     public static function cases(): array
@@ -52,8 +67,8 @@ class HtmlRoundTripDifferential
             $djot = (new HtmlToDjot())->convert($html);
             $converter = new DjotConverter();
             $converter->addExtension(new SemanticSpanExtension());
-            $expected = $this->normalizeHtml((string)preg_replace('#<q>(.*?)</q>#s', "\u{201C}$1\u{201D}", $html));
-            $actual = $this->normalizeHtml($converter->convert($djot));
+            $expected = $this->normalize((string)preg_replace('#<q>(.*?)</q>#s', "\u{201C}$1\u{201D}", $html));
+            $actual = $this->normalize($converter->convert($djot));
             if ($expected !== $actual) {
                 $failures[$id] = ['html' => $html, 'djot' => $djot, 'expected' => $expected, 'actual' => $actual];
             }
