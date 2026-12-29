@@ -118,17 +118,19 @@ class TabIndentedBlockStartTest extends TestCase
     /**
      * @return array<string, array{string, int, int}>
      */
-    public static function bareMarkerWarningProvider(): array
+    public static function sourceLineWarningProvider(): array
     {
         return [
             'tab-indented bare marker' => ["# H\n\t#\n   [^m]\n", 3, 4],
             'space-indented bare marker' => ["# H\n #\n   [^m]\n", 3, 4],
             'after a bare marker and a paragraph' => ["x\n\n# H\n#\n  [^m]\n", 5, 3],
+            'later definition term' => [": a\n\n  x\n: b [^m]\n", 4, 5],
+            'later tab-indented definition term' => ["\t: a\n\n\t  x\n\t: b [^m]\n", 4, 6],
         ];
     }
 
-    #[DataProvider('bareMarkerWarningProvider')]
-    public function testWarningAfterBareHeadingMarkerKeepsItsLine(string $djot, int $line, int $column): void
+    #[DataProvider('sourceLineWarningProvider')]
+    public function testWarningKeepsItsSourceLine(string $djot, int $line, int $column): void
     {
         $converter = new DjotConverter(warnings: true);
         $converter->convert($djot);

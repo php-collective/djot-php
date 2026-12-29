@@ -1695,8 +1695,8 @@ class BlockParser
      */
     protected function tryParseHeading(Node $parent, array $lines, int $start): ?int
     {
-        // Space indentation before a heading is insignificant.
-        $line = ltrim($lines[$start], ' ');
+        // Indentation before a heading is insignificant, tabs included.
+        $line = ltrim($lines[$start], " \t");
         if (!isset($line[0]) || $line[0] !== '#') {
             return null;
         }
