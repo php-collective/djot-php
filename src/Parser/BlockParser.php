@@ -71,6 +71,14 @@ class BlockParser
     private const INITIAL_BRACE_STATE = ['depth' => 0, 'inQuote' => false, 'quoteChar' => '', 'pendingEscape' => false];
 
     /**
+     * A heading line: 1-6 `#` and then spaces (never a tab) or the line end.
+     * The body scanners use it too, so they open a heading exactly where tryParseHeading() does.
+     *
+     * @var string
+     */
+    private const HEADING_PATTERN = '/^[ ]{0,3}(#{1,6})(?: +(.*))?$/';
+
+    /**
      * Maximum block-container nesting depth. Every level of blockquote / div /
      * list / footnote recurses through parseBlocks(), so unbounded nesting (e.g.
      * `> ` repeated thousands of times) exhausts the stack or memory. Past this
@@ -1083,25 +1091,10 @@ class BlockParser
         // Check for single-line attribute: {.class} or {#id} or {key=value}
         $attrEnd = AttributeParser::findEnd($line);
         if ($attrEnd !== null) {
-            if (trim(substr($line, $attrEnd + 1)) !== '') {
+            if (!$this->isSingleLineBlockAttribute($line)) {
                 return null;
             }
             $attrStr = trim(substr($line, 1, $attrEnd - 1));
-            // Exclude _ * = + - ~ ^ which are braced inline markers (not block attributes)
-            // Comment-only blocks retain their Comment node; with a blank before the
-            // comment (`{ %}`) the comment parser does not take the line, so it stays here.
-            if (
-                !preg_match('/^[.#a-zA-Z%]/', $attrStr)
-                || (str_starts_with($line, '{%') && AttributeParser::parse($attrStr) === [])
-            ) {
-                return null;
-            }
-
-            // An invalid character anywhere in the spec invalidates it entirely;
-            // the line then renders as literal paragraph text
-            if (!AttributeParser::isValid($attrStr)) {
-                return null;
-            }
 
             $this->parseAttributeString($attrStr);
             $this->pendingAttributeSourceLines[] = $line;
@@ -1150,6 +1143,38 @@ class BlockParser
         }
 
         return null;
+    }
+
+    /**
+     * Whether tryParseBlockAttributes() takes $line on its own as a one-line attribute block.
+     */
+    private function isSingleLineBlockAttribute(string $line): bool
+    {
+        if (!str_starts_with($line, '{')) {
+            return false;
+        }
+        if (preg_match('/^\{\s*\}\s*$/', $line)) {
+            return true;
+        }
+        $attrEnd = AttributeParser::findEnd($line);
+        if ($attrEnd === null || trim(substr($line, $attrEnd + 1)) !== '') {
+            return false;
+        }
+        $attrStr = trim(substr($line, 1, $attrEnd - 1));
+
+        // Exclude _ * = + - ~ ^ which are braced inline markers (not block attributes)
+        // Comment-only blocks retain their Comment node; with a blank before the
+        // comment (`{ %}`) the comment parser does not take the line, so it stays here.
+        if (
+            !preg_match('/^[.#a-zA-Z%]/', $attrStr)
+            || (str_starts_with($line, '{%') && AttributeParser::parse($attrStr) === [])
+        ) {
+            return false;
+        }
+
+        // An invalid character anywhere in the spec invalidates it entirely;
+        // the line then renders as literal paragraph text
+        return AttributeParser::isValid($attrStr);
     }
 
     /**
@@ -1565,6 +1590,7 @@ class BlockParser
                 'inComment' => false,
                 'commentLength' => 0,
                 'paragraphOpen' => false,
+                'headingOpen' => false,
             ],
             'inHeading' => false,
             'quoteParagraph' => false,
@@ -1655,7 +1681,7 @@ class BlockParser
         // Match heading: optional leading spaces, 1-6 # characters, optionally followed by space(s) and content
         // Can be: "## Heading", "##", "   ## Heading", "##\n", etc.
         // Space after # is syntax delimiter - must be space(s) per spec, not tab
-        if (!preg_match('/^[ ]{0,3}(#{1,6})(?: +(.*))?$/', $line, $matches)) {
+        if (!preg_match(self::HEADING_PATTERN, $line, $matches)) {
             return null;
         }
 
@@ -1815,6 +1841,7 @@ class BlockParser
             'inComment' => false,
             'commentLength' => 0,
             'paragraphOpen' => false,
+            'headingOpen' => false,
         ];
 
         $nestedState = $lazyState;
@@ -1886,8 +1913,8 @@ class BlockParser
      *
      * @param array<string> $innerLines
      * @param int $trackedLines Count of inner lines already tracked, advanced in place.
-     * @param array{inFence:bool,fenceChar:string,fenceLength:int,inComment:bool,commentLength:int,paragraphOpen:bool} $flatState
-     * @param array{inFence:bool,fenceChar:string,fenceLength:int,inComment:bool,commentLength:int,paragraphOpen:bool} $state
+     * @param array{inFence:bool,fenceChar:string,fenceLength:int,inComment:bool,commentLength:int,paragraphOpen:bool,headingOpen:bool} $flatState
+     * @param array{inFence:bool,fenceChar:string,fenceLength:int,inComment:bool,commentLength:int,paragraphOpen:bool,headingOpen:bool} $state
      * @param array<array{type: string, indent: int, length: int}>|null $containers Null once the container tracker gave up.
      */
     private function blockQuoteParagraphOpen(
@@ -1913,7 +1940,7 @@ class BlockParser
      *
      * @param array<string> $innerLines
      * @param int $trackedLines Count of inner lines already tracked, advanced in place.
-     * @param array{inFence:bool,fenceChar:string,fenceLength:int,inComment:bool,commentLength:int,paragraphOpen:bool} $state
+     * @param array{inFence:bool,fenceChar:string,fenceLength:int,inComment:bool,commentLength:int,paragraphOpen:bool,headingOpen:bool} $state
      * @param array<array{type: string, indent: int, length: int}>|null $containers Null once the container tracker gave up.
      *
      * @return bool|null Null when a line left a container in a way only the block parsers can judge.
@@ -1936,7 +1963,7 @@ class BlockParser
      * in a quoted list item is seen to open and to close.
      *
      * @param string $line Inner content line (after the "> " marker is stripped).
-     * @param array{inFence:bool,fenceChar:string,fenceLength:int,inComment:bool,commentLength:int,paragraphOpen:bool} $state
+     * @param array{inFence:bool,fenceChar:string,fenceLength:int,inComment:bool,commentLength:int,paragraphOpen:bool,headingOpen:bool} $state
      * @param array<array{type: string, indent: int, length: int}> $containers Open list items, nested quotes, divs and a
      *     trailing reference definition, outermost first. `length` is a div's fence length.
      *
@@ -2077,7 +2104,7 @@ class BlockParser
      * Close the div at $index when the line is its closer.
      *
      * @param string $content
-     * @param array{inFence:bool,fenceChar:string,fenceLength:int,inComment:bool,commentLength:int,paragraphOpen:bool} $state
+     * @param array{inFence:bool,fenceChar:string,fenceLength:int,inComment:bool,commentLength:int,paragraphOpen:bool,headingOpen:bool} $state
      * @param array<array{type: string, indent: int, length: int}> $containers
      * @param int $index
      */
@@ -2151,7 +2178,7 @@ class BlockParser
      * terminate the quote - otherwise it is wrongly swallowed into the fence/div.
      *
      * @param string $content Inner content line (after the "> " marker is stripped).
-     * @param array{inFence:bool,fenceChar:string,fenceLength:int,inComment:bool,commentLength:int,paragraphOpen:bool} $state
+     * @param array{inFence:bool,fenceChar:string,fenceLength:int,inComment:bool,commentLength:int,paragraphOpen:bool,headingOpen:bool} $state
      *     Running state, mutated in place.
      */
     private function trackBlockQuoteLazyState(string $content, array &$state): void
@@ -2176,6 +2203,7 @@ class BlockParser
 
         if (IndentationHelper::isBlankLine($content)) {
             $state['paragraphOpen'] = false;
+            $state['headingOpen'] = false;
 
             return;
         }
@@ -2233,7 +2261,7 @@ class BlockParser
      * from a fence-looking line inside an open paragraph (which is text).
      *
      * @param string $line
-     * @param array{state: array{inFence:bool,fenceChar:string,fenceLength:int,inComment:bool,commentLength:int,paragraphOpen:bool}, inHeading: bool, quoteParagraph: bool, listColumns: array<int>, fenceItem: int|null} $scan
+     * @param array{state: array{inFence:bool,fenceChar:string,fenceLength:int,inComment:bool,commentLength:int,paragraphOpen:bool,headingOpen:bool}, inHeading: bool, quoteParagraph: bool, listColumns: array<int>, fenceItem: int|null} $scan
      */
     private function trackDivBodyLine(string $line, array &$scan): void
     {
@@ -2307,7 +2335,7 @@ class BlockParser
      * Whether the scanner's open fence holds $line; a fence inside a list item ends with the item.
      *
      * @param string $line
-     * @param array{state: array{inFence:bool,fenceChar:string,fenceLength:int,inComment:bool,commentLength:int,paragraphOpen:bool}, inHeading: bool, quoteParagraph: bool, listColumns: array<int>, fenceItem: int|null} $scan
+     * @param array{state: array{inFence:bool,fenceChar:string,fenceLength:int,inComment:bool,commentLength:int,paragraphOpen:bool,headingOpen:bool}, inHeading: bool, quoteParagraph: bool, listColumns: array<int>, fenceItem: int|null} $scan
      */
     private function fenceHoldsLine(string $line, array $scan): bool
     {
@@ -2354,7 +2382,7 @@ class BlockParser
 
     /**
      * @param string $content
-     * @param array{inFence:bool,fenceChar:string,fenceLength:int,inComment:bool,commentLength:int,paragraphOpen:bool} $state
+     * @param array{inFence:bool,fenceChar:string,fenceLength:int,inComment:bool,commentLength:int,paragraphOpen:bool,headingOpen:bool} $state
      * @param array<int> $divFences
      * @param int $quoteDepth
      * @param int $level Containers already opened on this line.
@@ -2370,6 +2398,23 @@ class BlockParser
         ?int $breakRun = null,
     ): void {
         $breakRun ??= strlen($content) - strlen(rtrim($content, "-* \t"));
+        if ($state['headingOpen'] && !$state['inFence'] && !$state['inComment']) {
+            // A heading takes lazy continuation lines, so it leaves a paragraph
+            // open below, and headingOpen stays set across those plain lines
+            // (as in the div-body scanner). A fence after the heading or its
+            // continuation lines still opens a code block; any other block
+            // start ends the heading too.
+            if (IndentationHelper::isBlankLine($content) || $this->startsHeadingBlock($content)) {
+                $state['headingOpen'] = false;
+                // A brace line the attribute parser rejects goes on as paragraph text.
+                if (
+                    !str_starts_with(ltrim($content, " \t"), '{')
+                    || $this->isSingleLineBlockAttribute(ltrim($content, ' '))
+                ) {
+                    $state['paragraphOpen'] = false;
+                }
+            }
+        }
         if ($state['inFence'] || $state['inComment']) {
             for ($depth = 0; $depth < $quoteDepth; $depth++) {
                 if (!preg_match('/^>[ \t]?(.*)$/', $content, $matches)) {
@@ -2412,6 +2457,8 @@ class BlockParser
 
                 return;
             }
+            // Headings and attribute lines dedent spaces only; a tab keeps them text.
+            $spaceTrimmed = ltrim($content, ' ');
             // Indentation does not change which block a line opens.
             $content = ltrim($content, " \t");
             $divFence = $divFences !== [] ? $divFences[count($divFences) - 1] : null;
@@ -2432,6 +2479,16 @@ class BlockParser
                 // A footnote body continues like the item's own content.
                 if (str_starts_with($content, '[^') && preg_match('/^\[\^[^\]]+\]:(?:[ \t]+(.*))?$/', $content, $matches)) {
                     $this->trackDefinitionLazyState($matches[1] ?? '', $state, $divFences, $quoteDepth, $level + 1, $breakRun);
+
+                    return;
+                }
+                // A heading takes lazy continuation lines, so an unindented
+                // plain line still belongs to it; headingOpen lets a fence
+                // right after the heading open a code block instead. Nested
+                // containers are not tracked closely enough to end such a fence.
+                if ($level === 0 && preg_match(self::HEADING_PATTERN, $spaceTrimmed) === 1) {
+                    $state['paragraphOpen'] = true;
+                    $state['headingOpen'] = true;
 
                     return;
                 }
@@ -2591,6 +2648,7 @@ class BlockParser
                         'inComment' => false,
                         'commentLength' => 0,
                         'paragraphOpen' => false,
+                        'headingOpen' => false,
                     ];
                     $subContainers = [];
                     $subTrackedLines = 0;
@@ -2771,6 +2829,7 @@ class BlockParser
                 'inComment' => false,
                 'commentLength' => 0,
                 'paragraphOpen' => false,
+                'headingOpen' => false,
             ];
             $itemDivFences = [];
             $itemQuoteDepth = 0;
@@ -2930,6 +2989,7 @@ class BlockParser
                     'inComment' => false,
                     'commentLength' => 0,
                     'paragraphOpen' => false,
+                    'headingOpen' => false,
                 ];
                 $gatherDivFences = [];
                 $gatherQuoteDepth = 0;
@@ -3481,7 +3541,8 @@ class BlockParser
     /**
      * Whether a definition body ends inside a code fence or comment opened at its own column,
      * where nothing before it can make the opener text: the body start, a blank line, a div
-     * fence, a thematic break or a closed fence. An opener after text, or an indented one once a
+     * fence, a thematic break, a heading, a standalone attribute line or a closed fence.
+     * An opener after text, or an indented one once a
      * list item or quote may hold it, makes the answer no.
      *
      * @param array<string> $lines Stripped body lines.
@@ -3493,6 +3554,7 @@ class BlockParser
         $divs = [];
         $canOpen = true;
         $nested = false;
+        $inHeading = false;
         foreach ($lines as $line) {
             if ($fence !== null) {
                 if ($this->fencedBlockParser->isCodeFenceCloser($line, $fence['char'], $fence['length'])) {
@@ -3510,6 +3572,12 @@ class BlockParser
 
                 continue;
             }
+            // Plain lines after a heading are its continuation text; any line the
+            // heading parser lets interrupt it ends the heading.
+            if ($inHeading && !IndentationHelper::isBlankLine($line) && !$this->startsHeadingBlock($line)) {
+                continue;
+            }
+            $inHeading = false;
             $trimmed = ltrim($line, " \t");
             $first = $trimmed[0] ?? '';
             $indented = $trimmed !== $line;
@@ -3545,6 +3613,16 @@ class BlockParser
                 }
             }
             if ($canOpen && preg_match('/^(?:[-*][ \t]*){3,}$/', $line) === 1) {
+                continue;
+            }
+            // A heading or a standalone attribute line opens no paragraph, so
+            // a fence after it still opens.
+            if ($canOpen && preg_match(self::HEADING_PATTERN, ltrim($line, ' ')) === 1) {
+                $inHeading = true;
+
+                continue;
+            }
+            if ($canOpen && $this->isSingleLineBlockAttribute(ltrim($line, ' '))) {
                 continue;
             }
             $nested = $nested || $first === '>' || str_starts_with($trimmed, '[^')
@@ -3758,6 +3836,7 @@ class BlockParser
                 'inComment' => false,
                 'commentLength' => 0,
                 'paragraphOpen' => false,
+                'headingOpen' => false,
             ];
             if ($codeFenceInfo !== null) {
                 $this->trackBlockQuoteLazyState($codeFenceInfo, $lazyState);
@@ -3773,6 +3852,7 @@ class BlockParser
 
                 if (IndentationHelper::isBlankLine($defLine)) {
                     $lazyState['paragraphOpen'] = false;
+                    $lazyState['headingOpen'] = false;
                     // Spaces past the body indent are part of a code block.
                     $defLines[] = $lazyState['inFence'] ? $defLine : '';
                     $defLineMap[] = $this->sourceLineFor($lineMap, $i);
@@ -3791,6 +3871,7 @@ class BlockParser
                     }
                     // A fence or comment left open ends with its description.
                     $lazyState['paragraphOpen'] = false;
+                    $lazyState['headingOpen'] = false;
                     $lazyState['inFence'] = false;
                     $lazyState['inComment'] = false;
                     $divFences = [];
@@ -3816,6 +3897,10 @@ class BlockParser
                     $lazyState['paragraphOpen'] && !$this->isBlockElementStart($defLine)
                     && !preg_match('/^\[([^\]]*)\]:(?=[ \t]|$)|^\{/', $defLine)
                 ) {
+                    // A lazy line that interrupts a heading starts a paragraph.
+                    if ($lazyState['headingOpen'] && $this->startsHeadingBlock($defLine)) {
+                        $lazyState['headingOpen'] = false;
+                    }
                     $defLines[] = $defLine;
                     $defLineMap[] = $this->sourceLineFor($lineMap, $i);
                     $i++;
@@ -3849,7 +3934,9 @@ class BlockParser
                     }
                     $block = array_map($this->stripDefinitionIndent(...), $block);
 
-                    // Check if last line is a standalone attribute block for the dd
+                    // Check if last line is a standalone attribute block for the dd.
+                    // A body that ends inside an unclosed fence keeps its last
+                    // line as code content, even when it looks like attributes.
                     $blockCount = count($block);
                     // A last line inside an unclosed fence or comment is no attribute block.
                     // Braced inline markup (`{+added+}`, `{"quoted"}`) and braces that parse to no attribute are text.
@@ -4887,6 +4974,7 @@ class BlockParser
             'inComment' => false,
             'commentLength' => 0,
             'paragraphOpen' => false,
+            'headingOpen' => false,
         ];
         $containers = [];
         $trackedLines = 0;

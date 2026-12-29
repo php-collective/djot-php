@@ -1813,6 +1813,128 @@ DJOT;
         $this->assertSame(1, $warnings[0]->getColumn());
     }
 
+    public function testUnclosedFenceAfterHeadingInDefinitionKeepsBraceLineAsCode(): void
+    {
+        $converter = new DjotConverter();
+
+        $this->assertSame(
+            "<dl>\n<dt>t</dt>\n<dd>\n<h1 id=\"Heading\">Heading</h1>\n"
+            . "<pre><code class=\"language-json\">{\"a\":1}\n</code></pre>\n</dd>\n</dl>\n",
+            $converter->convert(": t\n\n  # Heading\n  ~~~ json\n  {\"a\":1}\n"),
+        );
+    }
+
+    public function testUnclosedFenceAfterAttributeLineInDefinitionKeepsBraceLineAsCode(): void
+    {
+        $converter = new DjotConverter();
+
+        $this->assertSame(
+            "<dl>\n<dt>t</dt>\n<dd>\n<pre class=\"sample\"><code>{#data}\n</code></pre>\n</dd>\n</dl>\n",
+            $converter->convert(": t\n\n  {.sample}\n  ~~~\n  {#data}\n"),
+        );
+    }
+
+    public function testHeadingInDefinitionKeepsLazyContinuationLine(): void
+    {
+        $converter = new DjotConverter();
+
+        $this->assertSame(
+            "<dl>\n<dt>term</dt>\n<dd>\n<h1 id=\"h-plain\">h\nplain</h1>\n</dd>\n</dl>\n",
+            $converter->convert(": term\n\n  # h\nplain\n"),
+        );
+        // A fence after the heading's continuation line still opens a code block.
+        $this->assertSame(
+            "<dl>\n<dt>t</dt>\n<dd>\n<h1 id=\"h-plain\">h\nplain</h1>\n"
+            . "<pre><code>{#data}\n</code></pre>\n</dd>\n</dl>\n",
+            $converter->convert(": t\n\n  # h\nplain\n  ~~~\n  {#data}\n"),
+        );
+    }
+
+    public function testTabAfterHashInDefinitionOpensNoHeadingBeforeFence(): void
+    {
+        $converter = new DjotConverter();
+
+        $this->assertSame(
+            "<dl>\n<dt>t</dt>\n<dd>\n<p>#\th\n~~~\nplain</p>\n</dd>\n</dl>\n",
+            $converter->convert(": t\n\n  #\th\n  ~~~\nplain\n"),
+        );
+    }
+
+    public function testReferenceDefinitionEndsHeadingInDefinition(): void
+    {
+        $converter = new DjotConverter();
+
+        $this->assertSame(
+            "<dl>\n<dt>t</dt>\n<dd>\n<h1 id=\"h\">h</h1>\n<p>text\n~~~\nplain</p>\n</dd>\n</dl>\n",
+            $converter->convert(": t\n\n  # h\n  [r]: /url\n  text\n  ~~~\nplain\n"),
+        );
+    }
+
+    public function testBracedInlineLineInDefinitionIsNoAttributeBeforeFence(): void
+    {
+        $converter = new DjotConverter();
+
+        $this->assertSame(
+            "<dl>\n<dt>t</dt>\n<dd id=\"status\">\n<p>{_key=value}\n~~~</p>\n</dd>\n</dl>\n",
+            $converter->convert(": t\n\n  {_key=value}\n  ~~~\n  {#status}\n"),
+        );
+    }
+
+    public function testThematicBreakEndsHeadingInDefinition(): void
+    {
+        $converter = new DjotConverter();
+
+        $this->assertSame(
+            "<dl>\n<dt>t</dt>\n<dd class=\"dd\">\n<h1 id=\"h\">h</h1>\n<hr>\n<p>text\n~~~</p>\n</dd>\n</dl>\n",
+            $converter->convert(": t\n\n  # h\n  ---\n  text\n  ~~~\n  {.dd}\n"),
+        );
+    }
+
+    public function testBracedInlineLineEndsHeadingAsParagraphInDefinition(): void
+    {
+        $converter = new DjotConverter();
+
+        $this->assertSame(
+            "<dl>\n<dt>t</dt>\n<dd>\n<h1 id=\"h\">h</h1>\n<p>{_key=value}\n~~~\nplain</p>\n</dd>\n</dl>\n",
+            $converter->convert(": t\n\n  # h\n  {_key=value}\n  ~~~\nplain\n"),
+        );
+    }
+
+    public function testFenceAfterHeadingInListItemEndsWithTheItemInDefinition(): void
+    {
+        $converter = new DjotConverter();
+
+        $this->assertSame(
+            "<dl>\n<dt>t</dt>\n<dd>\n<ul>\n<li>\n<h1 id=\"h\">h</h1>\n<pre><code>body\n</code></pre>\n</li>\n"
+            . "<li>\nnext\nlazy\n</li>\n</ul>\n</dd>\n</dl>\n",
+            $converter->convert(": t\n\n  - # h\n    ~~~\n    body\n  - next\nlazy\n"),
+        );
+    }
+
+    public function testTabIndentedHeadingOrAttributeInDefinitionIsText(): void
+    {
+        $converter = new DjotConverter();
+
+        $this->assertSame(
+            "<dl>\n<dt>t</dt>\n<dd id=\"data\">\n<p># h\n~~~</p>\n</dd>\n</dl>\n",
+            $converter->convert(": t\n\n  \t# h\n  ~~~\n  {#data}\n"),
+        );
+        $this->assertStringContainsString(
+            '<dd id="data">',
+            $converter->convert(": t\n\n  \t{.sample}\n  ~~~\n  {#data}\n"),
+        );
+    }
+
+    public function testLazyLineInterruptingHeadingInDefinitionStartsParagraph(): void
+    {
+        $converter = new DjotConverter();
+
+        $this->assertSame(
+            "<dl>\n<dt>t</dt>\n<dd>\n<h1 id=\"head\">head</h1>\n<p>^ caption\n~~~\nlazy</p>\n</dd>\n</dl>\n",
+            $converter->convert(": t\n\n  # head\n^ caption\n  ~~~\nlazy\n"),
+        );
+    }
+
     public function testWarningForUnattachedAttributeAtStartOfParagraph(): void
     {
         $converter = new DjotConverter(warnings: true);
