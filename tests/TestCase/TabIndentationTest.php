@@ -331,4 +331,38 @@ class TabIndentationTest extends TestCase
         $hasHr = str_contains($result, '<hr');
         $this->assertTrue($hasHr || str_contains($result, '<p>'), 'Should be either hr or paragraph');
     }
+
+    /**
+     * @return array<string, array{string, string}>
+     */
+    public static function tabColumnProvider(): array
+    {
+        return [
+            'tab under a one-space item leaves the list' => [
+                " - a\n\n\tb",
+                "<ul>\n<li>\na\n</li>\n</ul>\n<p>b</p>\n",
+            ],
+            'two tabs under a two-space item leave the list' => [
+                "  - a\n\n\t\tb",
+                "<ul>\n<li>\na\n</li>\n</ul>\n<p>b</p>\n",
+            ],
+            'tab under an unindented item stays in it' => [
+                "- a\n\n\tb",
+                "<ul>\n<li>\n<p>a</p>\n<p>b</p>\n</li>\n</ul>\n",
+            ],
+            'tab-indented sublist next to a space-indented marker' => [
+                "> - x\n\n\t- a\n  \n - a\n  > - q",
+                "<blockquote>\n<ul>\n<li>\nx\n</li>\n</ul>\n</blockquote>\n<ul>\n<li>\n<p>a</p>\n</li>\n<li>\n<p>a\n&gt; - q</p>\n</li>\n</ul>\n",
+            ],
+        ];
+    }
+
+    /**
+     * A tab in the indentation counts as one column, as in djot.js.
+     */
+    #[DataProvider('tabColumnProvider')]
+    public function testTabCountsAsOneColumn(string $input, string $expected): void
+    {
+        $this->assertSame($expected, $this->converter->convert($input));
+    }
 }

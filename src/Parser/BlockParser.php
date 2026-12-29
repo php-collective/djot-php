@@ -2931,6 +2931,16 @@ class BlockParser
                     break;
                 }
 
+                // The nesting modes count a tab as one list level, so a tab-indented block nests.
+                if (
+                    $nextIndent < $contentIndent
+                    && !$itemState['inFence'] && !$itemState['inComment'] && $itemDivFences === []
+                    && IndentationHelper::getLeadingSpaces($nextLine, IndentationHelper::TAB_WIDTH) >= $contentIndent
+                    && $this->allowsImmediateNestedBlock($nextTrimmed, $lines, $i)
+                ) {
+                    break;
+                }
+
                 // Content at content indent or more is continuation (even if it looks like a list marker)
                 // In djot, "  - b" after "- a" (no blank line) is literal text, not a nested list
                 // Unless nested blocks in lists are enabled, indented block markers
@@ -3285,7 +3295,8 @@ class BlockParser
                 || $this->blocksInterruptParagraphs;
             if ($nestingModeActive && $i < $count) {
                 $nextLine = $lines[$i];
-                $nextIndent = IndentationHelper::getLeadingSpaces($nextLine);
+                // The nesting modes keep a tab as wide as one list level, so a tab nests without a blank line.
+                $nextIndent = IndentationHelper::getLeadingSpaces($nextLine, IndentationHelper::TAB_WIDTH);
 
                 // Broad nestedBlocksInLists collects any indented content (its
                 // original behavior). The granular levers only enter nesting
@@ -3313,7 +3324,7 @@ class BlockParser
 
                             continue;
                         }
-                        $lineIndent = IndentationHelper::getLeadingSpaces($subLine);
+                        $lineIndent = IndentationHelper::getLeadingSpaces($subLine, IndentationHelper::TAB_WIDTH);
                         // Membership is the item's content indent, not the first
                         // nested line's (possibly deeper) indent: a line that drops
                         // back to the content indent is still item content and must
@@ -3330,7 +3341,7 @@ class BlockParser
                         // content indent are stripped by that instead, keeping them
                         // in the item rather than letting them escape.
                         $strip = $lineIndent >= $nestedIndent ? $nestedIndent : $contentIndent;
-                        $subLines[] = IndentationHelper::stripLeadingIndent($subLine, $strip);
+                        $subLines[] = IndentationHelper::stripLeadingIndent($subLine, $strip, IndentationHelper::TAB_WIDTH);
                         $subLineMap[] = $this->sourceLineFor($lineMap, $i);
                         $i++;
                     }

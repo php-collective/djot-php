@@ -7,28 +7,36 @@ namespace Djot\Parser\Utility;
 /**
  * Helper class for handling indentation in djot documents.
  *
- * In djot, tabs are treated as equivalent to 2 spaces for indentation purposes.
- * This class provides utilities for counting and stripping indentation.
+ * A tab in the indentation counts as one column, as in djot.js, when lines are
+ * compared or stripped. This class provides utilities for counting and stripping indentation.
  */
 class IndentationHelper
 {
     /**
-     * Spaces equivalent to one tab
+     * Spaces per tab when createIndent() writes tabs
      *
      * @var int
      */
     public const TAB_WIDTH = 2;
 
     /**
+     * Columns a tab counts for when indentation is measured or stripped
+     *
+     * @var int
+     */
+    public const TAB_COLUMNS = 1;
+
+    /**
      * Count the number of leading spaces in a line.
      *
-     * Tabs count as TAB_WIDTH spaces (2 spaces, one indentation level).
+     * A tab counts as TAB_COLUMNS columns.
      *
      * @param string $line The line to examine
+     * @param int $tabColumns Columns a tab counts for
      *
      * @return int The space-equivalent count of leading whitespace
      */
-    public static function getLeadingSpaces(string $line): int
+    public static function getLeadingSpaces(string $line, int $tabColumns = self::TAB_COLUMNS): int
     {
         $count = 0;
         $len = strlen($line);
@@ -37,7 +45,7 @@ class IndentationHelper
             if ($line[$i] === ' ') {
                 $count++;
             } elseif ($line[$i] === "\t") {
-                $count += self::TAB_WIDTH;
+                $count += $tabColumns;
             } else {
                 break;
             }
@@ -49,14 +57,15 @@ class IndentationHelper
     /**
      * Strip leading whitespace from a line, up to the specified space-equivalent count.
      *
-     * Tabs count as TAB_WIDTH spaces. This correctly handles mixed spaces and tabs.
+     * A tab counts as TAB_COLUMNS columns. This correctly handles mixed spaces and tabs.
      *
      * @param string $line The line to strip
      * @param int $amount Maximum space-equivalent amount to strip
+     * @param int $tabColumns Columns a tab counts for
      *
      * @return string The line with leading whitespace stripped
      */
-    public static function stripLeadingIndent(string $line, int $amount): string
+    public static function stripLeadingIndent(string $line, int $amount, int $tabColumns = self::TAB_COLUMNS): string
     {
         $stripped = 0;
         $len = strlen($line);
@@ -67,7 +76,7 @@ class IndentationHelper
                 $stripped++;
                 $i++;
             } elseif ($line[$i] === "\t") {
-                $stripped += self::TAB_WIDTH;
+                $stripped += $tabColumns;
                 $i++;
             } else {
                 break;
