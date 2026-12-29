@@ -112,6 +112,22 @@ class LazyLineContainerEndTest extends TestCase
                 "- x\n\n  :\n    {% hi %}\nlazy\n",
                 "<ul>\n<li>\nx\n<dl>\n<dt></dt>\n<dd>\n</dd>\n</dl>\n</li>\n</ul>\n<p>lazy</p>\n",
             ],
+            'comment on the term marker line does not take the lazy line' => [
+                "- x\n\n  : {% hi %}\nlazy\n",
+                "<ul>\n<li>\nx\n<dl>\n<dt></dt>\n<dd>\n</dd>\n</dl>\n</li>\n</ul>\n<p>lazy</p>\n",
+            ],
+            'braced inline markup in an empty term takes the lazy line' => [
+                "- x\n\n  :\n    {*hello*}\nlazy\n",
+                "<ul>\n<li>\nx\n<dl>\n<dt><strong>hello</strong>\nlazy</dt>\n<dd>\n</dd>\n</dl>\n</li>\n</ul>\n",
+            ],
+            'fence in an empty term does not take the lazy line' => [
+                "- x\n\n  :\n    ~~~\n    code\nlazy\n",
+                "<ul>\n<li>\nx\n<dl>\n<dt>~~~\ncode</dt>\n<dd>\n</dd>\n</dl>\n</li>\n</ul>\n<p>lazy</p>\n",
+            ],
+            'text after a closed fence in an empty term takes the lazy line' => [
+                "- x\n\n  :\n    ~~~\n    code\n    ~~~\n    text\nlazy\n",
+                "<ul>\n<li>\nx\n<dl>\n<dt>~~~\ncode\n~~~\ntext\nlazy</dt>\n<dd>\n</dd>\n</dl>\n</li>\n</ul>\n",
+            ],
             'definition: break interrupts a lazy run' => [
                 ": t\n\n  - first\n\n    ~~~\n  - next\nlazy\n-*-\nend\n",
                 "<dl>\n<dt>t</dt>\n<dd>\n<ul>\n<li>\n<p>first</p>\n<pre><code></code></pre>\n</li>\n<li>\n<p>next\nlazy</p>\n</li>\n</ul>\n</dd>\n</dl>\n<hr>\n<p>end</p>\n",
