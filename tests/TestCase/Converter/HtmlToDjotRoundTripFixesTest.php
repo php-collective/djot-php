@@ -448,4 +448,13 @@ class HtmlToDjotRoundTripFixesTest extends TestCase
 
         $this->assertMatchesRegularExpression('~<li id="t">\s*<hr>\s*</li>~', (new DjotConverter())->convert($djot));
     }
+
+    public function testCodeBlockLineEndingsAddNoBlankLine(): void
+    {
+        foreach (["\n", '&#13;&#10;', '&#13;'] as $end) {
+            $djot = (new HtmlToDjot())->convert("<pre><code>x{$end}y{$end}</code></pre>");
+
+            $this->assertSame("```\nx\ny\n```\n", $djot);
+        }
+    }
 }

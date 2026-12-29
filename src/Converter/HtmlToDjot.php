@@ -1221,6 +1221,7 @@ class HtmlToDjot
         // Get attributes from pre element (skip class on code since used for language)
         $attrs = $this->formatBlockAttributes($node);
 
+        $content = str_replace(["\r\n", "\r"], "\n", $content);
         // The closing fence ends the last line; further newlines are content.
         if (str_ends_with($content, "\n")) {
             $content = substr($content, 0, -1);
