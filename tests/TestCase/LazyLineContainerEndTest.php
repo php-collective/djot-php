@@ -6,7 +6,10 @@ namespace Djot\Test\TestCase;
 
 use Djot\DjotConverter;
 use Djot\Extension\LineBlockDivExtension;
+use Djot\Node\Document;
+use Djot\Node\Inline\Image;
 use Djot\Parser\BlockParser;
+use Djot\Renderer\HtmlRenderer;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 
@@ -164,6 +167,10 @@ class LazyLineContainerEndTest extends TestCase
                 ": t\n\n  - ~~~\n  - next\nlazy\n^ cap\n",
                 "<dl>\n<dt>t</dt>\n<dd>\n<ul>\n<li>\n<pre><code></code></pre>\n</li>\n<li>\nnext\nlazy\n</li>\n</ul>\n</dd>\n</dl>\n<p>^ cap</p>\n",
             ],
+            'definition: caption across an attribute line leaves the body attributes' => [
+                ": t\n\n  | a |\n  {#d}\n^ caption\n",
+                "<dl>\n<dt>t</dt>\n<dd id=\"d\">\n<table>\n<tr>\n<td>a</td>\n</tr>\n</table>\n</dd>\n</dl>\n<p>^ caption</p>\n",
+            ],
             'definition: break interrupts a lazy run' => [
                 ": t\n\n  - first\n\n    ~~~\n  - next\nlazy\n-*-\nend\n",
                 "<dl>\n<dt>t</dt>\n<dd>\n<ul>\n<li>\n<p>first</p>\n<pre><code></code></pre>\n</li>\n<li>\n<p>next\nlazy</p>\n</li>\n</ul>\n</dd>\n</dl>\n<hr>\n<p>end</p>\n",
@@ -256,6 +263,33 @@ class LazyLineContainerEndTest extends TestCase
             };
             $this->assertSame($expected, (new DjotConverter(parser: $parser))->convert("- x\n\n  : term\nlazy\n"), "budget $budget");
         }
+    }
+
+    public function testCustomInlinePatternKeepsTrackerAnswer(): void
+    {
+        $converter = new DjotConverter();
+        $converter->getParser()->getInlineParser()->addInlinePattern('/@photo/', fn () => new Image('p.png', 'p'));
+
+        $this->assertSame(
+            "<dl>\n<dt>t</dt>\n<dd>\n<figure>\n<img alt=\"p\" src=\"p.png\"><figcaption>Caption</figcaption>\n</figure>\n</dd>\n</dl>\n",
+            $converter->convert(": t\n\n  @photo\n^ Caption\n"),
+        );
+    }
+
+    public function testBlockContentParseUsesCurrentOptions(): void
+    {
+        $lines = [': t', '', '  text', '  - a', '  ---', 'out'];
+        $render = function (BlockParser $parser) use ($lines): string {
+            $document = new Document();
+            $parser->parseBlockContent($document, $lines);
+
+            return (new HtmlRenderer())->render($document);
+        };
+        $reused = new BlockParser();
+        $render($reused);
+        $reused->setBlocksInterruptParagraphs(true);
+
+        $this->assertSame($render((new BlockParser())->setBlocksInterruptParagraphs(true)), $render($reused));
     }
 
     #[DataProvider('spentBudgetProvider')]

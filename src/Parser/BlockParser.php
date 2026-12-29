@@ -542,6 +542,10 @@ class BlockParser
     public function parseBlockContent(Node $parent, array $lines): void
     {
         $this->mayHaveTableRowspans = true;
+        // Probe answers depend on the parser options, which may change between such calls.
+        $this->lazyProbeCache = null;
+        $this->lazyProbe = null;
+        $this->lazyProbeBudget = $this->lazyProbeBudget(count($lines));
         $this->parseBlocks($parent, $lines, 0, array_fill(0, count($lines), -1));
     }
 
@@ -2787,8 +2791,9 @@ class BlockParser
      */
     private function probeContinuationLines(array $lines): array|false
     {
-        // The probe cannot run custom block callbacks, which may hold state.
-        if ($this->customBlockPatterns !== []) {
+        // The probe cannot run custom block or inline callbacks, which may hold state; an inline
+        // one may return the image a caption attaches to.
+        if ($this->customBlockPatterns !== [] || $this->inlineParser->getInlinePatterns() !== []) {
             return false;
         }
         // Probes may parse nested bodies once per level above them; past this budget the
@@ -5888,8 +5893,9 @@ class BlockParser
 
     private function markAttachedCaption(Node $parent, int $start): void
     {
-        // An attached caption line belongs to its container even where it looks lazy.
-        if ($this->continuationLines !== null) {
+        // An attached caption line belongs to its container even where it looks lazy, unless an
+        // attribute line stands between, which a definition body takes as its own attributes.
+        if ($this->continuationLines !== null && $this->pendingAttributes === []) {
             $this->continuationLines[$this->sourceLineFor($this->blockLineMap, $start)] = true;
         }
         if ($this->itemBlockStarts !== null && $this->itemBlockStarts['item'] === $parent) {
