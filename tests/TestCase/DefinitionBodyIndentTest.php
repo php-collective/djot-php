@@ -174,6 +174,22 @@ class DefinitionBodyIndentTest extends TestCase
                 ": t\n\n   :::\n   ~~~\n  {#d}\n",
                 "<dl>\n<dt>t</dt>\n<dd>\n<div>\n<pre><code>{#d}\n</code></pre>\n</div>\n</dd>\n</dl>\n",
             ],
+            'div after a list holds a fence and its brace line' => [
+                ": t\n\n  - item\n\n  ::: box\n  ~~~\n  {#d}\n",
+                "<dl>\n<dt>t</dt>\n<dd>\n<ul>\n<li>\nitem\n</li>\n</ul>\n<div class=\"box\">\n<pre><code>{#d}\n</code></pre>\n</div>\n</dd>\n</dl>\n",
+            ],
+            'multi-line attribute does not close past the description' => [
+                ": t\n\n  {title=\"hi\n: next\"}\n\n  body\n",
+                "<dl>\n<dt>t</dt>\n<dd>\n<p>{title=“hi</p>\n</dd>\n<dt>next”</dt>\n<dd>\n<p>body</p>\n</dd>\n</dl>\n",
+            ],
+            'fence after a table and a line-block-shaped row' => [
+                ": t\n\n  | a |\n  | text\n  ~~~\n  {#d}\n",
+                "<dl>\n<dt>t</dt>\n<dd id=\"d\">\n<table>\n<tr>\n<td>a</td>\n</tr>\n</table>\n<p>| text\n~~~</p>\n</dd>\n</dl>\n",
+            ],
+            'lazy quote line shaped like a comment' => [
+                ": t\n\n  > q\n   %%%\n  {#d}\n",
+                "<dl>\n<dt>t</dt>\n<dd id=\"d\">\n<blockquote>\n<p>q\n%%%</p>\n</blockquote>\n</dd>\n</dl>\n",
+            ],
             'one-space body' => [
                 ": t\n\n x",
                 "<dl>\n<dt>t</dt>\n<dd>\n<p>x</p>\n</dd>\n</dl>\n",
@@ -435,5 +451,60 @@ class DefinitionBodyIndentTest extends TestCase
                 "<dl>\n<dt>t</dt>\n<dd>\n</dd>\n</dl>\n",
             ],
         ];
+    }
+
+    public function testAttributeLineWhenBlocksInterruptParagraphs(): void
+    {
+        $converter = new DjotConverter(blocksInterruptParagraphs: true);
+
+        $this->assertSame(
+            "<dl>\n<dt>t</dt>\n<dd id=\"d\">\n<p>text</p>\n<pre><code>x\n\n</code></pre>\n</dd>\n</dl>\n",
+            $converter->convert(": t\n\n  text\n  ```\n  x\n\n  ```\n  {#d}\n"),
+        );
+    }
+
+    public function testAttributeLineAfterContainersPastTheNestingLimit(): void
+    {
+        $html = (new DjotConverter())->convert(": t\n\n  " . str_repeat('> ', 300) . "q\n  {#d}\n");
+
+        $this->assertStringStartsWith("<dl>\n<dt>t</dt>\n<dd id=\"d\">\n<blockquote>", $html);
+    }
+
+    public function testProbingDefinitionBodiesScales(): void
+    {
+        $flat = static function (int $count): string {
+            $source = '';
+            for ($k = 0; $k < $count; $k++) {
+                $source .= ": t{$k}\n\n  - a\n  > q\n\n ~~~\n  x\n ~~~\n  {#d{$k}}\n\n";
+            }
+
+            return $source;
+        };
+        $nested = static function (int $depth): string {
+            $source = '';
+            for ($k = 0; $k < $depth; $k++) {
+                $source .= str_repeat('  ', $k) . ": t{$k}\n\n";
+            }
+            for ($k = $depth - 1; $k >= 0; $k--) {
+                $source .= str_repeat('  ', $k + 1) . "{#d{$k}}\n";
+            }
+
+            return $source;
+        };
+        // Doubling the input may cost up to about twice (flat) or four times (nested, like master).
+        $this->assertLessThan(4.0, $this->bestTime($flat(800)) / $this->bestTime($flat(400)));
+        $this->assertLessThan(7.0, $this->bestTime($nested(60)) / $this->bestTime($nested(30)));
+    }
+
+    private function bestTime(string $source): float
+    {
+        $best = INF;
+        for ($run = 0; $run < 3; $run++) {
+            $start = hrtime(true);
+            (new DjotConverter())->convert($source);
+            $best = min($best, hrtime(true) - $start);
+        }
+
+        return (float)$best;
     }
 }

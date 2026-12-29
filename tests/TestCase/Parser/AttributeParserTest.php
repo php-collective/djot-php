@@ -694,6 +694,14 @@ class AttributeParserTest extends TestCase
         $this->assertStringContainsString('class="foo bar"', $result);
     }
 
+    public function testKeyGluedToAQuotedValueStaysText(): void
+    {
+        $this->assertSame(
+            "<p>{title=“first”data-id=“second”\npara</p>\n",
+            $this->converter->convert("{title=\"first\"data-id=\"second\"}\npara\n"),
+        );
+    }
+
     #[DataProvider('validityProvider')]
     public function testIsValidFollowsTheDjotJsScanner(string $attributes, bool $valid): void
     {
@@ -716,6 +724,7 @@ class AttributeParserTest extends TestCase
             'stray plus signs' => ['a + b', false],
             'percent sign in a quoted value after a comment' => ['title=%c%"100% done"', false],
             'boolean attribute glued to a quoted value' => ['k="v"x', false],
+            'key glued to a quoted value' => ['title="first"data-id="second"', false],
             'unclosed quoted value' => ['k="v', false],
             'empty unquoted value' => ['k= .c', false],
             'boolean attribute starting with a digit' => ['1a', false],

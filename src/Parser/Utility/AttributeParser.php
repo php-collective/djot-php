@@ -163,7 +163,7 @@ class AttributeParser
         // single-quoted values djot-php also accepts.
         $length = strlen($attrStr);
         $i = 0;
-        // Right after a quoted value, where djot.js takes no boolean attribute.
+        // Right after a quoted value. djot.js reads a key there, but parse() would drop it.
         $glued = false;
         while ($i < $length) {
             $char = $attrStr[$i];
@@ -189,13 +189,13 @@ class AttributeParser
                 $i += 1 + strspn($attrStr, self::NAME_CHARS, $i + 1);
             } else {
                 $key = strspn($attrStr, self::NAME_CHARS, $i);
-                if ($key === 0) {
+                if ($key === 0 || $glued) {
                     return false;
                 }
                 $i += $key;
                 if (($attrStr[$i] ?? '') !== '=') {
                     // A boolean attribute (djot-php): a key starting with a letter, without `:`.
-                    if ($glued || !ctype_alpha($char) || str_contains(substr($attrStr, $i - $key, $key), ':')) {
+                    if (!ctype_alpha($char) || str_contains(substr($attrStr, $i - $key, $key), ':')) {
                         return false;
                     }
                 } else {

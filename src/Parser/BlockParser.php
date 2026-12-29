@@ -298,6 +298,25 @@ class BlockParser
      */
     private ?array $itemBlockStarts = null;
 
+    /**
+     * Cached probeDefinitionBody() results, keyed by depth and body.
+     *
+     * @var array<string, array<array{int, int, string}>>
+     */
+    private array $definitionProbes = [];
+
+    /**
+     * Top-level blocks of a probed definition body, or null outside a probe.
+     *
+     * @var array<array{int, int, string}>|null
+     */
+    private ?array $probeSegments = null;
+
+    /**
+     * Nesting depth of the probed body's own blocks.
+     */
+    private int $probeDepth = 0;
+
     public function __construct(
         bool $collectWarnings = false,
         bool $strictMode = false,
@@ -606,6 +625,7 @@ class BlockParser
         $this->anchorLinks = [];
         $this->headingIds = [];
         $this->lineOffset = 0;
+        $this->definitionProbes = [];
         $document = new Document();
 
         // Replace any NUL (U+0000) with the U+FFFD replacement character so a
@@ -811,6 +831,10 @@ class BlockParser
      */
     protected function parseBlocks(Node $parent, array $lines, int $indent, ?array $lineMap = null): void
     {
+        // A probe needs only the top-level blocks; their content never changes where they end.
+        if ($this->probeSegments !== null && $this->nestingDepth >= $this->probeDepth) {
+            return;
+        }
         if ($this->nestingDepth >= self::MAX_NESTING_DEPTH) {
             $text = implode("\n", $lines);
             if (trim($text) !== '') {
@@ -864,9 +888,19 @@ class BlockParser
         $count = count($lines);
         /** @var array<int, array<string>> $dedented */
         $dedented = [];
+        $probing = $this->probeSegments !== null && $this->nestingDepth === $this->probeDepth;
+        $segmentStart = 0;
+        $segmentChildren = 0;
 
         while ($i < $count) {
             CycleCollection::checkpoint();
+            if ($probing) {
+                if ($i > $segmentStart) {
+                    $this->recordProbeSegment($parent, $segmentStart, $i, $segmentChildren);
+                }
+                $segmentStart = $i;
+                $segmentChildren = count($parent->getChildren());
+            }
             $line = $lines[$i];
 
             // Skip blank lines
@@ -980,6 +1014,9 @@ class BlockParser
                 $this->pendingAttributes = [];
                 $this->pendingAttributeSourceLines = [];
             }
+        }
+        if ($probing && $i > $segmentStart) {
+            $this->recordProbeSegment($parent, $segmentStart, $i, $segmentChildren);
         }
     }
 
@@ -3581,187 +3618,6 @@ class BlockParser
     }
 
     /**
-     * Whether a definition body ends inside a code fence or comment.
-     *
-     * Follows the djot.js block structure: list items, notes and quotes hold the blocks
-     * opened in them, an open paragraph or heading takes every line that continues all of
-     * them, and a line that leaves one of them opens a block when it starts one, else it is
-     * lazy text. Leaving the container of a fence or comment closes it.
-     *
-     * @param array<string> $lines Stripped body lines.
-     */
-    private function endsInOpenBodyFence(array $lines): bool
-    {
-        return $this->scanBodyFences($lines)['open'];
-    }
-
-    /**
-     * Walk a stripped definition body as endsInOpenBodyFence() describes.
-     *
-     * @param array<string> $lines Stripped body lines.
-     *
-     * @return array{open: bool, content: array<int, int>} Whether the body ends inside a fence or
-     *  comment, and the index of the code fence opener for each line inside a code fence.
-     */
-    private function scanBodyFences(array $lines): array
-    {
-        $content = [];
-        $fenceStart = 0;
-        $fence = null;
-        $comment = null;
-        $openDepth = 0;
-        $divs = [];
-        // Marker column of each open list item or note, -1 for a quote.
-        $containers = [];
-        $paragraph = false;
-        $brace = self::INITIAL_BRACE_STATE;
-        $inHeading = false;
-        $inTable = false;
-        $lines = array_values($lines);
-        $count = count($lines);
-        for ($index = 0; $index < $count; $index++) {
-            $line = $lines[$index];
-            [$matched, $offset] = $this->matchBodyContainers($line, $containers);
-            $rest = substr($line, $offset);
-            if ($fence !== null || $comment !== null) {
-                if ($matched >= $openDepth) {
-                    if ($fence !== null) {
-                        $content[$index] = $fenceStart;
-                    }
-                    if (
-                        $fence !== null
-                            ? $this->fencedBlockParser->isCodeFenceCloser($rest, $fence['char'], $fence['length'])
-                            : $this->fencedBlockParser->isFencedCommentCloser($rest, $comment)
-                    ) {
-                        $fence = null;
-                        $comment = null;
-                    }
-
-                    continue;
-                }
-                $fence = null;
-                $comment = null;
-            }
-            $trimmed = ltrim($rest, " \t");
-            if ($trimmed === '') {
-                array_splice($containers, $matched);
-                $paragraph = false;
-                $inHeading = false;
-                $inTable = false;
-
-                continue;
-            }
-            if ($containers === [] && $divs !== [] && $this->fencedBlockParser->isDivFenceCloser($trimmed, $divs[count($divs) - 1])) {
-                array_pop($divs);
-                $paragraph = false;
-                $inHeading = false;
-                $inTable = false;
-
-                continue;
-            }
-            $continued = $matched === count($containers);
-            // Plain lines after a heading are its continuation text; any line the
-            // heading parser lets interrupt it ends the heading.
-            if ($continued && $inHeading && !$this->startsHeadingBlock($rest)) {
-                continue;
-            }
-            // An unindented comment interrupts a paragraph outside an open brace, as in tryParseParagraph().
-            $interrupts = $paragraph && $brace['depth'] <= 0 && str_starts_with($rest, '%%%')
-                && $this->fencedBlockParser->parseFencedCommentOpener($rest) !== null;
-            if ($paragraph && !$interrupts) {
-                $brace = $this->scanBraceState("\n" . $trimmed, $brace);
-            }
-            if (
-                $continued && !$interrupts && ($paragraph || ($inTable && (
-                    $this->tableParser->isContinuationRow($trimmed) || preg_match('/^\|(?:\s|$)/', $trimmed) === 1
-                )))
-            ) {
-                continue;
-            }
-
-            // Containers this line opens, then the block it starts. After a tab a quote,
-            // heading, attribute line or table is text to the block parser.
-            $opened = [];
-            $tabbed = ltrim($rest, ' ')[0] === "\t";
-            while (true) {
-                $column = strlen($line) - strlen($trimmed);
-                if (!$tabbed && ($this->isQuotePrefixAt($trimmed, 0) || $trimmed === '>')) {
-                    $opened[] = -1;
-                    $trimmed = ltrim(substr($trimmed, 1), " \t");
-
-                    continue;
-                }
-                if (preg_match('/^(?:[-*][ \t]*){3,}$/', $trimmed) === 1) {
-                    break;
-                }
-                $marker = preg_match('/^\[\^[^\]]+\]:(?=[ \t]|$)/', $trimmed, $note) === 1
-                    ? ['content' => substr($trimmed, strlen($note[0]))]
-                    : $this->listParser->parseListItemMarker($trimmed);
-                if ($marker === null) {
-                    break;
-                }
-                $opened[] = $column;
-                $trimmed = ltrim($marker['content'], " \t");
-                $tabbed = false;
-            }
-            $first = $trimmed[0] ?? '';
-            $opener = null;
-            if ($first === '`' || $first === '~' || $first === '%') {
-                $opener = $first === '%'
-                    ? $this->fencedBlockParser->parseFencedCommentOpener($trimmed)
-                    : $this->fencedBlockParser->parseCodeFenceOpener($trimmed);
-            }
-            $div = $opener === null && $first === ':' && $containers === [] && $opened === []
-                ? $this->fencedBlockParser->parseDivFenceOpener($trimmed)
-                : null;
-            $attribute = null;
-            if (
-                $opener === null && $div === null && $first === '{' && !$tabbed && !in_array(-1, $containers, true)
-                && !in_array(-1, $opened, true) && !$this->isSingleLineBlockAttribute($trimmed)
-            ) {
-                $attribute = $this->scanMultiLineBlockAttribute($lines, $index, strlen($line) - strlen($trimmed));
-            }
-            $kind = match (true) {
-                $opener !== null => 'fence',
-                $div !== null => 'div',
-                $trimmed === '' => 'empty',
-                preg_match('/^(?:[-*][ \t]*){3,}$/', $trimmed) === 1,
-                !$tabbed && $this->isSingleLineBlockAttribute($trimmed) => 'leaf',
-                $attribute !== null => 'attribute',
-                !$tabbed && preg_match(self::HEADING_PATTERN, $trimmed) === 1 => 'heading',
-                !$tabbed && $this->tableParser->isTableRow($trimmed),
-                !$tabbed && preg_match('/^\|\s/', $trimmed) === 1 && str_starts_with(ltrim($lines[$index + 1] ?? '', ' '), '|') => 'table',
-                default => 'paragraph',
-            };
-            // A line that leaves a container and starts nothing is lazy text.
-            if ($opened === [] && $kind === 'paragraph' && ($paragraph || $inHeading)) {
-                continue;
-            }
-            array_splice($containers, $matched);
-            array_push($containers, ...$opened);
-            $paragraph = $kind === 'paragraph';
-            $brace = $this->scanBraceState($trimmed, self::INITIAL_BRACE_STATE);
-            $inHeading = $kind === 'heading';
-            $inTable = $kind === 'table';
-            if ($kind === 'fence') {
-                $openDepth = count($containers);
-                if ($first === '%') {
-                    $comment = $opener['length'];
-                } else {
-                    $fence = $this->fencedBlockParser->parseCodeFenceOpener($trimmed);
-                    $fenceStart = $index;
-                }
-            } elseif ($kind === 'div') {
-                $divs[] = $div['length'];
-            } elseif ($kind === 'attribute') {
-                $index += $attribute['length'] - 1;
-            }
-        }
-
-        return ['open' => $fence !== null || $comment !== null, 'content' => $content];
-    }
-
-    /**
      * Strip the definition indent from body lines (see stripDefinitionIndent()). Code under a
      * fence on a one-space line loses one space only, so it keeps its indent relative to the fence.
      *
@@ -3773,13 +3629,17 @@ class BlockParser
     {
         $lines = array_values($lines);
         $stripped = array_map($this->stripDefinitionIndent(...), $lines);
-        if (preg_grep('/^ [`~]/', $lines) === []) {
+        if ($this->probeSegments !== null || preg_grep('/^ [`~]/', $lines) === []) {
             return $stripped;
         }
-        foreach ($this->scanBodyFences($stripped)['content'] as $index => $opener) {
-            // Only a fence at the body's own column; one in a list item or quote keeps the default.
-            if (strspn($lines[$opener], ' ') === 1 && str_contains('`~', $stripped[$opener][0])) {
-                $stripped[$index] = $this->stripDefinitionIndent($lines[$index], 1);
+        foreach ($this->probeDefinitionBody($stripped) as [$first, $end, $owner]) {
+            if (
+                ($owner === CodeBlock::class || $owner === RawBlock::class)
+                && strspn($lines[$first], ' ') === 1 && str_contains('`~', $lines[$first][1] ?? '')
+            ) {
+                for ($index = $first + 1; $index < $end; $index++) {
+                    $stripped[$index] = $this->stripDefinitionIndent($lines[$index], 1);
+                }
             }
         }
 
@@ -3787,32 +3647,104 @@ class BlockParser
     }
 
     /**
-     * How many of the open body containers a line continues, and the offset past their quote markers.
+     * Whether the last line of a stripped definition body is free to become the dd attributes:
+     * the block parser reads it as a standalone attribute line or as paragraph or heading text,
+     * not as part of a fence, comment, list, quote or other block.
      *
-     * @param string $line
-     * @param array<int> $containers Marker column of each open list item or note, -1 for a quote.
-     *
-     * @return array{int, int}
+     * @param array<string> $lines
      */
-    private function matchBodyContainers(string $line, array $containers): array
+    private function bodyEndsInAttributeLine(array $lines): bool
     {
-        $offset = 0;
-        $matched = 0;
-        $blank = IndentationHelper::isBlankLine($line);
-        foreach ($containers as $column) {
-            $position = $offset + strspn($line, " \t", $offset);
-            if ($column === -1) {
-                if (!$this->isQuotePrefixAt($line, $position) && substr($line, $position) !== '>') {
-                    break;
-                }
-                $offset = $position + 1;
-            } elseif (!$blank && $position <= $column) {
-                break;
+        if ($this->probeSegments !== null) {
+            // Inside a probe the body itself is never parsed.
+            return false;
+        }
+        $last = count($lines) - 1;
+        foreach ($this->probeDefinitionBody($lines) as [$first, $end, $owner]) {
+            if ($first <= $last && $last < $end) {
+                return $owner === 'attribute' || $owner === Paragraph::class || $owner === Heading::class;
             }
-            $matched++;
         }
 
-        return [$matched, $offset];
+        return false;
+    }
+
+    /**
+     * The top-level blocks the block parser makes of a definition body, as
+     * `[first line, end line, node class]` (`attribute` for a block attribute line, `none`
+     * for lines that leave no node). A separate parser with the same options and depth
+     * parses it, so nothing reaches the document.
+     *
+     * @param array<string> $lines
+     *
+     * @return array<array{int, int, string}>
+     */
+    private function probeDefinitionBody(array $lines): array
+    {
+        $key = $this->nestingDepth . "\n" . implode("\n", $lines);
+        if (isset($this->definitionProbes[$key])) {
+            return $this->definitionProbes[$key];
+        }
+        if (count($this->definitionProbes) >= 256) {
+            $this->definitionProbes = [];
+        }
+        $probe = new self(
+            strictMode: $this->strictMode,
+            nestedBlocksInLists: $this->nestedBlocksInLists,
+            blocksInterruptParagraphs: $this->blocksInterruptParagraphs,
+            nestedListsWithoutBlankLine: $this->nestedListsWithoutBlankLine,
+        );
+        $probe->customBlockPatterns = $this->customBlockPatterns;
+        $probe->nestingDepth = $this->nestingDepth;
+        $probe->probeDepth = $this->nestingDepth + 1;
+        $probe->probeSegments = [];
+        try {
+            $probe->parseBlocks(new Document(), array_values($lines), 0);
+            $segments = $probe->probeSegments ?? [];
+        } catch (ParseException) {
+            $segments = [];
+        }
+
+        return $this->definitionProbes[$key] = $segments;
+    }
+
+    /**
+     * Record the top-level block that lines `$first` to `$end` of a probed body became.
+     *
+     * @param \Djot\Node\Node $parent
+     * @param int $first
+     * @param int $end
+     * @param int $childrenBefore
+     */
+    private function recordProbeSegment(Node $parent, int $first, int $end, int $childrenBefore): void
+    {
+        $children = $parent->getChildren();
+        if (count($children) > $childrenBefore) {
+            $owner = $children[count($children) - 1]::class;
+        } else {
+            $owner = $this->pendingAttributes !== [] ? 'attribute' : 'none';
+        }
+        $this->probeSegments[] = [$first, $end, $owner];
+    }
+
+    /**
+     * Lines up to the first one, after $start, that is neither indented nor blank: a definition
+     * body's own lines, so a multi-line attribute cannot close past the description.
+     *
+     * @param array<string> $lines
+     * @param int $start
+     *
+     * @return array<string>
+     */
+    private function indentedRun(array $lines, int $start): array
+    {
+        $count = count($lines);
+        $end = $start + 1;
+        while ($end < $count && ($lines[$end] === '' || $lines[$end][0] === ' ' || $lines[$end][0] === "\t")) {
+            $end++;
+        }
+
+        return array_slice($lines, 0, $end);
     }
 
     /**
@@ -4079,7 +4011,7 @@ class BlockParser
                     $attribute = !$lazyState['paragraphOpen'] && !$lazyState['inFence'] && !$lazyState['inComment']
                         && str_starts_with(ltrim($defLine, ' '), '{')
                         && !$this->isSingleLineBlockAttribute(ltrim($defLine, ' '))
-                        ? $this->scanMultiLineBlockAttribute($lines, $i, strspn($defLine, ' '))
+                        ? $this->scanMultiLineBlockAttribute($this->indentedRun($lines, $i), $i, strspn($defLine, ' '))
                         : null;
                     if ($attribute !== null) {
                         for ($end = $i + $attribute['length']; $i < $end; $i++) {
@@ -4146,7 +4078,7 @@ class BlockParser
                         && $this->isSingleLineBlockAttribute($block[$blockCount - 1])
                         ? AttributeParser::parse($attrMatch[1])
                         : [];
-                    if ($lineAttributes !== [] && !$this->endsInOpenBodyFence($block)) {
+                    if ($lineAttributes !== [] && $this->bodyEndsInAttributeLine($block)) {
                         $defAttributes = $lineAttributes;
                         array_pop($block);
                         array_pop($blockLineMap);
