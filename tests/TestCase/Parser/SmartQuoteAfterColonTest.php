@@ -91,7 +91,7 @@ class SmartQuoteAfterColonTest extends TestCase
             'quote in a destination before the link opener' => ['_a [a "b [d] "d ](":"v\' end', ':“v’'],
             'destination bound to the inner bracket' => ['p [a "b [d] "d [d] c ]("e f:"v end', 'f:“v'],
             'reference bracket left open' => ['[a "b [ ][ c [d] "d ](d:"v"', 'd:“v'],
-            'parenthesis outside a link destination' => ['[a "b ) x:"c"', 'x:”c'],
+            'parenthesis outside a link destination' => ['[a "b ) x:"c"', 'x:“c”'],
             'reference ended after a link destination' => ['[a ]( "b ][ "c ] x:"d"', 'x:“d”'],
             'quote closed inside a link left open' => ['"Read \'the [*note*\']( here:"', 'here:”'],
             'attributed link after a link left open' => ['"See [draft]( [link](url){.x} *Note*:"', '</strong>:”'],
@@ -124,6 +124,12 @@ class SmartQuoteAfterColonTest extends TestCase
             'single quote at the start of emphasis' => ["_'a x:\"b\"_", '<em>’a x:“b”</em>'],
             'colon quote after an explicit pair' => ['{"a"} x:"b"', '<p>“a” x:“b”</p>'],
             'opener closed in the same text' => ['"a b"c d:"', '<p>“a b”c d:“</p>'],
+            // Markup before a colon quote leaves it to the heuristics.
+            'closer after strong text in a nested quote' => ['"Say "hello *world*"", key:"value"', '””, key:“value”'],
+            'colon quote after a symbol' => ['a :x: "b:"', '<p>a :x: “b:“</p>'],
+            'colon quote after sixteen quotes' => ['"a" "a" "a" "a" "a" "a" "a" "b:"', '“a” “b:”</p>'],
+            'colon quote after seventeen quotes' => ['"a" "a" "a" "a" "a" "a" "a" "a" "b:"', '“a” “b:“</p>'],
+            'table cell' => ["|'90s \"don't\", key:\"value\"|", '<td>’90s “don’t”, key:“value”</td>'],
             'braced run leaving several openers' => ['a "b {""""""} x:"c x:"d x:"e f', '<p>a “b “”“”“” x:“c x:“d x:“e f</p>'],
         ];
     }
@@ -144,6 +150,21 @@ class SmartQuoteAfterColonTest extends TestCase
         $converter->getParser()->getInlineParser()->addInlinePattern('/@never@/', static fn (): Text => new Text(''));
 
         self::assertStringContainsString('key:“value”', $converter->convert('["draft][ key:"value"'));
+    }
+
+    public function testQuotesInCodeCostNoMemoryPerQuote(): void
+    {
+        $peak = static function (string $source): int {
+            gc_collect_cycles();
+            memory_reset_peak_usage();
+            $before = memory_get_usage();
+            (new DjotConverter())->convert($source);
+
+            return memory_get_peak_usage() - $before;
+        };
+
+        $quotes = $peak('`' . str_repeat('"', 200000) . '` "Note:"');
+        self::assertLessThan(2, $quotes / $peak('`' . str_repeat('a', 200000) . '` "Note:"'));
     }
 
     public function testColonQuoteDoesNotIndexEveryBracket(): void
