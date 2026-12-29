@@ -129,20 +129,35 @@ class SmartQuoteAfterColonTest extends TestCase
         self::assertLessThan(2, $peak('Title: "Note:" ' . $brackets) / $peak('Title: Note ' . $brackets));
     }
 
-    public function testParseFromAPatternCallbackKeepsTheOuterQuotes(): void
+    /**
+     * @return array<string, array{string, string, string}>
+     */
+    public static function patternCallbackProvider(): array
+    {
+        return [
+            'outer quotes around the callback' => ['key:"\'123 @inner', 'inner', "<p>key:“’123 <span>inner</span></p>\n"],
+            'colon quote in the callback' => ['Test @inner', "'Note:'", "<p>Test <span>‘Note:’</span></p>\n"],
+            'two colon quotes in the callback' => ['Test @inner', "'Hello:' was 'Tip:'", "<p>Test <span>‘Hello:’ was ‘Tip:’</span></p>\n"],
+        ];
+    }
+
+    #[DataProvider('patternCallbackProvider')]
+    public function testParseFromAPatternCallbackKeepsTheOuterQuotes(string $source, string $inner, string $html): void
     {
         $converter = new DjotConverter();
         $converter->getParser()->getInlineParser()->addInlinePattern(
             '/@inner/',
-            static function (string $match, array $groups, InlineParser $parser): Span {
+            static function (string $match, array $groups, InlineParser $parser) use ($inner): Span {
                 $span = new Span();
-                $parser->parse($span, 'inner');
+                $parser->parse($span, $inner);
 
                 return $span;
             },
         );
 
-        self::assertSame("<p>key:“’123 <span>inner</span></p>\n", $converter->convert('key:"\'123 @inner'));
+        self::assertSame($html, $converter->convert($source));
+        // A nested parse reads its text like the same text written as a span.
+        self::assertSame($html, (new DjotConverter())->convert(str_replace('@inner', '[' . $inner . ']{}', $source)));
     }
 
     public function testFastLayoutAndParserAgreeOnColonQuotes(): void

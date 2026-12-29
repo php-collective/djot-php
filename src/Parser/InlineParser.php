@@ -53,17 +53,6 @@ class InlineParser
     private const INLINE_SPECIAL_CHARS = "\\\n\$`:![<_*^~{\"'-.";
 
     /**
-     * The djot.js quote model properties a nested parse() saves and restores.
-     *
-     * @var list<string>
-     */
-    private const QUOTE_MODEL_STATE = [
-        'quoteOpenerOrder', 'quoteOpenerCount', 'liveQuoteOpeners', 'explicitQuoteOpeners', 'quoteOpenerOffset',
-        'syntheticOpeners', 'quoteModel', 'bracketScanAt', 'lastBracketAt', 'bracketsDiverge', 'djotQuoteNodes',
-        'djotSingleOpeners', 'rootText', 'fragmentPrecededBy', 'lastQuoteNode', 'lastQuoteFollowsDjot',
-    ];
-
-    /**
      * Maximum inline-recursion depth before remaining text is emitted literally
      * (DoS guard, see parseInlines()). Far deeper than any real document.
      *
@@ -534,20 +523,52 @@ class InlineParser
         bool $endsLine = true,
         ?array $segmentBreaks = null,
     ): void {
-        // A parse from an inline pattern callback must not end the outer parse's djot.js quote model.
-        $outerModel = [];
-        if ($this->inlineDepth > 0) {
-            foreach (self::QUOTE_MODEL_STATE as $property) {
-                $outerModel[$property] = $this->{$property};
-            }
+        if ($this->inlineDepth === 0) {
+            $this->parseFragment($parent, $text, $sourceLine, $sourceLineMap, $sourceColumn, $endsLine, $segmentBreaks);
+
+            return;
         }
+        // A parse from an inline pattern callback reads its text like a fresh fragment and leaves the outer
+        // parse's quotes as they were. The quote state is replaced, never changed in place, so a shallow copy keeps it.
+        $outer = clone $this;
         try {
             $this->parseFragment($parent, $text, $sourceLine, $sourceLineMap, $sourceColumn, $endsLine, $segmentBreaks);
         } finally {
-            foreach ($outerModel as $property => $value) {
-                $this->{$property} = $value;
-            }
+            $this->restoreQuoteState($outer);
         }
+    }
+
+    private function restoreQuoteState(self $outer): void
+    {
+        $this->singleQuoteOpener = $outer->singleQuoteOpener;
+        $this->singleQuoteOpen = $outer->singleQuoteOpen;
+        $this->demoteSingleQuote = $outer->demoteSingleQuote;
+        $this->doubleQuoteOpeners = $outer->doubleQuoteOpeners;
+        $this->explicitDoubleQuoteOpeners = $outer->explicitDoubleQuoteOpeners;
+        $this->explicitSingleQuoteDepths = $outer->explicitSingleQuoteDepths;
+        $this->explicitDoubleQuoteDepths = $outer->explicitDoubleQuoteDepths;
+        $this->singleQuoteOpeners = $outer->singleQuoteOpeners;
+        $this->apostropheNodes = $outer->apostropheNodes;
+        $this->plainCloseBracesAt = $outer->plainCloseBracesAt;
+        $this->plainCloseBraceText = $outer->plainCloseBraceText;
+        $this->lastQuoteEnd = $outer->lastQuoteEnd;
+        $this->lastQuoteContext = $outer->lastQuoteContext;
+        $this->quoteOpenerOrder = $outer->quoteOpenerOrder;
+        $this->quoteOpenerCount = $outer->quoteOpenerCount;
+        $this->liveQuoteOpeners = $outer->liveQuoteOpeners;
+        $this->explicitQuoteOpeners = $outer->explicitQuoteOpeners;
+        $this->quoteOpenerOffset = $outer->quoteOpenerOffset;
+        $this->syntheticOpeners = $outer->syntheticOpeners;
+        $this->quoteModel = $outer->quoteModel;
+        $this->bracketScanAt = $outer->bracketScanAt;
+        $this->lastBracketAt = $outer->lastBracketAt;
+        $this->bracketsDiverge = $outer->bracketsDiverge;
+        $this->djotQuoteNodes = $outer->djotQuoteNodes;
+        $this->djotSingleOpeners = $outer->djotSingleOpeners;
+        $this->rootText = $outer->rootText;
+        $this->fragmentPrecededBy = $outer->fragmentPrecededBy;
+        $this->lastQuoteNode = $outer->lastQuoteNode;
+        $this->lastQuoteFollowsDjot = $outer->lastQuoteFollowsDjot;
     }
 
     /**
