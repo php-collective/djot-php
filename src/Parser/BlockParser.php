@@ -4054,7 +4054,9 @@ class BlockParser
                 }
 
                 $termLines = [$termContent];
-                $termHasText = $termContent !== '';
+                $termHasText = $termContent !== '' && !$this->leavesNoParagraph($termContent);
+                /** @var array{char: string, length: int}|null $termFence */
+                $termFence = null;
                 $termSourceLine = $this->sourceLineFor($lineMap, $i);
                 $termLineMap = [$termSourceLine];
                 $termAttributes = [];
@@ -4077,9 +4079,19 @@ class BlockParser
                         break;
                     }
                     // Text that fills an empty term starts it rather than continuing it; a lone
-                    // attribute or comment line opens no paragraph to continue.
+                    // attribute or comment line, or a code fence, opens no paragraph to continue.
                     $continuesTerm = $termHasText;
-                    $termHasText = $termHasText || preg_match('/^\{.*\}[ \t]*$/', ltrim($nextLine, " \t")) !== 1;
+                    $trimmedNext = ltrim($nextLine, " \t");
+                    $opener = $termHasText || $termFence !== null ? null : $this->fencedBlockParser->parseCodeFenceOpener($trimmedNext);
+                    if ($termFence !== null) {
+                        if ($this->fencedBlockParser->isCodeFenceCloser($trimmedNext, $termFence['char'], $termFence['length'])) {
+                            $termFence = null;
+                        }
+                    } elseif ($opener !== null) {
+                        $termFence = ['char' => $opener['char'], 'length' => $opener['length']];
+                    } else {
+                        $termHasText = $termHasText || !$this->leavesNoParagraph($trimmedNext);
+                    }
                     if ($termLines === ['']) {
                         $termLines = [];
                         $termLineMap = [];
