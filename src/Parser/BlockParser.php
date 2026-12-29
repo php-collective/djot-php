@@ -6053,7 +6053,9 @@ class BlockParser
     /**
      * Warning column in the claimed table cell, mapping escaped pipes back to the source.
      *
-     * Outside that cell (another frame, or a line it does not cover) this is sourceWarningColumn().
+     * The exact position goes through sourceWarningColumn() as its fallback, so an override
+     * still applies. Outside that cell (another frame, a line it does not cover) or where the
+     * source does not hold the marker there, sourceWarningColumn() searches as before.
      *
      * @internal
      *
@@ -6068,10 +6070,38 @@ class BlockParser
             return $this->sourceWarningColumn($sourceLine, $marker, $fallback);
         }
         $offset = $this->tableCellSourceOffset($sourceLine, $fallback - 1);
-        // Later marker searches on this line start after this warning, as sourceWarningColumn() does.
-        $this->warningColumnCursors[$sourceLine] = $offset + 1;
+        $authored = $this->authoredMarker($this->sourceLines[$sourceLine] ?? '', $offset, $marker);
+        if ($authored === null) {
+            return $this->sourceWarningColumn($sourceLine, $marker, $fallback);
+        }
+        // The marker is verified at the offset, so the search may restart there.
+        $this->warningColumnCursors[$sourceLine] = $offset;
 
-        return $offset + 1;
+        return $this->sourceWarningColumn($sourceLine, $authored, $offset + 1);
+    }
+
+    /**
+     * The source bytes at the offset that spell the marker, where an escaped pipe stands for `|`, or null.
+     *
+     * @param string $source
+     * @param int $offset
+     * @param string $marker
+     */
+    private function authoredMarker(string $source, int $offset, string $marker): ?string
+    {
+        $position = $offset;
+        $length = strlen($marker);
+        for ($index = 0; $index < $length; $index++) {
+            if (($source[$position] ?? '') === $marker[$index]) {
+                $position++;
+            } elseif ($marker[$index] === '|' && substr($source, $position, 2) === '\\|') {
+                $position += 2;
+            } else {
+                return null;
+            }
+        }
+
+        return substr($source, $offset, $position - $offset);
     }
 
     public function sourceWarningColumn(int $sourceLine, string $marker, int $fallback): int

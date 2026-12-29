@@ -638,7 +638,13 @@ class InlineParser
         return [
             'line' => $sourceLine,
             'column' => $this->tableCellFrame !== null
-                ? $this->blockParser->tableCellWarningColumn($this->tableCellFrame, $sourceLine, $marker, $fallback)
+                // A cell's later segments sit on other lines, so only this line's part of the marker can be checked.
+                ? $this->blockParser->tableCellWarningColumn(
+                    $this->tableCellFrame,
+                    $sourceLine,
+                    isset($breaks[$lineIndex]) ? substr($marker, 0, max(0, $breaks[$lineIndex] - $absolute)) : $marker,
+                    $fallback,
+                )
                 : $this->blockParser->sourceWarningColumn($sourceLine, $marker, $fallback),
         ];
     }

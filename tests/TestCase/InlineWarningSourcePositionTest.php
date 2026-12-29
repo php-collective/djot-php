@@ -620,6 +620,36 @@ final class InlineWarningSourcePositionTest extends TestCase
         $this->assertSame([16], array_map(static fn ($warning): int => $warning->getColumn(), $parser->getWarnings()));
     }
 
+    public function testSourceWarningColumnOverrideAppliesToTableCells(): void
+    {
+        $parser = new class (collectWarnings: true) extends BlockParser {
+            public function sourceWarningColumn(int $sourceLine, string $marker, int $fallback): int
+            {
+                $column = parent::sourceWarningColumn($sourceLine, $marker, $fallback);
+
+                return mb_strlen(substr($this->sourceLines[$sourceLine] ?? '', 0, $column - 1)) + 1;
+            }
+        };
+        $parser->parse("| ä | [^m] |\n");
+
+        $this->assertSame([7], array_map(static fn ($warning): int => $warning->getColumn(), $parser->getWarnings()));
+    }
+
+    public function testTextRewrittenWhileParsingInlinesKeepsTheMarkerSearch(): void
+    {
+        $parser = new BlockParser(collectWarnings: true);
+        $inline = new class ($parser) extends InlineParser {
+            protected function parseInlines(Node $parent, string $text, int $origin = 0): void
+            {
+                parent::parseInlines($parent, str_replace(':custom: ', '', $text), $origin);
+            }
+        };
+        (new ReflectionProperty(BlockParser::class, 'inlineParser'))->setValue($parser, $inline);
+        $parser->parse("| a | :custom: [^m] |\n");
+
+        $this->assertSame([16], array_map(static fn ($warning): int => $warning->getColumn(), $parser->getWarnings()));
+    }
+
     public function testRepeatedTableCellTextUsesEachCellsColumn(): void
     {
         $converter = new DjotConverter(warnings: true);
