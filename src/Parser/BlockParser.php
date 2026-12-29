@@ -118,7 +118,7 @@ class BlockParser
      * Answers of firstNonLazyLine() in this parse, shared with its probe parsers: without it,
      * each nested container would parse its body once more per level above it.
      *
-     * @var \ArrayObject<string, int|list<int>>|null
+     * @var \ArrayObject<string, int|array{lines: list<int>, unsure: bool}>|null
      */
     private ?ArrayObject $lazyProbeCache = null;
 
@@ -126,6 +126,11 @@ class BlockParser
      * The parser firstNonLazyLine() probes with; a probe that needs a probe of its own uses its own.
      */
     private ?self $lazyProbe = null;
+
+    /**
+     * Whether this probe parser met a line it cannot place lazy lines around.
+     */
+    private bool $probeUnsure = false;
 
     /**
      * The parser a probe parser works for, which holds the probe budget.
@@ -910,34 +915,38 @@ class BlockParser
      * @param array<string> $lines
      * @param int $indent
      * @param array<int>|null $lineMap
-     * @param \ArrayObject<string, int|list<int>> $cache
+     * @param \ArrayObject<string, int|array{lines: list<int>, unsure: bool}> $cache
      *
      * @throws \UnderflowException
      */
     private function probeBlocks(Node $parent, array $lines, int $indent, ?array $lineMap, ArrayObject $cache): void
     {
         $key = 'blocks:' . hash('xxh128', $this->nestingDepth . ':' . $indent . "\n" . implode("\n", $lines));
-        $recorded = $cache[$key] ?? null;
-        if (!is_array($recorded)) {
+        $probed = $cache[$key] ?? null;
+        if (!is_array($probed)) {
             $root = $this->lazyProbeRoot ?? $this;
             $root->lazyProbeBudget -= count($lines);
             if ($root->lazyProbeBudget < 0) {
                 throw new UnderflowException('Lazy-line probe budget spent');
             }
             $outer = $this->continuationLines;
+            $outerUnsure = $this->probeUnsure;
             $this->continuationLines = [];
+            $this->probeUnsure = false;
             $this->nestingDepth++;
             try {
                 $lines = array_values($lines);
                 $this->parseBlocksImpl($parent, $lines, $indent, array_keys($lines));
-                $recorded = array_keys($this->continuationLines ?? []);
+                $probed = ['lines' => array_keys($this->continuationLines ?? []), 'unsure' => $this->probeUnsure];
             } finally {
                 $this->nestingDepth--;
                 $this->continuationLines = $outer;
+                $this->probeUnsure = $outerUnsure;
             }
-            $cache[$key] = $recorded;
+            $cache[$key] = $probed;
         }
-        foreach ($recorded as $index) {
+        $this->probeUnsure = $this->probeUnsure || $probed['unsure'];
+        foreach ($probed['lines'] as $index) {
             $this->continuationLines[$this->sourceLineFor($lineMap, $index)] = true;
         }
     }
@@ -996,6 +1005,7 @@ class BlockParser
                 $attrConsumed = $this->tryParseBlockAttributes($this->dedentedLines($lines, $lead, $dedented), $i);
             }
             if ($attrConsumed !== null) {
+                $this->probeUnsure = $this->continuationLines !== null;
                 $i += $attrConsumed;
 
                 continue;
@@ -2807,6 +2817,13 @@ class BlockParser
         if ($this->customBlockPatterns !== [] || $this->inlineParser->getInlinePatterns() !== []) {
             return false;
         }
+        // An attribute block left open may close on a later line, which the probe does not see.
+        foreach ($lines as $line) {
+            $lead = strspn($line, " \t");
+            if (($line[$lead] ?? '') === '{' && AttributeParser::findEnd($line, $lead) === null) {
+                return false;
+            }
+        }
         // Probes may parse nested bodies once per level above them; past this budget the
         // lazy-line tracker decides.
         $this->lazyProbeCache ??= new ArrayObject();
@@ -2838,12 +2855,18 @@ class BlockParser
         $probe->continuationLines = [];
         $probe->lazyProbeCache = $this->lazyProbeCache;
         $probe->lazyProbeRoot = $this->lazyProbeRoot ?? $this;
+        $probe->probeUnsure = false;
         try {
             $probe->parseBlocks(new Document(), $lines, 0, array_keys($lines));
         } catch (UnderflowException) {
             // The probe stopped mid-parse; a fresh one starts clean.
             $this->lazyProbe = null;
 
+            return false;
+        }
+        // Block attribute and abbreviation lines bind to blocks or the container around them in
+        // ways a lazy line's place does not follow; the lazy-line tracker decides there.
+        if ($probe->probeUnsure) {
             return false;
         }
 
@@ -3971,9 +3994,23 @@ class BlockParser
         if ($candidates === []) {
             return null;
         }
-        $cut = $this->firstNonLazyLine(array_map($this->stripDefinitionIndent(...), $defLines), array_keys($candidates));
+        // Where a lazy caption line attaches is decided by blocks, attribute and reference lines
+        // around it in ways the probe does not follow: the lazy-line tracker decides from there.
+        $probed = $candidates;
+        $captions = [];
+        foreach (array_keys($candidates) as $index) {
+            if (str_starts_with($defLines[$index], '^ ')) {
+                $probed = array_filter($candidates, static fn (int $key): bool => $key < $index, ARRAY_FILTER_USE_KEY);
+                $captions = array_diff_key($candidates, $probed);
+
+                break;
+            }
+        }
+        $cut = $this->firstNonLazyLine(array_map($this->stripDefinitionIndent(...), $defLines), array_keys($probed));
         if ($cut === false) {
             $cut = self::trackerLazyCut($candidates, $trackerCuts);
+        } elseif ($cut === null && $captions !== []) {
+            $cut = self::trackerLazyCut($captions, $trackerCuts);
         }
         if ($cut === null) {
             return null;
@@ -5689,6 +5726,7 @@ class BlockParser
         if (!preg_match('/^\*\[([^\]]+)\]:(?=[ \t]|$)/', $line)) {
             return null;
         }
+        $this->probeUnsure = $this->continuationLines !== null;
 
         // Collect continuation lines
         $i = $start + 1;
@@ -5912,9 +5950,9 @@ class BlockParser
      */
     private function markAttachedCaption(Node $parent, int $start, int $end): void
     {
-        // An attached caption's lines belong to its container even where they look lazy, unless an
-        // attribute line stands between, which a definition body takes as its own attributes.
-        if ($this->continuationLines !== null && $this->pendingAttributes === []) {
+        // An attached caption's lines belong to its container even where they look lazy; a lazy
+        // caption opener never reaches here, firstNonLazyLine() leaves it to the tracker.
+        if ($this->continuationLines !== null) {
             for ($line = $start; $line < $end; $line++) {
                 $this->continuationLines[$this->sourceLineFor($this->blockLineMap, $line)] = true;
             }

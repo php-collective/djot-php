@@ -179,6 +179,18 @@ class LazyLineContainerEndTest extends TestCase
                 "- x\n\n  : [r]: url\n    first\ntail\n",
                 "<ul>\n<li>\nx\n<dl>\n<dt>[r]: url\nfirst\ntail</dt>\n<dd>\n</dd>\n</dl>\n</li>\n</ul>\n",
             ],
+            'definition: lazy line continues a caption after an attribute line' => [
+                ": t\n\n  | a |\n  {#d}\n  ^ caption\nmore\n",
+                "<dl>\n<dt>t</dt>\n<dd>\n<table>\n<caption>caption\nmore</caption>\n<tr>\n<td>a</td>\n</tr>\n</table>\n</dd>\n</dl>\n",
+            ],
+            'definition: lazy caption after a reference definition ends the body' => [
+                ": t\n\n  | a |\n  ^ first\n\n  [r]: url\n^ second\n",
+                "<dl>\n<dt>t</dt>\n<dd>\n<table>\n<caption>first</caption>\n<tr>\n<td>a</td>\n</tr>\n</table>\n</dd>\n</dl>\n<p>^ second</p>\n",
+            ],
+            'definition: unfinished attribute opener holds no lazy line' => [
+                ": t\n\n  - ~~~\n  {#a\ntext\n  }\n",
+                "<dl>\n<dt>t</dt>\n<dd>\n<ul>\n<li>\n<pre><code></code></pre>\n</li>\n</ul>\n<p>{#a</p>\n</dd>\n</dl>\n<p>text\n}</p>\n",
+            ],
             'definition: break interrupts a lazy run' => [
                 ": t\n\n  - first\n\n    ~~~\n  - next\nlazy\n-*-\nend\n",
                 "<dl>\n<dt>t</dt>\n<dd>\n<ul>\n<li>\n<p>first</p>\n<pre><code></code></pre>\n</li>\n<li>\n<p>next\nlazy</p>\n</li>\n</ul>\n</dd>\n</dl>\n<hr>\n<p>end</p>\n",
