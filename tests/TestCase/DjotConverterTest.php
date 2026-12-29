@@ -1813,6 +1813,43 @@ DJOT;
         $this->assertSame(1, $warnings[0]->getColumn());
     }
 
+    public function testUnclosedFenceAfterHeadingInDefinitionKeepsBraceLineAsCode(): void
+    {
+        $converter = new DjotConverter();
+
+        $this->assertSame(
+            "<dl>\n<dt>t</dt>\n<dd>\n<h1 id=\"Heading\">Heading</h1>\n"
+            . "<pre><code class=\"language-json\">{\"a\":1}\n</code></pre>\n</dd>\n</dl>\n",
+            $converter->convert(": t\n\n  # Heading\n  ~~~ json\n  {\"a\":1}\n"),
+        );
+    }
+
+    public function testUnclosedFenceAfterAttributeLineInDefinitionKeepsBraceLineAsCode(): void
+    {
+        $converter = new DjotConverter();
+
+        $this->assertSame(
+            "<dl>\n<dt>t</dt>\n<dd>\n<pre class=\"sample\"><code>{#data}\n</code></pre>\n</dd>\n</dl>\n",
+            $converter->convert(": t\n\n  {.sample}\n  ~~~\n  {#data}\n"),
+        );
+    }
+
+    public function testHeadingInDefinitionKeepsLazyContinuationLine(): void
+    {
+        $converter = new DjotConverter();
+
+        $this->assertSame(
+            "<dl>\n<dt>term</dt>\n<dd>\n<h1 id=\"h-plain\">h\nplain</h1>\n</dd>\n</dl>\n",
+            $converter->convert(": term\n\n  # h\nplain\n"),
+        );
+        // A fence after the heading's continuation line still opens a code block.
+        $this->assertSame(
+            "<dl>\n<dt>t</dt>\n<dd>\n<h1 id=\"h-plain\">h\nplain</h1>\n"
+            . "<pre><code>{#data}\n</code></pre>\n</dd>\n</dl>\n",
+            $converter->convert(": t\n\n  # h\nplain\n  ~~~\n  {#data}\n"),
+        );
+    }
+
     public function testWarningForUnattachedAttributeAtStartOfParagraph(): void
     {
         $converter = new DjotConverter(warnings: true);
