@@ -800,7 +800,7 @@ DJOT;
     {
         $result = $this->renderer->render($this->converter->parse('<https://e.x/a\\\\>'));
 
-        $this->assertSame("[https\\://e.x/a\\\\\\\\](<https://e.x/a\\\\\\\\>)\n", $result);
+        $this->assertSame("[https\\://e\\.x/a\\\\\\\\](<https://e.x/a\\\\\\\\>)\n", $result);
     }
 
     public function testTitleIsEscapedAndNeedsADestination(): void
@@ -1015,7 +1015,7 @@ DJOT;
 
     public function testEscapedLinkTextStartingWithWwwIsNotAutolinked(): void
     {
-        $this->assertSame("[www\\.e.x/\\&copy;](/u)\n", $this->renderer->render($this->converter->parse('[www.e.x/&copy;](/u)')));
+        $this->assertSame("[www\\.e\\.x/\\&copy;](/u)\n", $this->renderer->render($this->converter->parse('[www.e.x/&copy;](/u)')));
         $this->assertSame("[www.e.x](/u)\n", $this->renderer->render($this->converter->parse('[www.e.x](/u)')));
     }
 
@@ -1078,15 +1078,18 @@ DJOT;
 
     public function testEscapeAnywhereInLinkTextBreaksTheUrlInIt(): void
     {
-        $this->assertSame("[https\\://e.x/a\\&copy;](/u)\n", $this->renderer->render($this->converter->parse('[https://e.x/[a&copy;]{.c}](/u)')));
-        $this->assertSame("[www\\.e.x/a\\*b](/u)\n", $this->renderer->render($this->converter->parse('[www.e.x/a\\*b](/u)')));
+        $this->assertSame("[https\\://e\\.x/a\\&copy;](/u)\n", $this->renderer->render($this->converter->parse('[https://e.x/[a&copy;]{.c}](/u)')));
+        $this->assertSame("[www\\.e\\.x/a\\*b](/u)\n", $this->renderer->render($this->converter->parse('[www.e.x/a\\*b](/u)')));
+        $this->assertSame("[https\\://e\\.x/a\\&copy;](/u)\n", $this->renderer->render($this->converter->parse('[[https]{.x}://e.x/a&copy;](/u)')));
+        $this->assertSame("[a\\*b `https://e.x`](/u)\n", $this->renderer->render($this->converter->parse('[a\\*b `https://e.x`](/u)')));
     }
 
     public function testAlignmentFallsBackToAShiftedCell(): void
     {
         $result = $this->renderer->render($this->converter->parse("| A | < | C |\n|:--|--:|--:|\n| X | < | Z |"));
 
-        $this->assertSame("| A |  | C |\n| :--- | --- | ---: |\n| X |  | Z |\n", $result);
+        // No row covers every column, so the alignments go by cell index as on master.
+        $this->assertSame("| A |  | C |\n| :--- | ---: | --- |\n| X |  | Z |\n", $result);
     }
 
     public function testTitleAttributeMatchesCaseInsensitively(): void
@@ -1098,10 +1101,29 @@ DJOT;
 
     public function testUnresolvedFootnoteLabelStaysLiteral(): void
     {
-        $this->assertSame("x[^東京]\n", $this->renderer->render($this->converter->parse('x[^東京]')));
+        $this->assertSame("x\\[^東京]\n", $this->renderer->render($this->converter->parse('x[^東京]')));
         $this->assertSame(
-            "x[^a] y[^A_2]\n\n[^A_2]: one\n",
+            "x\\[^a] y[^A]\n\n[^A]: one\n",
             $this->renderer->render($this->converter->parse("x[^a] y[^A]\n\n[^A]: one")),
         );
+        $this->assertSame(
+            "a\\[^ß] b[^ss]\n\n[^ss]: one\n",
+            $this->renderer->render($this->converter->parse("a[^ß] b[^ss.]\n\n[^ss.]: one")),
+        );
+    }
+
+    public function testAlignmentComesFromARowThatCoversEveryColumn(): void
+    {
+        $djot = "| p | q | r | s |\n|:-|:-:|:-|-:|\n| a | < | c | d |\n| ^ | ^ | g | h |\n| x | y | z | w |";
+        $lines = explode("\n", $this->renderer->render($this->converter->parse($djot)));
+
+        $this->assertSame('| :--- | :---: | :--- | ---: |', $lines[1]);
+    }
+
+    public function testUnresolvedReferenceKeepsAnAuthoredHrefAndTitle(): void
+    {
+        $this->assertSame("[x]()\n", $this->renderer->render($this->converter->parse('[x][missing]{href=""}')));
+        $this->assertSame("[x](/real \"tip\")\n", $this->renderer->render($this->converter->parse('[x][missing]{href="/real" title="tip"}')));
+        $this->assertSame("<a title=\"t&amp;\">x</a>\n", $this->renderer->render($this->converter->parse('[x][missing]{title="t&"}')));
     }
 }

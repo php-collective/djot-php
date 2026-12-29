@@ -276,7 +276,10 @@ class MarkdownRenderer implements RendererInterface
             $node instanceof Span => $this->renderSpan($node),
             $node instanceof Math => $this->renderMath($node),
             $node instanceof Symbol => ':' . $node->getName() . ':',
-            $node instanceof FootnoteRef => '[^' . $this->footnoteLabel($node->getLabel()) . ']',
+            // A reference without a note is escaped, so no note label can capture it.
+            $node instanceof FootnoteRef => isset($this->footnoteLabels[$node->getLabel()])
+                ? '[^' . $this->footnoteLabel($node->getLabel()) . ']'
+                : '\\[^' . $this->escapeText($node->getLabel()) . ']',
             $node instanceof RawInline => $this->renderRawInline($node),
             default => $this->renderChildren($node),
         };
@@ -533,17 +536,15 @@ class MarkdownRenderer implements RendererInterface
         }
         $rows = [];
         $headerRow = null;
-        $headerAlignments = [];
         $width = 0;
-        $alignments = [];
-        $shiftedAlignments = [];
+        // Alignment per cell index of each row; the parser assigns alignment by cell index.
+        $rowAlignments = [];
 
         foreach ($node->getChildren() as $child) {
             if ($child instanceof TableRow) {
                 $cells = [];
                 $alignmentsOfRow = [];
-                // The parser gives a cell the alignment of its cell index, which is not its column after a colspan.
-                $shifted = false;
+                $spanned = false;
 
                 foreach ($child->getChildren() as $cell) {
                     if ($cell instanceof TableCell) {
@@ -553,27 +554,19 @@ class MarkdownRenderer implements RendererInterface
                         $column = count($cells);
                         // GFM splits the row before inline parsing and turns every `\|` back into `|`.
                         $cells[] = $gfmTable ? str_replace('|', '\\|', $content) : $content;
-                        if (!$shifted) {
-                            $alignmentsOfRow[$column] = $cell->getAlignment();
-                            // Get alignment from first body row (where it's stored)
-                            if (!$child->isHeader() && !isset($alignments[$column])) {
-                                $alignments[$column] = $cell->getAlignment();
-                            }
-                        } else {
-                            $shiftedAlignments[$column] ??= $cell->getAlignment();
-                        }
+                        $alignmentsOfRow[] = $cell->getAlignment();
                         // GFM has no spans: a spanned column becomes an empty cell, so later cells keep their column.
                         for ($span = 1; $span < $cell->getColspan(); $span++) {
                             $cells[] = '';
-                            $shifted = true;
+                            $spanned = true;
                         }
                     }
                 }
 
                 $width = max($width, count($cells));
+                $rowAlignments[] = [$child->isHeader(), $alignmentsOfRow, $spanned];
                 if ($child->isHeader()) {
                     $headerRow = $cells;
-                    $headerAlignments = $alignmentsOfRow;
                 } else {
                     $rows[] = '| ' . implode(' | ', $cells) . ' |';
                 }
@@ -585,9 +578,10 @@ class MarkdownRenderer implements RendererInterface
             // GFM needs one separator cell per header cell and drops body cells past the header width.
             $output .= '| ' . implode(' | ', array_pad($headerRow, $width, '')) . ' |' . "\n";
 
+            $alignments = $this->columnAlignments($rowAlignments, $width);
             $separators = [];
             for ($index = 0; $index < $width; $index++) {
-                $separators[] = match ($alignments[$index] ?? $headerAlignments[$index] ?? $shiftedAlignments[$index] ?? null) {
+                $separators[] = match ($alignments[$index] ?? null) {
                     TableCell::ALIGN_LEFT => ':---',
                     TableCell::ALIGN_CENTER => ':---:',
                     TableCell::ALIGN_RIGHT => '---:',
@@ -600,6 +594,35 @@ class MarkdownRenderer implements RendererInterface
         $output .= implode("\n", $rows) . "\n\n";
 
         return $output;
+    }
+
+    /**
+     * Column alignments for the separator row. Only in a row without spans that
+     * fills every column is a cell index also its column; without such a row the
+     * body rows' cell indexes are used.
+     *
+     * @param list<array{bool, list<string>, bool}> $rows Header flag, alignment per cell index, has a colspan
+     * @param int $width
+     *
+     * @return array<int, string>
+     */
+    private function columnAlignments(array $rows, int $width): array
+    {
+        $fallback = [];
+        foreach ([false, true] as $header) {
+            foreach ($rows as [$isHeader, $alignments, $spanned]) {
+                if ($isHeader === $header && !$spanned && count($alignments) === $width) {
+                    return $alignments;
+                }
+            }
+        }
+        foreach ($rows as [$isHeader, $alignments]) {
+            if (!$isHeader) {
+                $fallback += $alignments;
+            }
+        }
+
+        return $fallback;
     }
 
     protected function renderLineBlock(LineBlock $node): string
@@ -650,14 +673,10 @@ class MarkdownRenderer implements RendererInterface
             }
         }
 
+        // Only notes get a label; a reference without one is written escaped.
+        $labels = array_intersect_key($labels, $defined);
         $map = [];
         $used = [];
-        // A reference without a note stays literal, and no renamed note may take its label.
-        foreach (array_keys(array_diff_key($labels, $defined)) as $label) {
-            $label = (string)$label;
-            $map[$label] = $label;
-            $used[strtolower($label)] = true;
-        }
         foreach (array_keys($labels) as $label) {
             $label = (string)$label;
             if (isset($map[$label])) {
@@ -907,15 +926,22 @@ class MarkdownRenderer implements RendererInterface
     {
         // An undefined reference has no href, which only raw HTML can express. Its
         // text is not link text in Markdown, so it gets the ordinary text escaping.
-        if ($node->getDestination() === null && !$node instanceof Mention) {
+        // As in HtmlRenderer, an authored href stands in for a missing destination.
+        $destination = $node->getDestination() ?? $node->getFoldedAttribute('href');
+        if ($destination === null && !$node instanceof Mention) {
             $text = $this->renderChildren($node);
+            $title = $this->title($node);
+            $opener = '<a' . ($title === null ? '' : ' title="' . htmlspecialchars($title, ENT_QUOTES, 'UTF-8') . '"') . '>';
             // `<a>` alone on its line would open an HTML block; the empty comment keeps it inline.
-            $opener = preg_match('/^[ \t]*\n/', $text) === 1 ? '<a><!-- -->' : '<a>';
+            if (preg_match('/^[ \t]*\n/', $text) === 1) {
+                $opener .= '<!-- -->';
+            }
 
             return $opener . $text . '</a>';
         }
         $outerGuard = $this->guardLinkText;
-        $this->guardLinkText = $this->hasEscapedText($node);
+        $plain = '';
+        $this->guardLinkText = $this->hasEscapedText($node, $plain) && preg_match('/:\/\/|www\./i', $plain) === 1;
         $this->linkDepth++;
         try {
             $text = $this->renderChildren($node);
@@ -923,7 +949,7 @@ class MarkdownRenderer implements RendererInterface
             $this->linkDepth--;
             $this->guardLinkText = $outerGuard;
         }
-        $url = UrlSafety::sanitize($node->getDestination() ?? '');
+        $url = UrlSafety::sanitize($destination ?? '');
 
         if ($url === '' && $node instanceof Mention) {
             $prefix = $node->getKind() === Mention::KIND_TAG ? '#' : '@';
@@ -935,21 +961,22 @@ class MarkdownRenderer implements RendererInterface
     }
 
     /**
-     * Whether any text in the link gets a Markdown escape when rendered.
+     * Whether any text in the link gets a Markdown escape when rendered; collects the plain text on the way.
      */
-    protected function hasEscapedText(Node $node): bool
+    protected function hasEscapedText(Node $node, string &$plain): bool
     {
+        $escaped = false;
         foreach ($node->getChildren() as $child) {
-            if (
-                $child instanceof EscapedText
-                || ($child instanceof Text && $this->escapeCharacters($child->getContent()) !== $child->getContent())
-                || $this->hasEscapedText($child)
-            ) {
-                return true;
+            if ($child instanceof Text || $child instanceof EscapedText) {
+                $plain .= $child->getContent();
+                $escaped = $escaped || $child instanceof EscapedText
+                    || $this->escapeCharacters($child->getContent()) !== $child->getContent();
+            } elseif ($this->hasEscapedText($child, $plain)) {
+                $escaped = true;
             }
         }
 
-        return false;
+        return $escaped;
     }
 
     /**
@@ -1137,7 +1164,8 @@ class MarkdownRenderer implements RendererInterface
             return $escaped;
         }
 
-        return preg_replace(['/(?<=[A-Za-z0-9]):(?=\/\/)/', '/(?<![A-Za-z0-9])(www)\./i'], ['\\:', '$1\\.'], $escaped) ?? $escaped;
+        // The URL may span several text nodes, so every `:` and `.` in the link text is escaped.
+        return str_replace([':', '.'], ['\\:', '\\.'], $escaped);
     }
 
     protected function escapeText(string $text): string
