@@ -53,10 +53,14 @@ class MarkdownToDjot
         $codeFence = '';
         $prevLineType = 'blank';
         $prevIndent = 0;
+        $prevHeadingLevel = 0;
         $inParagraph = false;
         $inList = false;
         $inHtmlBlock = false;
         $literalEnd = null;
+        // Task box gaps are only touched where no line can be code: no fence, code span or HTML
+        // anywhere in the document, and only top-level items (see taskBoxGap()).
+        $mayNormalize = preg_match('/`|~~~|<[A-Za-z\/!?]/', $markdown) !== 1;
 
         $lineCount = count($lines);
         $frontmatterEnd = $this->frontmatterEnd($lines);
@@ -176,8 +180,12 @@ class MarkdownToDjot
                 && ($inParagraph || $inList || preg_match('/^(?: {4}| {0,3}\t)/', $line) !== 1)
             );
 
-            // Add blank line before heading if previous wasn't blank/heading
-            if ($isHeading && $prevLineType !== 'blank' && $prevLineType !== 'heading') {
+            // Add blank line before heading if previous wasn't blank/heading. Djot reads a heading line
+            // right after one of the same level as its continuation, so those are split as well.
+            $headingLevel = $isHeading ? strspn($trimmed, '#') : 0;
+            $splitHeadings = $headingLevel === $prevHeadingLevel
+                && !$isLiteral && !$inHtmlBlock && !$inList && $currentIndent < 4;
+            if ($isHeading && $prevLineType !== 'blank' && ($prevLineType !== 'heading' || $splitHeadings)) {
                 $result[] = '';
             }
 
@@ -196,6 +204,16 @@ class MarkdownToDjot
                 $result[] = '';
             }
 
+            // GFM takes up to four spaces before a task box; Djot only one.
+            if ($mayNormalize) {
+                // A lone CR ends a line for the Djot parser too, so each piece starts its own line.
+                $line = preg_replace_callback(
+                    '/(?:\A|(?<=\r))[ \t]*[-*+][ \t]+\[[^\r]*/',
+                    fn (array $match): string => $this->taskBoxGap($match[0]),
+                    $line,
+                ) ?? $line;
+            }
+
             // Convert inline formatting
             $line = $this->convertInlineFormatting($line);
             $result[] = $line;
@@ -211,6 +229,7 @@ class MarkdownToDjot
             // Update prev line type
             if ($isHeading) {
                 $prevLineType = 'heading';
+                $prevHeadingLevel = $headingLevel;
             } elseif ($isList) {
                 $prevLineType = 'list';
             } elseif ($isBlockquote) {
@@ -257,7 +276,8 @@ class MarkdownToDjot
         $lineCount = count($lines);
         for ($i = $start; $i < $lineCount; $i++) {
             $line = $lines[$i];
-            if (trim($line) === '') {
+            // Not trim(), which copies the line
+            if (strspn($line, " \t\n\r\0\x0B") === strlen($line)) {
                 return null;
             }
             if ($i > $start && preg_match('/^ {0,3}(?:=+|-+)\s*$/', $line) === 1) {
@@ -335,6 +355,42 @@ class MarkdownToDjot
         }
 
         return -1;
+    }
+
+    /**
+     * GFM takes up to four columns before a task box, Djot one. Only for a top-level bullet item:
+     * its marker sits in the first four columns, so the line is never indented code, and the box
+     * follows after one to four columns.
+     */
+    protected function taskBoxGap(string $line): string
+    {
+        $indent = strspn($line, " \t");
+        $col = $this->column(substr($line, 0, $indent), 0);
+        if ($col > 3 || preg_match('/\G[-*+]([ \t]+)\[[ \txX]\](?:[ \t]|$)/', $line, $match, 0, $indent) !== 1) {
+            return $line;
+        }
+        $gap = $this->column($match[1], $col + 1) - $col - 1;
+        // Djot wants exactly one space; a tab of one column is no space to the parser.
+        if ($gap > 4 || $match[1] === ' ') {
+            return $line;
+        }
+
+        return substr($line, 0, $indent + 1) . ' ' . substr($line, $indent + 1 + strlen($match[1]));
+    }
+
+    /**
+     * The column after $whitespace that starts at $col (tabs stop every four columns).
+     */
+    protected function column(string $whitespace, int $col): int
+    {
+        $pos = 0;
+        while (($tab = strpos($whitespace, "\t", $pos)) !== false) {
+            $col += $tab - $pos;
+            $col += 4 - $col % 4;
+            $pos = $tab + 1;
+        }
+
+        return $col + strlen($whitespace) - $pos;
     }
 
     /**

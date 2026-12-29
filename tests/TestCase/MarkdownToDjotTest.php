@@ -817,6 +817,129 @@ DJOT;
         );
     }
 
+    public function testTaskBoxGapScalesLinearly(): void
+    {
+        // CPU time, not wall clock, so a loaded machine does not skew the ratio.
+        $cpu = function (int $items): float {
+            $markdown = str_repeat("-  [x] a\r", $items);
+            $best = INF;
+            for ($i = 0; $i < 2; $i++) {
+                $usage = getrusage();
+                $start = $usage['ru_utime.tv_sec'] + $usage['ru_utime.tv_usec'] / 1e6 + $usage['ru_stime.tv_sec'] + $usage['ru_stime.tv_usec'] / 1e6;
+                $this->converter->convert($markdown);
+                $usage = getrusage();
+                $best = min($best, $usage['ru_utime.tv_sec'] + $usage['ru_utime.tv_usec'] / 1e6 + $usage['ru_stime.tv_sec'] + $usage['ru_stime.tv_usec'] / 1e6 - $start);
+            }
+
+            return $best;
+        };
+
+        // Sixteen times the lines: linear work takes about sixteen times as long, quadratic 256.
+        $this->assertLessThan(64, $cpu(320000) / max(0.001, $cpu(20000)));
+    }
+
+    public function testTaskBoxGapOnCarriageReturnsKeepsMemoryFlat(): void
+    {
+        $markdown = str_repeat("text\r", 1050000);
+        $before = memory_get_usage();
+        memory_reset_peak_usage();
+
+        $this->converter->convert($markdown);
+
+        $this->assertLessThan(2 * strlen($markdown), memory_get_peak_usage() - $before);
+    }
+
+    #[DataProvider('taskBoxSpacingProvider')]
+    public function testTaskBoxSpacing(string $markdown, string $expected): void
+    {
+        $this->assertSame($expected, $this->converter->convert($markdown));
+    }
+
+    /**
+     * @return array<string, array{string, string}>
+     */
+    public static function taskBoxSpacingProvider(): array
+    {
+        return [
+            'two spaces' => ['-  [x] a', '- [x] a'],
+            'four spaces' => ['*    [ ] a', '* [ ] a'],
+            'five spaces make code' => ['-     [x] a', '-     [x] a'],
+            'box at the end of the line' => ['+  [X]', '+ [X]'],
+            'tab inside the box' => ["-  [\t] a", "- [\t] a"],
+            'no box' => ['-  [y] a', '-  [y] a'],
+            'known loss: in a blockquote' => ['>  -  [x] a', '>  -  [x] a'],
+            'nested item indented four or more is left alone' => ["- a\n\n    -  [x] b", "- a\n\n    -  [x] b"],
+            'nested item indented under four' => ["- a\n\n  -  [x] b", "- a\n\n  - [x] b"],
+            'indented code in an outer item' => ["- > - foo\n\n      -  [x] literal\n", "- > - foo\n\n      -  [x] literal\n"],
+            'fence in an item that ends before the closer' => ["- para\n   ~~~\n    b\n +   [ ]\n   ~~~\n\n-  [x] last", "- para\n   ~~~\n    b\n +   [ ]\n   ~~~\n\n-  [x] last"],
+            'fence after a long gap is indented code' => ["-      ~~~\n\n~~~\n-  [x] code\n~~~", "-      ~~~\n\n~~~\n-  [x] code\n~~~"],
+            'fence in a quote in an item' => ["- > ~~~\n-  [x] a", "- > ~~~\n-  [x] a"],
+            'indented closer of a column-0 fence is left alone' => ["~~~\ncode\n  ~~~\n\n-  [x] done", "~~~\ncode\n  ~~~\n\n-  [x] done"],
+            'column-0 fence closed by a shorter run' => ["````\ncode\n```\n-  [x] code", "````\ncode\n```\n\n-  [x] code"],
+            'inline code span is no fence' => ["```a```\n```\n-  [x] code\n```", "```a```\n```\n\n-  [x] code\n\n```"],
+            'quote line in a list fence' => ["- ~~~\n>   text\n\n  ~~~\n  -  [x] literal\n  ~~~", "- ~~~\n\n>   text\n\n  ~~~\n  -  [x] literal\n  ~~~"],
+            'fence-looking line in an HTML block' => ["<div>\n```\n\n```\n-  [x] code", "<div>\n\n```\n\n```\n\n-  [x] code"],
+            'HTML block of unclear end' => ["<pre>\n```\n</pre>\n\n```\n-  [x] code", "<pre>\n\n```\n</pre>\n\n```\n\n-  [x] code"],
+            'ordered item that cannot interrupt a paragraph' => ["a\n2. ```\n   ```\n-  [x] code", "a\n\n2. ```\n   ```\n\n-  [x] code"],
+            'nothing after an HTML block start' => ["<div>\n-  [x] raw\n\n-  [x] done", "<div>\n\n-  [x] raw\n\n-  [x] done"],
+            'indented code in a footnote' => ["[^a]: note\n\n        -  [x] code\n", "[^a]: note\n\n        -  [x] code\n"],
+            'known loss: bullet after an ordered marker' => ['1. -   [ ] a', '1. -   [ ] a'],
+            'tab before the marker makes code' => ["\t-  [x] a", "\t-  [x] a"],
+            'top-level fence' => ["```\n-  [x] a\n```", "```\n-  [x] a\n```"],
+            'an unclosed fence stops normalizing' => ["> ```\n\n-  [x] a", "> ```\n\n-  [x] a"],
+            'an unclosed fence in an item stops normalizing' => ["- a\n\n  ```\n-  [x] b", "- a\n\n  ```\n\n-  [x] b"],
+            'known loss: any backtick in the document' => ["+    [ ] y\n    ````\n-  [x] a", "+    [ ] y\n    ````\n\n-  [x] a"],
+            'nothing after a fence in a quote' => ["> ```\n> -  [x] a\n> ```\n\n-  [x] b", "> ```\n> -  [x] a\n> ```\n\n-  [x] b"],
+            'a fence line with an info string closes nothing' => ["> ```\n> 1. ```md\n> -  [x] a\n> ```", "> ```\n> 1. ```md\n> -  [x] a\n> ```"],
+            'a closer under another prefix stops normalizing' => [" ~~~\n   ~~~\n ~~~\n\n-  [ ] y", " ~~~\n   ~~~\n ~~~\n\n-  [ ] y"],
+            'nothing after a fence in an item' => ["- ```\n  -  [x] a\n  ```\n-  [x] b", "- ```\n\n  -  [x] a\n  ```\n\n-  [x] b"],
+            'known loss: before a fence' => ["-  [x] a\n```\n-  [x] b\n```", "-  [x] a\n\n```\n-  [x] b\n```"],
+            'quote leaving an item' => ["- item\n\n  > ~~~\n> ~~~\n> -  [x] literal\n> ~~~", "- item\n\n  > ~~~\n> ~~~\n> -  [x] literal\n> ~~~"],
+            'HTML block in an item' => ["- item\n\n    <pre>\n  -  [x] literal\n  </pre>", "- item\n\n    <pre>\n  -  [x] literal\n  </pre>"],
+            'known loss: quote line in a column-0 fence' => ["```\n> q\n```\n-  [x] a", "```\n> q\n```\n\n-  [x] a"],
+            'known loss: one-line HTML comment' => ["<!-- c -->\n\n-  [x] a", "<!-- c -->\n\n-  [x] a"],
+            'known loss: autolink line' => ["<https://x.y>\n\n-  [x] a", "<https://x.y>\n\n-  [x] a"],
+            'known loss: inline HTML line' => ["<em>a</em>\n\n-  [x] a", "_a_\n\n-  [x] a"],
+            'known loss: HTML block in a quote' => ["> <div>\n>\n> -  [x] a", "> <div>\n>\n> -  [x] a"],
+            'indented code outside a list' => ["Example:\n\n    -  [x] literal\n", "Example:\n\n    -  [x] literal\n"],
+            'a blank line ends the quote around a fence' => ["> ~~~\n\n> ~~~\n> -  [x] literal\n> ~~~\n", "> ~~~\n\n> ~~~\n> -  [x] literal\n> ~~~\n"],
+            'a fence line with a list marker inside code closes nothing' => ["> ```\n> - ```\n> -  [x] literal\n> ```", "> ```\n> - ```\n> -  [x] literal\n> ```"],
+            'indented code in a quote inside an item' => ['- >     -  [x] literal', '- >     -  [x] literal'],
+            'known loss: one-column tab gap in a quote' => ["> -\t[x] done", "> -\t[x] done"],
+            'one-column tab gap after indent' => ["  -\t[x] done", '  - [x] done'],
+            'known loss: tab after a quote marker' => [">\t-  [x] a", ">\t-  [x] a"],
+            'known loss: quote inside an item' => ['- > -  [x] a', '- > -  [x] a'],
+            'an empty item ends at a blank line' => ["-\n\n    -  [x] example", "-\n\n    -  [x] example"],
+            'a blank line without markers ends the quote' => ["> - a\n\n>     -  [x] b", "> - a\n\n>     -  [x] b"],
+            'a fence-looking line too far in stops normalizing' => ["- a\n  para\n      ~~~\n  -  [x] b", "- a\n  para\n      ~~~\n  -  [x] b"],
+            'a thematic break ends the list' => ["- a\n\n***\n\n  -  [x] b", "- a\n\n***\n\n  - [x] b"],
+            'the end of an item leaves its fence unknown' => ["- ```\n  x\n- b\n  -  [x] c", "- ```\n  x\n\n- b\n\n  -  [x] c"],
+            'code after an inner marker' => ["1. -     code\n   -  [x] a", "1. -     code\n\n   - [x] a"],
+            'known loss: nested on the same line' => ["- \t-  [x] done\n", "- \t-  [x] done\n"],
+            'known loss: footnote definition' => ['[^a]: -  [x] done', '[^a]: -  [x] done'],
+            'code span across lines' => ["hello `foo\n2) -  [x] literal`", "hello `foo\n2) -  [x] literal`"],
+            'code span across lines before a bullet' => ["hello `foo\n-  [x] literal`", "hello `foo\n\n-  [x] literal`"],
+            'known loss: code span before a blank line' => ["a `b`\n\n-  [x] c", "a `b`\n\n-  [x] c"],
+            'ordered item after text' => ["text\n2. -  [x] a", "text\n\n2. -  [x] a"],
+            'known loss: bullet in an ordered item after text' => ["text\n1. -  [x] a", "text\n\n1. -  [x] a"],
+            'fence after a Djot list marker' => ["a. ~~~\n  -  [x] code\n  ~~~", "a. ~~~\n  -  [x] code\n  ~~~"],
+            'known loss: closed code span' => ["-  [x] run `test`\n-  [x] deploy", "-  [x] run `test`\n-  [x] deploy"],
+            'known loss: consecutive ordered items' => ["1. -  [x] foo\n2. -  [x] bar", "1. -  [x] foo\n2. -  [x] bar"],
+            'Djot-specific markers' => ["a. -  [x] x\n\ni) -  [x] y\n\n-{.x}  [x] z\n\n: -  [x] d\n\n-  [x] e", "a. -  [x] x\n\ni) -  [x] y\n\n-{.x}  [x] z\n\n: -  [x] d\n\n- [x] e"],
+            'less-than sign that is no HTML' => ["-  [x] Verify latency < 50ms\n-  [ ] a <= b", "- [x] Verify latency < 50ms\n- [ ] a <= b"],
+            'known loss: less-than sign before a letter' => ['-  [x] a<b', '-  [x] a<b'],
+            'lone CR line ends' => ["-  [x] first\r-  [ ] second", "- [x] first\r- [ ] second"],
+            'CRLF line ends' => ["-  [x] first\r\n-  [ ] second\r\n", "- [x] first\r\n- [ ] second\r\n"],
+            'top-level item indented three columns' => ['   *  [ ] a', '   * [ ] a'],
+            'fence after a task marker' => ["- [x] ```text\n  -  [x] literal\n  ```", "- [x] ```text\n\n  -  [x] literal\n  ```"],
+            'indented code in a footnote definition' => ['[^a]:    -  [x] example', '[^a]:    -  [x] example'],
+            'footnote label in multibyte characters' => ["[^éé]: -\t [x] example", "[^éé]: -\t [x] example"],
+            'known loss: footnote definition in an item' => ['- [^a]: -  [x] done', '- [^a]: -  [x] done'],
+            'outer marker gap of five makes code' => ['-     -  [x] literal', '-     -  [x] literal'],
+            'a backtick run with a backtick after it counts as a fence' => ["  ``` a`b\n-  [x] a", "  ``` a`b\n\n-  [x] a"],
+        ];
+    }
+
     #[DataProvider('setextHeadingProvider')]
     public function testSetextHeadings(string $markdown, string $expected): void
     {
@@ -895,6 +1018,35 @@ DJOT;
             'Djot attribute line' => ["{.note}\nText\n---\n"],
             'link reference definition' => ["[a]: /url\n===\n"],
             'metadata block' => ["---\ntitle: One\n---\n\nText\n"],
+        ];
+    }
+
+    public function testAdjacentHeadingsStaySeparate(): void
+    {
+        $djot = $this->converter->convert("# One\n# Two\n## Three\nText\n");
+
+        $this->assertSame("# One\n\n# Two\n## Three\n\nText\n", $djot);
+        $this->assertStringContainsString('<h1>Two</h1>', (new DjotConverter())->convert($djot));
+    }
+
+    #[DataProvider('adjacentCommentProvider')]
+    public function testAdjacentCommentsInCodeStayTogether(string $markdown): void
+    {
+        $this->assertStringContainsString("# one\n", $this->converter->convert($markdown));
+        $this->assertDoesNotMatchRegularExpression('/# one\n\n/', $this->converter->convert($markdown));
+    }
+
+    /**
+     * @return array<string, array{string}>
+     */
+    public static function adjacentCommentProvider(): array
+    {
+        return [
+            'fence' => ["```\n# one\n# two\n```\n"],
+            'indented fence' => ["  ```\n  # one\n  # two\n  ```\n"],
+            'fence in a list item' => ["- a\n\n  ```\n  # one\n  # two\n  ```\n"],
+            'indented code' => ["Text\n\n    # one\n    # two\n"],
+            'HTML block' => ["<pre>\n# one\n# two\n</pre>\n"],
         ];
     }
 }
