@@ -79,6 +79,15 @@ class MarkdownRenderer implements RendererInterface
      */
     private ?WeakMap $siblingBoundaries = null;
 
+    /**
+     * Djot footnote label => label written to Markdown.
+     *
+     * @var array<string, string>
+     */
+    private array $footnoteLabels = [];
+
+    private int $linkDepth = 0;
+
     protected int $listDepth = 0;
 
     protected bool $inBlockQuote = false;
@@ -109,8 +118,15 @@ class MarkdownRenderer implements RendererInterface
     {
         $this->resetAbbreviationBudget($document->getSourceLength());
         $this->siblingBoundaries = new WeakMap();
+        // A render listener may render another document with this renderer.
+        $outerLabels = $this->footnoteLabels;
+        $this->footnoteLabels = $this->mapFootnoteLabels($document);
 
-        $markdown = StringUtil::stripControlCharacters($this->renderChildren($document));
+        try {
+            $markdown = StringUtil::stripControlCharacters($this->renderChildren($document));
+        } finally {
+            $this->footnoteLabels = $outerLabels;
+        }
 
         $markdown = trim($markdown) . "\n";
 
@@ -154,7 +170,9 @@ class MarkdownRenderer implements RendererInterface
             $node instanceof Table => $this->renderTable($node),
             $node instanceof LineBlock => $this->renderLineBlock($node),
             $node instanceof Footnote => $this->renderFootnote($node),
-            $node instanceof Text => $this->escapeText($node->getContent()),
+            $node instanceof Text => $this->linkDepth > 0
+                ? $this->escapeLinkText($node->getContent())
+                : $this->escapeText($node->getContent()),
             // Keep the backslash so the literal stays literal when re-parsed as
             // Markdown: a bare `.` from `\.` would turn `1\. x` back into an
             // ordered list. EscapedText only ever holds escaped ASCII
@@ -182,7 +200,7 @@ class MarkdownRenderer implements RendererInterface
             $node instanceof Span => $this->renderSpan($node),
             $node instanceof Math => $this->renderMath($node),
             $node instanceof Symbol => ':' . $node->getName() . ':',
-            $node instanceof FootnoteRef => '[^' . $node->getLabel() . ']',
+            $node instanceof FootnoteRef => '[^' . $this->footnoteLabel($node->getLabel()) . ']',
             $node instanceof RawInline => $this->renderRawInline($node),
             default => $this->renderChildren($node),
         };
@@ -381,6 +399,11 @@ class MarkdownRenderer implements RendererInterface
 
     protected function renderTable(Table $node): string
     {
+        // Only a table with a header row is a GFM table, where `\|` keeps a pipe inside the cell.
+        $gfmTable = false;
+        foreach ($node->getChildren() as $child) {
+            $gfmTable = $gfmTable || ($child instanceof TableRow && $child->isHeader());
+        }
         $rows = [];
         $headerRow = null;
         $alignments = [];
@@ -392,7 +415,9 @@ class MarkdownRenderer implements RendererInterface
 
                 foreach ($child->getChildren() as $cell) {
                     if ($cell instanceof TableCell) {
-                        $cells[] = trim($this->renderChildren($cell));
+                        $content = trim($this->renderChildren($cell));
+                        // GFM splits the row before inline parsing and turns every `\|` back into `|`.
+                        $cells[] = $gfmTable ? str_replace('|', '\\|', $content) : $content;
                         // Get alignment from first body row (where it's stored)
                         if (!$child->isHeader() && !isset($alignments[$cellIndex])) {
                             $alignments[$cellIndex] = $cell->getAlignment();
@@ -443,8 +468,68 @@ class MarkdownRenderer implements RendererInterface
     protected function renderFootnote(Footnote $node): string
     {
         $content = trim($this->renderChildren($node));
+        // GFM keeps indented continuation lines in the definition.
+        $content = preg_replace('/\n(?!\n)/', "\n    ", $content) ?? $content;
 
-        return '[^' . $node->getLabel() . ']: ' . $content . "\n";
+        return '[^' . $this->footnoteLabel($node->getLabel()) . ']: ' . $content . "\n";
+    }
+
+    protected function footnoteLabel(string $label): string
+    {
+        return $this->footnoteLabels[$label] ?? $label;
+    }
+
+    /**
+     * GFM matches footnote labels case-insensitively (with Unicode folding that
+     * differs between readers) and rejects whitespace, while Djot labels are exact.
+     * Keep short ASCII labels that stay distinct; rename the rest.
+     *
+     * @return array<string, string>
+     */
+    protected function mapFootnoteLabels(Document $document): array
+    {
+        $labels = [];
+        $stack = [$document];
+        while ($stack) {
+            $node = array_pop($stack);
+            if ($node instanceof Footnote || $node instanceof FootnoteRef) {
+                $labels[$node->getLabel()] = true;
+            }
+            foreach (array_reverse($node->getChildren()) as $child) {
+                $stack[] = $child;
+            }
+        }
+
+        $map = [];
+        $used = [];
+        foreach (array_keys($labels) as $label) {
+            $label = (string)$label;
+            $key = strtolower($label);
+            if (preg_match('/^[A-Za-z0-9_-]{1,100}$/', $label) === 1 && !isset($used[$key])) {
+                $map[$label] = $label;
+                $used[$key] = true;
+            }
+        }
+        $nextSuffix = [];
+        foreach (array_keys($labels) as $label) {
+            $label = (string)$label;
+            if (isset($map[$label])) {
+                continue;
+            }
+            $base = substr(trim(preg_replace('/[^A-Za-z0-9_-]+/', '_', $label) ?? '', '_'), 0, 90);
+            $base = $base !== '' ? $base : 'fn';
+            $baseKey = strtolower($base);
+            $candidate = $base;
+            $n = $nextSuffix[$baseKey] ?? 2;
+            while (isset($used[strtolower($candidate)])) {
+                $candidate = $base . '_' . $n++;
+            }
+            $nextSuffix[$baseKey] = $n;
+            $map[$label] = $candidate;
+            $used[strtolower($candidate)] = true;
+        }
+
+        return $map;
     }
 
     protected function renderEmphasis(Emphasis $node): string
@@ -616,11 +701,22 @@ class MarkdownRenderer implements RendererInterface
     protected function renderCode(Code $node): string
     {
         $content = $node->getContent();
+        // A backtick right next to the fence would join it into a longer run. The
+        // text between raw tags is still Markdown, so punctuation goes in as entities.
+        if ($this->adjacentSiblingCharacter($node, false) === '`' || $this->adjacentSiblingCharacter($node, true) === '`') {
+            $encoded = preg_replace_callback('/[!-\/:-@\[-`{-~]/', fn (array $m): string => '&#' . ord($m[0]) . ';', $content);
+
+            return '<code>' . ($encoded ?? htmlspecialchars($content, ENT_NOQUOTES, 'UTF-8')) . '</code>';
+        }
 
         $backticks = StringUtil::findSafeCodeFence($content, 1);
 
-        // Add spaces if content starts/ends with backtick
-        if (str_starts_with($content, '`') || str_ends_with($content, '`')) {
+        // A backtick at either end, or a space at both ends, would be stripped by
+        // CommonMark unless padded with one more space on each side.
+        if (
+            str_starts_with($content, '`') || str_ends_with($content, '`')
+            || (str_starts_with($content, ' ') && str_ends_with($content, ' ') && trim($content, ' ') !== '')
+        ) {
             return $backticks . ' ' . $content . ' ' . $backticks;
         }
 
@@ -629,7 +725,12 @@ class MarkdownRenderer implements RendererInterface
 
     protected function renderLink(Link $node): string
     {
-        $text = $this->renderChildren($node);
+        $this->linkDepth++;
+        try {
+            $text = $this->renderChildren($node);
+        } finally {
+            $this->linkDepth--;
+        }
         $url = UrlSafety::sanitize($node->getDestination() ?? '');
         $title = $node->getTitle();
 
@@ -639,11 +740,7 @@ class MarkdownRenderer implements RendererInterface
             return $prefix . $node->getName();
         }
 
-        if ($title !== null) {
-            return '[' . $text . '](' . $url . ' "' . $title . '")';
-        }
-
-        return '[' . $text . '](' . $url . ')';
+        return '[' . $text . '](' . $this->destination($url, $title ?? $node->getAttribute('title')) . ')';
     }
 
     protected function renderImage(Image $node): string
@@ -652,11 +749,24 @@ class MarkdownRenderer implements RendererInterface
         $src = UrlSafety::sanitize($node->getSource());
         $title = $node->getTitle();
 
-        if ($title !== null) {
-            return '![' . $alt . '](' . $src . ' "' . $title . '")';
+        return '![' . $alt . '](' . $this->destination($src, $title ?? $node->getAttribute('title')) . ')';
+    }
+
+    /**
+     * Link destination plus optional title, written so a CommonMark reader gets
+     * the same values back: a destination with spaces, parens, angle brackets or
+     * backslashes goes in `<...>` with `\`, `<` and `>` escaped.
+     */
+    protected function destination(string $url, ?string $title): string
+    {
+        if (preg_match('/[\s()<>\\\\]/', $url) === 1 || ($url === '' && $title !== null)) {
+            $url = '<' . str_replace(['\\', '<', '>'], ['\\\\', '\\<', '\\>'], $url) . '>';
+        }
+        if ($title === null) {
+            return $url;
         }
 
-        return '![' . $alt . '](' . $src . ')';
+        return $url . ' "' . str_replace(['\\', '"'], ['\\\\', '\\"'], $title) . '"';
     }
 
     protected function renderSuperscript(Superscript $node): string
@@ -775,6 +885,21 @@ class MarkdownRenderer implements RendererInterface
         $title = htmlspecialchars($node->getTitle(), ENT_QUOTES, 'UTF-8');
 
         return '<abbr title="' . $title . '">' . $text . '</abbr>';
+    }
+
+    /**
+     * Some GFM readers autolink a bare URL in link text from the raw source, so
+     * escaped characters in it would show their backslashes. Escaping the scheme
+     * colon keeps such text from being read as a URL.
+     */
+    protected function escapeLinkText(string $text): string
+    {
+        $escaped = $this->escapeText($text);
+        if ($escaped === $text) {
+            return $text;
+        }
+
+        return preg_replace('/(?<=[A-Za-z0-9]):(?=\/\/)/', '\\:', $escaped) ?? $escaped;
     }
 
     protected function escapeText(string $text): string

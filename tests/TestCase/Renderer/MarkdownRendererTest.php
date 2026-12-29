@@ -69,10 +69,18 @@ class MarkdownRendererTest extends TestCase
 
     public function testLinkWithTitle(): void
     {
-        $djot = '[Example](https://example.com "Title")';
+        $djot = '[Example](https://example.com){title="Title"}';
         $document = $this->converter->parse($djot);
 
         $this->assertStringContainsString('[Example](https://example.com "Title")', $this->renderer->render($document));
+    }
+
+    public function testLinkDestinationWithQuotedTextStaysTheDestination(): void
+    {
+        // Djot has no link titles: the space and quotes belong to the href.
+        $document = $this->converter->parse('[Example](https://example.com "Title")');
+
+        $this->assertSame("[Example](<https://example.com \"Title\">)\n", $this->renderer->render($document));
     }
 
     public function testImages(): void
@@ -757,5 +765,77 @@ DJOT;
         $result = $this->renderer->render($this->converter->parse($djot));
 
         $this->assertSame("<ol start=\"1000000000\">\n<li>\n\nouter\n\n- inner\n\nafter\n\n</li>\n</ol>\n", $result);
+    }
+
+    public function testFootnoteLabelsThatDifferOnlyInCaseStayDistinct(): void
+    {
+        $result = $this->renderer->render($this->converter->parse("x[^a] y[^A]\n\n[^a]: one\n\n[^A]: two\n"));
+
+        $this->assertSame("x[^a] y[^A_2]\n\n[^a]: one\n[^A_2]: two\n", $result);
+    }
+
+    public function testFootnoteLabelsGfmRejectsAreRenamed(): void
+    {
+        $djot = "x[^a b] y[^a_b] z[^ä]\n\n[^a b]: one\n\n[^a_b]: two\n\n[^ä]: three\n";
+        $result = $this->renderer->render($this->converter->parse($djot));
+
+        $this->assertSame("x[^a_b_2] y[^a_b] z[^fn]\n\n[^a_b_2]: one\n[^a_b]: two\n[^fn]: three\n", $result);
+    }
+
+    public function testFootnoteContinuationParagraphStaysInTheNote(): void
+    {
+        $result = $this->renderer->render($this->converter->parse("x[^n]\n\n[^n]: y\n\n    z\n"));
+
+        $this->assertSame("x[^n]\n\n[^n]: y\n\n    z\n", $result);
+    }
+
+    public function testTrailingBackslashInDestinationKeepsTheLink(): void
+    {
+        $result = $this->renderer->render($this->converter->parse('[a](/u\\\\)'));
+
+        $this->assertSame("[a](</u\\\\>)\n", $result);
+    }
+
+    public function testAutolinkWithBackslashKeepsHrefAndText(): void
+    {
+        $result = $this->renderer->render($this->converter->parse('<https://e.x/a\\\\>'));
+
+        $this->assertSame("[https\\://e.x/a\\\\\\\\](<https://e.x/a\\\\\\\\>)\n", $result);
+    }
+
+    public function testTitleIsEscapedAndNeedsADestination(): void
+    {
+        $result = $this->renderer->render($this->converter->parse('[a](){title="t"} [b](/u){title="a \\"q\\" \\\\"}'));
+
+        $this->assertSame("[a](<> \"t\") [b](/u \"a \\\"q\\\" \\\\\")\n", $result);
+    }
+
+    public function testPipesInGfmTableCellsAreEscaped(): void
+    {
+        $result = $this->renderer->render($this->converter->parse("| h | i |\n|---|---|\n| a\\|b | `c|d` |\n"));
+
+        $this->assertSame("| h | i |\n| --- | --- |\n| a\\|b | `c\\|d` |\n", $result);
+    }
+
+    public function testPipesInTableWithoutHeaderStayAsWritten(): void
+    {
+        // Without a header row GFM reads no table, so `\|` would show in the code span.
+        $result = $this->renderer->render($this->converter->parse("| `c|d` |\n"));
+
+        $this->assertSame("| `c|d` |\n", $result);
+    }
+
+    public function testCodeSpanPaddedWithSpacesKeepsThem(): void
+    {
+        $result = $this->renderer->render($this->converter->parse('` x `'));
+
+        $this->assertSame("`  x  `\n", $result);
+    }
+
+    public function testAdjacentCodeSpansDoNotMerge(): void
+    {
+        $result = $this->renderer->render($this->converter->parse('`a`[`b`]{.c}'));
+
+        $this->assertSame("<code>a</code><code>b</code>\n", $result);
     }
 }
