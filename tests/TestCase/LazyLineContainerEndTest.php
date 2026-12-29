@@ -366,6 +366,32 @@ class LazyLineContainerEndTest extends TestCase
         }
     }
 
+    /**
+     * Unattached captions make each probe rescan the lines after them; the document's speculative
+     * work budget keeps the probes within a constant factor of the tracker alone.
+     */
+    public function testUnattachedCaptionsKeepProbeWorkBounded(): void
+    {
+        $djot = ": t\n\n  paragraph\none\ntwo\nthree\nfour\n\n  ---\n" . str_repeat("  ^ cap\nmore\n", 400);
+        $cpu = function (BlockParser $parser) use ($djot): float {
+            $best = INF;
+            for ($run = 0; $run < 2; $run++) {
+                $before = getrusage();
+                (new DjotConverter(parser: $parser))->convert($djot);
+                $after = getrusage();
+                $best = min($best, $after['ru_utime.tv_sec'] - $before['ru_utime.tv_sec'] + ($after['ru_utime.tv_usec'] - $before['ru_utime.tv_usec']) / 1e6);
+            }
+
+            return $best;
+        };
+        // A subclass skips the probe, so the tracker alone decides.
+        $tracker = $cpu(new class extends BlockParser {
+        });
+        $probed = $cpu(new BlockParser());
+
+        $this->assertLessThan(1.6, $probed / $tracker, "tracker only: {$tracker}s, with probes: {$probed}s");
+    }
+
     public function testParserSubclassKeepsTrackerAnswer(): void
     {
         // The probe parses with a plain BlockParser, which would not run a subclass's overrides.

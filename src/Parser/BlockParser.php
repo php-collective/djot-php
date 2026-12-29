@@ -907,14 +907,14 @@ class BlockParser
     }
 
     /**
-     * Bytes lazy-line probes may copy into shifted views in a document of these lines: about
-     * the document's own size, so probes at most double its memory.
+     * Speculative bytes lazy-line probes may parse, scan or copy in a document of these lines: a
+     * few times the document's size, so probe work stays linear in it whatever its shape.
      *
      * @param array<string> $lines
      */
     private static function lazyProbeByteBudget(array $lines): int
     {
-        return 65536 + array_sum(array_map('strlen', $lines));
+        return 65536 + 4 * (array_sum(array_map('strlen', $lines)) + count($lines));
     }
 
     /**
@@ -944,7 +944,7 @@ class BlockParser
         if (!is_array($probed)) {
             $root = $this->lazyProbeRoot ?? $this;
             $root->lazyProbeBudget -= count($lines);
-            if ($root->lazyProbeBudget < 0) {
+            if ($root->lazyProbeBudget < 0 || !$this->spendLazyProbeBytes(array_sum(array_map('strlen', $lines)) + count($lines))) {
                 throw new UnderflowException('Lazy-line probe budget spent');
             }
             $outer = $this->continuationLines;
@@ -2944,6 +2944,9 @@ class BlockParser
         $probe->lazyProbeCache = $this->lazyProbeCache;
         $probe->lazyProbeRoot = $this->lazyProbeRoot ?? $this;
         $probe->probeUnsure = false;
+        if (!$this->spendLazyProbeBytes(array_sum(array_map('strlen', $lines)) + count($lines))) {
+            return false;
+        }
         try {
             $probe->parseBlocks(new Document(), $lines, 0, array_keys($lines));
         } catch (UnderflowException) {
@@ -5901,6 +5904,8 @@ class BlockParser
      * @param \Djot\Node\Node $parent
      * @param array<string> $lines
      * @param int $start
+     *
+     * @throws \UnderflowException When a lazy-line probe spends its budget.
      */
     protected function tryParseCaption(Node $parent, array $lines, int $start): ?int
     {
@@ -5931,6 +5936,10 @@ class BlockParser
             }
             $captionLines[] = $nextLine;
             $i++;
+        }
+        // A probe rescans the lines after each unattached caption; that comes out of its budget.
+        if ($this->continuationLines !== null && !$this->spendLazyProbeBytes(strlen(implode("\n", $captionLines)) + 1)) {
+            throw new UnderflowException('Lazy-line probe budget spent');
         }
 
         $captionText = implode("\n", $captionLines);
