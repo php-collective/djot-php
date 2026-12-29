@@ -1164,6 +1164,9 @@ DJOT;
             'setext underline' => ["a\n==", "a\n\\==\n"],
             'thematic break with spaces' => ["a\n- - -", "a\n\\- - -\n"],
             'block quote' => ["a\n>x", "a\n\\>x\n"],
+            'plus in a span before an email' => ['[+]{.c}team@example.org', "+team@example.org\n"],
+            'ordered marker split by a span' => ['[1]{.c}. foo', "1\\. foo\n"],
+            'bullet split by a span' => ["a\n[-]{.c} x", "a\n\\- x\n"],
         ];
     }
 
@@ -1178,5 +1181,12 @@ DJOT;
         $result = $this->renderer->render($this->converter->parse("x[^fn\u{E000}] y[^ä]\n\n[^ä]: test"));
 
         $this->assertSame("x[^fn\u{00A0}] y[^fn_2]\n\n[^fn_2]: test\n", $result);
+    }
+
+    public function testCaretAtTheStartOfAltOrLinkTextIsEscaped(): void
+    {
+        $result = $this->renderer->render($this->converter->parse("x[^ä] ![^fn](/img) [\\^b](/u)\n\n[^ä]: t"));
+
+        $this->assertSame("x[^fn] ![\\^fn](/img) [\\^b](/u)\n\n[^fn]: t\n", $result);
     }
 }

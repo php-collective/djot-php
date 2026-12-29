@@ -92,6 +92,13 @@ class MarkdownRenderer implements RendererInterface
     private bool $atLineStart = false;
 
     /**
+     * Marks text that starts a line. A control character, so render() strips any left outside a paragraph.
+     *
+     * @var string
+     */
+    private const LINE_START = "\x00";
+
+    /**
      * Marker of the list block rendered right before the current node, null if another block came between.
      */
     private ?string $precedingListMarker = null;
@@ -229,9 +236,8 @@ class MarkdownRenderer implements RendererInterface
             $node instanceof Table => $this->renderTable($node),
             $node instanceof LineBlock => $this->renderLineBlock($node),
             $node instanceof Footnote => $this->renderFootnote($node),
-            $node instanceof Text => $atLineStart
-                ? $this->escapeLineStart($this->escapeText($node->getContent()))
-                : $this->escapeText($node->getContent()),
+            // renderParagraph() checks the line from the marker on, as a block marker can span several nodes.
+            $node instanceof Text => ($atLineStart ? self::LINE_START : '') . $this->escapeText($node->getContent()),
             // Keep the backslash so the literal stays literal when re-parsed as
             // Markdown: a bare `.` from `\.` would turn `1\. x` back into an
             // ordered list. EscapedText only ever holds escaped ASCII
@@ -328,6 +334,11 @@ class MarkdownRenderer implements RendererInterface
         $this->atLineStart = true;
         $content = $this->renderChildren($node);
         $this->atLineStart = false;
+        $content = preg_replace_callback(
+            '/' . self::LINE_START . '([^\n]*)/',
+            fn (array $match): string => $this->escapeLineStart(str_replace(self::LINE_START, '', $match[1])),
+            $content,
+        ) ?? $content;
 
         return $content . "\n\n";
     }
@@ -889,6 +900,8 @@ class MarkdownRenderer implements RendererInterface
      */
     protected function firstCharacter(string $text): string
     {
+        $text = ltrim($text, self::LINE_START);
+
         return preg_match('/^./su', $text, $match) === 1 ? $match[0] : substr($text, 0, 1);
     }
 
@@ -941,7 +954,7 @@ class MarkdownRenderer implements RendererInterface
             return '[' . $text . ']()';
         }
 
-        return '[' . $text . '](' . $this->destination($url, $this->title($node)) . ')';
+        return '[' . $this->escapeCaret($text) . '](' . $this->destination($url, $this->title($node)) . ')';
     }
 
     /**
@@ -968,7 +981,15 @@ class MarkdownRenderer implements RendererInterface
         $alt = $node->getAlt();
         $src = UrlSafety::sanitize($node->getSource());
 
-        return '![' . $alt . '](' . $this->destination($src, $this->title($node)) . ')';
+        return '![' . $this->escapeCaret($alt) . '](' . $this->destination($src, $this->title($node)) . ')';
+    }
+
+    /**
+     * `[^` opens a footnote reference in GFM, so link or alt text starting with `^` escapes it.
+     */
+    protected function escapeCaret(string $text): string
+    {
+        return str_starts_with($text, '^') ? '\\' . $text : $text;
     }
 
     /**
