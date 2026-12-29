@@ -6,6 +6,7 @@ namespace Djot\Test\TestCase;
 
 use Djot\Converter\MarkdownToDjot;
 use Djot\DjotConverter;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 
 class MarkdownToDjotTest extends TestCase
@@ -814,5 +815,60 @@ DJOT;
             "[link][] and[^1]\n\n[link]: /url\n[^1]: note\n",
             $this->converter->convert("[link] and[^1]\n\n[link]: /url\n[^1]: note\n"),
         );
+    }
+
+    #[DataProvider('setextHeadingProvider')]
+    public function testSetextHeadings(string $markdown, string $expected): void
+    {
+        $this->assertSame($expected, $this->converter->convert($markdown));
+    }
+
+    /**
+     * @return array<string, array{string, string}>
+     */
+    public static function setextHeadingProvider(): array
+    {
+        return [
+            'both levels' => ["Heading\n=======\n\nSub\n---\n\nText\n", "# Heading\n\n## Sub\n\nText\n"],
+            'no blank line after' => ["Heading\n===\nText\n", "# Heading\n\nText\n"],
+            'one-character underline' => ["Heading\n=\n\nSub\n-\n", "# Heading\n\n## Sub\n"],
+            'indented text and underline' => ["   Heading\n  ===  \n", "# Heading\n"],
+            'inline formatting' => ["A **b** and *c*\n===", '# A *b* and _c_'],
+            'several lines' => ["One\n  two\nthree\n---\n", "## One\n## two\n## three\n"],
+            'directly after an ATX heading' => ["# One\nTwo\n===\n# Three\n", "# One\n\n# Two\n\n# Three\n"],
+            'after a thematic break' => ["***\nHeading\n===\n", "***\n\n# Heading\n"],
+            'after a closed code fence' => ["```\na\n```\nHeading\n===\n", "```\na\n```\n\n# Heading\n"],
+            'after a list and a blank line' => ["- a\n\nHeading\n---\n", "- a\n\n## Heading\n"],
+            'CRLF line endings' => ["Heading\r\n===\r\n\r\nText\r\n", "# Heading\n\r\nText\r\n"],
+        ];
+    }
+
+    #[DataProvider('notSetextHeadingProvider')]
+    public function testSetextLookalikesStayUnchanged(string $markdown): void
+    {
+        $this->assertSame($markdown, $this->converter->convert($markdown));
+    }
+
+    /**
+     * @return array<string, array{string}>
+     */
+    public static function notSetextHeadingProvider(): array
+    {
+        return [
+            'thematic break after a blank line' => ["Text\n\n---\n\nMore\n"],
+            'underline without text' => ["===\n\nText\n"],
+            'fenced code' => ["```\nHeading\n===\n```\n"],
+            'indented code' => ["    Heading\n---\n"],
+            'list item' => ["- a\n---\n"],
+            'paragraph in a list item' => ["- a\n\n  Heading\n  ---\n"],
+            'block quote' => ["> a\n---\n"],
+            'table' => ["| a | b |\n|---|---|\n| c | d |\n---\n"],
+            'spaced underline' => ["Text\n= =\n"],
+            'mixed underline' => ["Text\n=-=\n"],
+            'HTML block' => ["<div>\na\n---\n</div>\n"],
+            'thematic break in an HTML block' => ["<div>\n***\na\n---\n</div>\n"],
+            'link reference definition' => ["[a]: /url\n===\n"],
+            'metadata block' => ["---\ntitle: One\n---\n\nText\n"],
+        ];
     }
 }

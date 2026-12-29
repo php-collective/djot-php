@@ -20,6 +20,11 @@ use RuntimeException;
 class MarkdownToDjot
 {
     /**
+     * @var string
+     */
+    protected const THEMATIC_BREAK = '/^ {0,3}([-*_])(?:[ \t]*\1){2,}\s*$/';
+
+    /**
      * @var array<string, true>
      */
     protected array $referenceLabels = [];
@@ -40,8 +45,12 @@ class MarkdownToDjot
         $codeFence = '';
         $prevLineType = 'blank';
         $prevIndent = 0;
+        $inParagraph = false;
+        $inList = false;
+        $inHtmlBlock = false;
 
         $lineCount = count($lines);
+        $frontmatterEnd = $this->frontmatterEnd($lines);
         for ($i = 0; $i < $lineCount; $i++) {
             $line = $lines[$i];
             $trimmed = trim($line);
@@ -67,6 +76,7 @@ class MarkdownToDjot
                     $result[] = $line;
                 }
                 $prevLineType = 'code_fence';
+                $inParagraph = false;
 
                 continue;
             }
@@ -102,9 +112,41 @@ class MarkdownToDjot
                 $result[] = $line;
                 $prevLineType = 'blank';
                 $prevIndent = 0;
+                $inParagraph = false;
+                $inHtmlBlock = false;
 
                 continue;
             }
+
+            if ($isList) {
+                $inList = true;
+            } elseif ($currentIndent === 0 && !$inParagraph) {
+                $inList = false;
+            }
+
+            // Djot has no setext headings, so write them with `#` markers.
+            $underline = !$inParagraph && !$inList && $i > $frontmatterEnd
+                ? $this->findSetextUnderline($lines, $i)
+                : null;
+            if ($underline !== null) {
+                if ($result !== [] && trim($result[count($result) - 1]) !== '') {
+                    $result[] = '';
+                }
+                $marker = str_contains($lines[$underline], '=') ? '# ' : '## ';
+                for (; $i < $underline; $i++) {
+                    $text = $i + 1 === $underline ? trim($lines[$i]) : ltrim($lines[$i]);
+                    $result[] = $marker . $this->convertInlineFormatting($text);
+                }
+                if ($i + 1 < $lineCount && trim($lines[$i + 1]) !== '') {
+                    $result[] = '';
+                }
+                $prevLineType = 'heading';
+                $prevIndent = 0;
+
+                continue;
+            }
+            $inHtmlBlock = $inHtmlBlock || preg_match('/^ {0,3}<[A-Za-z\/!?]/', $line) === 1;
+            $inParagraph = $inHtmlBlock || (!$isHeading && preg_match(self::THEMATIC_BREAK, $line) !== 1);
 
             // Add blank line before heading if previous wasn't blank/heading
             if ($isHeading && $prevLineType !== 'blank' && $prevLineType !== 'heading') {
@@ -161,6 +203,66 @@ class MarkdownToDjot
         $output = preg_replace('/\n{3,}/', "\n\n", $output) ?? $output;
 
         return $output;
+    }
+
+    /**
+     * Index of the underline when a top-level setext heading starts at $start, else null.
+     *
+     * Anything that may not be a plain top-level paragraph returns null, which leaves it unchanged.
+     *
+     * @param array<int, string> $lines
+     * @param int $start
+     */
+    protected function findSetextUnderline(array $lines, int $start): ?int
+    {
+        if (preg_match('/^ {0,3}(?:[^\s]|$)/', $lines[$start]) !== 1) {
+            return null;
+        }
+        // List items, HTML blocks, reference and footnote definitions
+        if (preg_match('/^ {0,3}(?:(?:[-+*]|\d{1,9}[.)])(?:\s|$)|<[A-Za-z\/!?]|\[[^\]]+\]:)/', $lines[$start]) === 1) {
+            return null;
+        }
+
+        $lineCount = count($lines);
+        for ($i = $start; $i < $lineCount; $i++) {
+            $line = $lines[$i];
+            if (trim($line) === '') {
+                return null;
+            }
+            if ($i > $start && preg_match('/^ {0,3}(?:=+|-+)\s*$/', $line) === 1) {
+                return $i;
+            }
+            // Blocks that interrupt a paragraph, and table delimiter rows
+            if (
+                preg_match('/^ {0,3}(?:#{1,6}(?:\s|$)|>|`{3,}|~{3,}|[-+*]\s+\S|1[.)]\s+\S|<[A-Za-z\/!?])/', $line) === 1
+                || preg_match(self::THEMATIC_BREAK, $line) === 1
+                || (str_contains($line, '|') && preg_match('/^[\s|:-]+$/', $line) === 1)
+            ) {
+                return null;
+            }
+        }
+
+        return null;
+    }
+
+    /**
+     * Index of the line that closes a leading `---` metadata block, or -1.
+     *
+     * @param array<int, string> $lines
+     */
+    protected function frontmatterEnd(array $lines): int
+    {
+        if (rtrim($lines[0]) !== '---' || trim($lines[1] ?? '') === '') {
+            return -1;
+        }
+        $lineCount = count($lines);
+        for ($i = 1; $i < $lineCount; $i++) {
+            if (preg_match('/^(?:---|\.\.\.)\s*$/', $lines[$i]) === 1) {
+                return $i;
+            }
+        }
+
+        return -1;
     }
 
     /**

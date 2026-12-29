@@ -53,6 +53,7 @@ $converter->convertFileAndSave('/path/to/input.md', '/path/to/output.djot');
 - Handles nested formatting (bold inside italic, etc.)
 - Safe to run on mixed Markdown/Djot content
 - Block-level syntax (headings, lists, etc.) passes through unchanged
+- Setext headings (text underlined with `===` or `---`) become `#` and `##` headings
 
 **Use Cases:**
 - Migrating Markdown documentation to Djot
