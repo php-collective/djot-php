@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Djot\Test\TestCase;
 
 use Djot\DjotConverter;
+use Djot\Parser\BlockParser;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 
@@ -133,6 +134,10 @@ final class InlineWarningSourcePositionTest extends TestCase
             'code span pipe in a cell attribute' => ["|{title=\"`a|b`\"} [^m] |\n", [[1, 18]]],
             'many code span pipes in a cell attribute' => ["|{title=\"`a|b|c|d|e|f|g|h|i`\"} [^m] |\n", [[1, 32]]],
             'vertical tab before a base cell with an empty continuation' => ["| \x0B `[^m]` [^m] | x |\n+ | b |\n", [[1, 12]]],
+            'escaped pipe in a reference before a later cell' => [
+                "| `[a|b][r]` | [a\\|b][r] | [^m] | `[a|b][r] [^m]` |\n\n[r]: /url\n",
+                [[1, 28]],
+            ],
             'vertical tab before continuation content' => ["| a | b |\n+ `[^m]` |\x0Bhello [^m] |\n", [[2, 18]]],
             'vertical tab before merged base content' => ["| a |\x0Bb [^m] |\n+ `[^m]` | c |\n", [[1, 9]]],
         ];
@@ -155,23 +160,28 @@ final class InlineWarningSourcePositionTest extends TestCase
         $this->assertSame($positions, $actual);
     }
 
-    public function testWideTableRowWithWarningsStaysLinear(): void
+    public function testWideTableRowDoesNotSearchTheRowPerCell(): void
     {
+        $parser = new class (collectWarnings: true) extends BlockParser {
+            public int $rowSearches = 0;
+
+            public function sourceColumn(int $sourceLine, string $inlineLine, int $inlineColumn): int
+            {
+                $this->rowSearches++;
+
+                return parent::sourceColumn($sourceLine, $inlineLine, $inlineColumn);
+            }
+        };
         $cells = '';
-        for ($k = 0; $k < 24000; $k++) {
+        for ($k = 0; $k < 2000; $k++) {
             $cells .= " _c{$k}_ |";
         }
-        $converter = new DjotConverter(warnings: true);
+        $parser->parse('|' . $cells . " [^m] |\n");
 
-        $start = hrtime(true);
-        $converter->convert('|' . $cells . " [^m] |\n");
-        $elapsed = (hrtime(true) - $start) / 1e9;
-
-        $this->assertSame([[1, strlen($cells) + 3]], array_map(
-            static fn ($warning): array => [$warning->getLine(), $warning->getColumn()],
-            $converter->getWarnings(),
-        ));
-        $this->assertLessThan(3.0, $elapsed, "24000-cell row took {$elapsed}s (expected well under a second; quadratic regression?)");
+        $this->assertSame(0, $parser->rowSearches);
+        $warnings = $parser->getWarnings();
+        $this->assertCount(1, $warnings);
+        $this->assertSame([1, strlen($cells) + 3], [$warnings[0]->getLine(), $warnings[0]->getColumn()]);
     }
 
     public function testRepeatedTableCellTextUsesEachCellsColumn(): void

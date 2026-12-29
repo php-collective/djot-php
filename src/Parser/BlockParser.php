@@ -5972,18 +5972,17 @@ class BlockParser
     }
 
     /**
-     * Start later warning marker searches on a source line no earlier than a known column.
+     * Start the next warning marker searches on a source line at a known column.
      *
-     * Table cells are parsed left to right, so a search from the cell's own column
-     * cannot land on marker text in an earlier cell.
+     * A table cell's warnings are searched from the cell's own column, so they cannot
+     * land on marker text in another cell, whatever an earlier cell's search matched.
      *
      * @param int $sourceLine
      * @param int $column
      */
-    public function advanceWarningColumnCursor(int $sourceLine, int $column): void
+    public function setWarningColumnCursor(int $sourceLine, int $column): void
     {
-        $length = strlen($this->sourceLines[$sourceLine] ?? '');
-        $this->warningColumnCursors[$sourceLine] = max($this->warningColumnCursors[$sourceLine] ?? 0, min($column - 1, $length));
+        $this->warningColumnCursors[$sourceLine] = min($column - 1, strlen($this->sourceLines[$sourceLine] ?? ''));
     }
 
     public function sourceWarningColumn(int $sourceLine, string $marker, int $fallback): int
