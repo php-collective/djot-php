@@ -819,8 +819,8 @@ DJOT;
             'tab' => ["-\t[X] a", '- [X] a'],
             'space and tab' => ["- \t[x] a", '- [x] a'],
             'box at line end' => ['-  [x]', '- [x]'],
-            'tab past four columns' => ["  * \t[x] a", "  * \t[x] a"],
-            'tab past four columns in a quote' => ["> + \t[X] a", "> + \t[X] a"],
+            'tab past four columns' => ["  * \t[x] a", "* ```\n  [x] a\n  ```"],
+            'tab past four columns in a quote' => ["> + \t[X] a", "> + ```\n>   [X] a\n>   ```"],
             'blockquote' => ['> -  [x] a', '> - [x] a'],
             'nested blockquote' => ['> > -  [x] a', '> > - [x] a'],
             'nested item' => ["- a\n\n  -  [ ] b", "- a\n\n  - [ ] b"],
@@ -828,17 +828,46 @@ DJOT;
             'tab-indented nested item' => ["- parent\n\n\t-  [x] done", "- parent\n\n\t- [x] done"],
             'footnote definition' => ['[^1]: -  [x] done', '[^1]: - [x] done'],
             'CRLF' => ["-  [x]\r\n-  [ ] next\r\n", "- [x]\r\n- [ ] next\r\n"],
-            'indented footnote definition' => [' [^1]: -  [x] done', ' [^1]: - [x] done'],
+            'indented footnote definition' => [' [^1]: -  [x] done', '[^1]: - [x] done'],
             'footnote definition in a blockquote' => ['> [^1]: -  [x] done', '> [^1]: - [x] done'],
-            'top-level indented code' => ["    -\t[x] example", "    -\t[x] example"],
-            'indented code after an enclosing marker' => ["-     -\t[x] example", "-     -\t[x] example"],
-            'closer indented four spaces is code' => ["~~~\n    ~~~\ntext\n~~~\n\n-  [x] real", "~~~\n    ~~~\ntext\n~~~\n\n- [x] real"],
-            'five spaces start indented code' => ['-     [x] a', '-     [x] a'],
+            'top-level indented code' => ["    -\t[x] example", "```\n-\t[x] example\n```"],
+            'indented code after an enclosing marker' => ["-     -\t[x] example", "- ```\n  -\t[x] example\n  ```"],
+            'closer indented four spaces is code' => ["~~~\n    ~~~\ntext\n~~~\n\n-  [x] real", "~~~~\n    ~~~\ntext\n~~~~\n\n- [x] real"],
+            'five spaces start indented code' => ['-     [x] a', "- ```\n  [x] a\n  ```"],
             'no GFM box' => ['-  [-] a', '-  [-] a'],
             'link' => ['-  [link](u)', '-  [link](u)'],
             'ordered item' => ['1.  [x] a', '1.  [x] a'],
             'fence' => ["```\n-  [x] a\n```", "```\n-  [x] a\n```"],
             'indented closer of a fence' => ["~~~\ncode\n  ~~~\n\n-  [x] done", "~~~\ncode\n  ~~~\n\n- [x] done"],
+            'quoted fence keeps its content' => ["> ~~~\n> -  [x] example\n> ~~~", "> ~~~\n> -  [x] example\n> ~~~"],
+            'closer after an indented opener' => ["  ~~~\ncode\n~~~\n\n-  [x] real", "~~~\ncode\n~~~\n\n- [x] real"],
+            'child under a wide parent marker' => ["-   [x] parent\n\n      -  [ ] child", "- [x] parent\n\n    - [ ] child"],
+            'indented code is no list' => ["    -  [x] first\n    -  [x] second", "```\n-  [x] first\n-  [x] second\n```"],
+            'child of a parenthesis item' => ["1) parent\n\n    -  [x] child", "1) parent\n\n   - [x] child"],
+            'child of a quoted item' => ["> - parent\n>\n>     -  [x] child", "> - parent\n>\n>   - [x] child"],
+            'fence in an item' => ["- a\n\n  ```\n  **b**\n  ```", "- a\n\n  ```\n  **b**\n  ```"],
+            'fence indented one space' => [" ~~~\n**b**\n ~~~", "~~~\n**b**\n~~~"],
+            'fence in a quote' => ["> ```\n> **b**\n> ```", "> ```\n> **b**\n> ```"],
+            'fence indented in a quote' => [">   ~~~\n> **b**\n> ~~~", "> ~~~\n> **b**\n> ~~~"],
+            'fence on the marker line' => ["- ```\n  **b**\n  ```", "- ```\n  **b**\n  ```"],
+            'fence after a tab' => ["-\t~~~\n    **b**\n    ~~~", "-\t~~~\n    **b**\n    ~~~"],
+            'quoted fence in an item' => ["- > ~~~\n  > **b**\n  > ~~~", "- > ~~~\n  > **b**\n  > ~~~"],
+            'fence in a parenthesis item' => ["1) foo\n\n   ~~~\n   **b**\n   ~~~", "1) foo\n\n   ~~~\n   **b**\n   ~~~"],
+            'quote end closes its fence' => ["> ```\n> code\n\n**b**", "> ```\n> code\n> ```\n\n*b*"],
+            'item end closes its fence' => ["- a\n\n  ```\n  code\n-  [x] b", "- a\n\n  ```\n  code\n  ```\n\n- [x] b"],
+            'indented tilde line after a paragraph' => ["Example\n    ~~~\n\n**real**", "Example\n    ~~~\n\n*real*"],
+            'fence after item text' => ["- a\n  ```\n  x\n  ```", "- a\n\n  ```\n  x\n  ```"],
+            'fence after quoted text' => ["> q\n> ```\n> x\n> ```", "> q\n>\n> ```\n> x\n> ```"],
+            'fence on a quoted marker line stays tight' => ["> - first\n> - ~~~\n>   code\n>   ~~~", "> - first\n> - ~~~\n>   code\n>   ~~~"],
+            'lazy line keeps the quote' => ["> -  [x] a\nlazy\n> -  [ ] b", "> - [x] a\nlazy\n> - [ ] b"],
+            'thematic break is no item' => ["- - -\n-  [x] a", "- - -\n- [x] a"],
+            'empty item cannot interrupt a paragraph' => ["para\n-\n-  [x] a", "para\n-\n\n- [x] a"],
+            'ordered item not starting at one stays text' => ["para\n2. -  [x] a", "para\n2. -  [x] a"],
+            'item gap of five columns is code' => ['-      [x] a', "- ```\n   [x] a\n  ```"],
+            'footnote continuation' => ["[^1]: note\n\n    -  [x] done", "[^1]: note\n\n    - [x] done"],
+            'unclosed fence in an item ends with it' => ["- ```\n  code\n\n-  [x] b", "- ```\n  code\n\n  ```\n\n- [x] b"],
+            'longer closer' => ["~~~\ncode\n~~~~~\n-  [x] a", "~~~\ncode\n~~~~~\n\n- [x] a"],
+            'closer with text is content' => ["```\n``` x\n-  [x] a\n```", "````\n``` x\n-  [x] a\n````"],
             'shorter delimiter in a fence' => ["````\n```\n-  [x] a\n```\n````", "````\n```\n-  [x] a\n```\n````"],
         ];
     }
@@ -876,6 +905,37 @@ DJOT;
             'fence in an item with a parenthesis marker' => ["1) foo\n\n   ~~~\n   stuff\n\n**real**\n\n-  [x] y", 1, '<strong>real</strong>'],
             'footnote definition' => ["[^1]\n\n[^1]: -  [x] done", 1, "checked=\"\"/>\ndone"],
             'blockquote and tab' => ["> -  [x] done\n> *\t[ ] open", 2, null],
+        ];
+    }
+
+    /**
+     * Container shapes from the CommonMark block structure; each output renders as GFM renders the input.
+     */
+    #[DataProvider('containerShapeProvider')]
+    public function testContainerShape(string $markdown, string $expected): void
+    {
+        $this->assertSame($expected, $this->converter->convert($markdown));
+    }
+
+    /**
+     * @return array<string, array{string, string}>
+     */
+    public static function containerShapeProvider(): array
+    {
+        return [
+            'indented code becomes a fence' => ["    code **b**\n\n    more\ntext", "```\ncode **b**\n\nmore\n```\ntext"],
+            'indented code in a quote with a backtick run' => ["> a\n>\n>     x ``` y\n> b", "> a\n>\n> ````\n> x ``` y\n> ````\n> b"],
+            'indented code behind a tab in an item' => ["- a\n\n\t  code **b**", "- a\n\n  ```\n  code **b**\n  ```"],
+            'code line that would close the Djot fence' => ["  para\n  ```\n   # h\n    ```\n\nafter **b**", "para\n\n````\n # h\n  ```\n\nafter **b**"],
+            'lazy line that looks like a fence' => ["> - a\n     ~~~md\nx", "> - a\n>   ~~~md\nx"],
+            'indented hash continues the paragraph' => ["para\n    # h", "para\n    # h"],
+            'ordered item after a closed list' => ["- a\n2. b", "- a\n2. b"],
+            'quote markers without a space' => [">>a **b**\n>>-  [x] c", "> > a *b*\n> >\n> > - [x] c"],
+            'list item interrupting a quoted paragraph' => ["> a **b**\n> -  [x] c", "> a *b*\n>\n> - [x] c"],
+            'tab indent of a nested paragraph is kept' => ["- ```md\n  x\n  ```\n\n\titem **b**", "- ```md\n  x\n  ```\n\n\titem *b*"],
+            'quote end closes a lengthened fence' => ["> ```\n>     ```\n\nafter **b**", "> ````\n>     ```\n> ````\n\nafter *b*"],
+            'item with indented code interrupting a paragraph' => ["para\n-     code **b**", "para\n\n- ```\n  code **b**\n  ```"],
+            'tab after a quote marker before an item' => ["> \t+ text **b**", "> \t+ text *b*"],
         ];
     }
 }

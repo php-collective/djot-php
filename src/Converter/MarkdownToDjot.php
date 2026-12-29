@@ -33,28 +33,40 @@ class MarkdownToDjot
      */
     public function convert(string $markdown): string
     {
-        $this->collectReferenceLabels($markdown);
         $lines = explode("\n", $markdown);
+        $scans = (new MarkdownBlockScanner())->scan($lines);
+        $this->collectReferenceLabels($markdown, $scans);
         $result = [];
-        $inCodeBlock = false;
-        $codeFence = '';
         $prevLineType = 'blank';
         $prevIndent = 0;
-        $itemContent = null;
 
         $lineCount = count($lines);
         for ($i = 0; $i < $lineCount; $i++) {
             $line = $lines[$i];
             $trimmed = trim($line);
+            $scan = $scans[$i];
+            if ($scan['top'] || $scan['kind'] === MarkdownBlockScanner::TEXT) {
+                $line = $scan['line'];
+                $trimmed = trim($line);
+            }
+            if ($scan['closer'] !== null) {
+                $result[] = $scan['closer'];
+                $prevLineType = $this->lineType(trim($scan['closer']));
+            }
+            if ($scan['continued']) {
+                // Paragraph text: no block rule applies to it.
+                $result[] = $this->convertInlineFormatting($line);
+                $prevLineType = $scan['quoted'] ? 'blockquote' : ($prevLineType === 'list' ? 'list' : 'text');
+
+                continue;
+            }
 
             // Track code blocks to avoid converting inside them
-            if (!$inCodeBlock && preg_match('/^(`{3,}|~{3,})/', $line, $matches)) {
+            if ($scan['kind'] === MarkdownBlockScanner::OPEN && $scan['top'] && preg_match('/^(`{3,}|~{3,})/', $line, $matches)) {
                 // Ensure blank line before code fence
                 if ($prevLineType !== 'blank' && $result !== []) {
                     $result[] = '';
                 }
-                $inCodeBlock = true;
-                $codeFence = $matches[1];
                 // A foreign code-fence info string is a LANGUAGE, never a raw
                 // block directive. Neutralize a leading `=` so untrusted
                 // Markdown cannot mint a Djot ` ```=html ` raw-HTML block (which
@@ -72,11 +84,27 @@ class MarkdownToDjot
                 continue;
             }
 
-            if ($inCodeBlock) {
+            if ($scan['kind'] === MarkdownBlockScanner::INDENTED) {
+                // Indented code, rewritten by the scanner as a fenced block.
+                if ($scan['separator'] !== null && $result !== [] && preg_match('/^[\s>]*$/', (string)end($result)) !== 1) {
+                    $result[] = $scan['separator'];
+                }
+                $result[] = $scan['line'];
+                $prevLineType = $trimmed === '' ? 'blank' : $this->lineType(trim($scan['line']));
+
+                continue;
+            }
+
+            if ($scan['kind'] === MarkdownBlockScanner::CODE || $scan['kind'] === MarkdownBlockScanner::CLOSE) {
+                if (!$scan['top']) {
+                    // Code inside a blockquote or list item: keep it as is.
+                    $result[] = $scan['line'];
+                    $prevLineType = $trimmed === '' ? 'blank' : $this->lineType($trimmed);
+
+                    continue;
+                }
                 // Check for closing fence
-                if ($this->closesFence($line, $codeFence)) {
-                    $inCodeBlock = false;
-                    $codeFence = '';
+                if ($scan['kind'] === MarkdownBlockScanner::CLOSE) {
                     $result[] = $line;
                     // Ensure blank line after code fence if next line is non-blank
                     if ($i + 1 < $lineCount && trim($lines[$i + 1]) !== '') {
@@ -113,7 +141,7 @@ class MarkdownToDjot
             }
 
             // Add blank line before blockquote if previous was non-blank content
-            if ($isBlockquote && $prevLineType !== 'blank' && $prevLineType !== 'blockquote') {
+            if ($isBlockquote && !$scan['quoted'] && $prevLineType !== 'blank' && $prevLineType !== 'blockquote') {
                 $result[] = '';
             }
 
@@ -127,9 +155,22 @@ class MarkdownToDjot
                 $result[] = '';
             }
 
-            // Convert inline formatting
-            $line = $this->convertInlineFormatting($this->normalizeTaskBoxSpacing($line, $itemContent === null ? 3 : $itemContent + 3));
-            $result[] = $line;
+            if ($scan['kind'] === MarkdownBlockScanner::OPEN) {
+                // A fence behind `>` markers, list markers or indentation. Djot fences cannot
+                // interrupt a paragraph, so separate it from one.
+                if ($scan['separator'] !== null && $result !== [] && preg_match('/^[\s>]*$/', (string)end($result)) !== 1) {
+                    $result[] = $scan['separator'];
+                }
+                // Same rule as for top-level fences: a foreign info string is a language.
+                $result[] = (string)preg_replace('/^([\s>]*(?:(?:[-*+]|\d+[.)])[ \t]+[\s>]*)*(?:`{3,}|~{3,}))[ \t]*=+[ \t]*/', '$1 ', $scan['line']);
+            } else {
+                // A list item that interrupts a paragraph needs a blank line in Djot.
+                if ($scan['separator'] !== null && $result !== [] && preg_match('/^[\s>]*$/', (string)end($result)) !== 1) {
+                    $result[] = $scan['separator'];
+                }
+                // Convert inline formatting
+                $result[] = $this->convertInlineFormatting($scan['line']);
+            }
 
             // After heading, add blank line if next line is non-blank and not a heading
             if ($isHeading && $i + 1 < $lineCount) {
@@ -153,9 +194,6 @@ class MarkdownToDjot
             // Track indentation for nested list detection
             if ($isList) {
                 $prevIndent = $currentIndent;
-                $itemContent = $this->itemContentColumn($line);
-            } elseif ($currentIndent === 0) {
-                $itemContent = null;
             }
         }
 
@@ -167,88 +205,16 @@ class MarkdownToDjot
         return $output;
     }
 
-    /**
-     * A closing fence: at most three spaces of indent, the opener's character, at least its length.
-     */
-    protected function closesFence(string $line, string $opener): bool
+    protected function lineType(string $trimmed): string
     {
-        return preg_match('/^[ ]{0,3}(`+|~+)\s*$/', $line, $match) === 1
-            && $match[1][0] === $opener[0]
-            && strlen($match[1]) >= strlen($opener);
-    }
-
-    /**
-     * Markdown allows up to four columns of spaces or tabs before a task box, Djot only one space.
-     * Walks the container prefixes (blockquote markers, list markers, footnote definitions) the
-     * way Markdown does: four columns of indent or five after a marker make indented code.
-     */
-    protected function normalizeTaskBoxSpacing(string $line, int $maxIndent = 3): string
-    {
-        $pos = 0;
-        $column = 0;
-        $length = strlen($line);
-        while ($pos < $length) {
-            $indent = strspn($line, " \t", $pos);
-            $next = $this->advanceColumn($column, substr($line, $pos, $indent));
-            if ($next - $column > ($pos === 0 ? $maxIndent : 3)) {
-                return $line;
-            }
-            $pos += $indent;
-            $column = $next;
-            if (($line[$pos] ?? '') === '>') {
-                $pos++;
-                $column++;
-                if (($line[$pos] ?? '') === ' ') {
-                    $pos++;
-                    $column++;
-                }
-
-                continue;
-            }
-            if (preg_match('/\G(?:\[\^[^\]]+\]:|[-*+]|\d{1,9}[.)])(?=[ \t])/', $line, $match, 0, $pos) !== 1) {
-                return $line;
-            }
-            $pos += strlen($match[0]);
-            $column += strlen($match[0]);
-            $gap = strspn($line, " \t", $pos);
-            $after = $this->advanceColumn($column, substr($line, $pos, $gap));
-            $isBox = preg_match('/\G\[[ xX]\](?:[ \t]|\r?$)/', $line, $box, 0, $pos + $gap) === 1;
-            if ($isBox && strlen($match[0]) === 1 && !ctype_digit($match[0])) {
-                if (($gap === 1 && $line[$pos] === ' ') || $after - $column > 4) {
-                    return $line;
-                }
-
-                return substr($line, 0, $pos) . ' ' . substr($line, $pos + $gap);
-            }
-            if ($match[0][0] !== '[' && $after - $column > 4) {
-                return $line;
-            }
-            $pos += $gap;
-            $column = $after;
+        if (preg_match('/^#{1,6}\s/', $trimmed) === 1) {
+            return 'heading';
+        }
+        if (preg_match('/^[-*+]\s|^\d+\.\s/', $trimmed) === 1) {
+            return 'list';
         }
 
-        return $line;
-    }
-
-    /**
-     * The column where the content of the list item opened on this line starts.
-     */
-    protected function itemContentColumn(string $line): int
-    {
-        preg_match('/^([ \t]*(?:[-*+]|\d+\.))([ \t]*)/', $line, $match);
-        $marker = $this->advanceColumn(0, $match[1] ?? '');
-        $content = $this->advanceColumn($marker, $match[2] ?? '');
-
-        return $content - $marker > 4 ? $marker + 1 : $content;
-    }
-
-    protected function advanceColumn(int $column, string $text): int
-    {
-        foreach (str_split($text) as $char) {
-            $column = $char === "\t" ? $column + 4 - $column % 4 : $column + 1;
-        }
-
-        return $column;
+        return str_starts_with($trimmed, '>') ? 'blockquote' : 'text';
     }
 
     /**
@@ -505,21 +471,18 @@ class MarkdownToDjot
         return strtolower(trim((string)preg_replace('/\s+/', ' ', $label)));
     }
 
-    protected function collectReferenceLabels(string $markdown): void
+    /**
+     * @param string $markdown
+     * @param list<array{kind: string, top: bool, line: string, separator: string|null, closer: string|null, quoted: bool, continued: bool}>|null $scans
+     */
+    protected function collectReferenceLabels(string $markdown, ?array $scans = null): void
     {
         $this->referenceLabels = [];
-        $fence = null;
-        foreach (explode("\n", $markdown) as $line) {
-            if ($fence === null && preg_match('/^[ ]{0,3}(`{3,}|~{3,})/', $line, $match) === 1) {
-                $fence = $match[1];
-
-                continue;
-            }
-            if ($fence !== null) {
-                if ($this->closesFence($line, $fence)) {
-                    $fence = null;
-                }
-
+        $lines = explode("\n", $markdown);
+        $scans ??= (new MarkdownBlockScanner())->scan($lines);
+        foreach ($lines as $i => $line) {
+            $kind = $scans[$i]['kind'] ?? MarkdownBlockScanner::TEXT;
+            if ($kind !== MarkdownBlockScanner::TEXT) {
                 continue;
             }
             if (preg_match('/^[ ]{0,3}\[([^\]]+)\]:/', $line, $match) === 1) {

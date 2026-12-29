@@ -1,0 +1,108 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Djot\Test\TestCase\Converter;
+
+use Djot\Converter\MarkdownBlockScanner;
+use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\TestCase;
+
+class MarkdownBlockScannerTest extends TestCase
+{
+    /**
+     * Kinds per line: T text, I indented code, O fence opener, C code, X closing fence.
+     */
+    #[DataProvider('kindProvider')]
+    public function testKinds(string $markdown, string $kinds): void
+    {
+        $letters = [
+            MarkdownBlockScanner::TEXT => 'T',
+            MarkdownBlockScanner::INDENTED => 'I',
+            MarkdownBlockScanner::OPEN => 'O',
+            MarkdownBlockScanner::CODE => 'C',
+            MarkdownBlockScanner::CLOSE => 'X',
+        ];
+        $scans = (new MarkdownBlockScanner())->scan(explode("\n", $markdown));
+
+        $this->assertSame($kinds, implode('', array_map(fn (array $scan): string => $letters[$scan['kind']], $scans)));
+    }
+
+    /**
+     * @return array<string, array{string, string}>
+     */
+    public static function kindProvider(): array
+    {
+        return [
+            'top-level fence' => ["```\ncode\n```\ntext", 'OCXT'],
+            'closer indented three spaces' => ["~~~\ncode\n   ~~~\ntext", 'OCXT'],
+            'closer indented four spaces is code' => ["~~~\n    ~~~\ntext\n~~~", 'OCCX'],
+            'shorter closer is code' => ["````\n```\n````", 'OCX'],
+            'closer with text is code' => ["```\n``` x\n```", 'OCX'],
+            'other fence char is code' => ["~~~\n```\n~~~", 'OCX'],
+            'backtick in a backtick info string' => ["```a`b\ntext", 'TT'],
+            'unclosed fence runs to the end' => ["```\na\n\nb", 'OCCC'],
+            'fence in a quote' => ["> ```\n> code\n> ```\ntext", 'OCXT'],
+            'quote end closes the fence' => ["> ```\n> code\n\ntext", 'OCTT'],
+            'lazy line cannot continue a fence' => ["> ```\n> code\ntext", 'OCT'],
+            'fence in an item' => ["- a\n\n  ```\n  code\n\n  more\n  ```", 'TTOCCCX'],
+            'item end closes the fence' => ["- a\n\n  ```\n  code\n- b", 'TTOCT'],
+            'fence on the marker line' => ["- ```\n  code\n  ```", 'OCX'],
+            'fence in a quote in an item' => ["- > ~~~\n  > code\n  > ~~~", 'OCX'],
+            'fence indented in a quote' => [">   ~~~\n> code\n> ~~~", 'OCX'],
+            'indented fence at top level' => ["  ~~~\ncode\n~~~", 'OCX'],
+            'indented code' => ["    code\n\n    more\ntext", 'IIIT'],
+            'indented line continues a paragraph' => ["para\n    more", 'TT'],
+            'indented tilde line after a paragraph' => ["Example\n    ~~~\n\ntext", 'TTTT'],
+            'item content past four columns is code' => ['-      [x] a', 'I'],
+            'indented code in an item' => ["- a\n\n      code", 'TTI'],
+            'thematic break' => ["- - -\n    code", 'TI'],
+            'heading ends the paragraph' => ["# h\n    code", 'TI'],
+            'footnote definition' => ["[^1]: note\n\n    ```\n    code\n    ```", 'TTOCX'],
+            'parenthesis item' => ["1) foo\n\n   ~~~\n   code\n   ~~~", 'TTOCX'],
+            'tab after a marker' => ["-\t~~~\n    code\n    ~~~", 'OCX'],
+            'CRLF' => ["```\r\ncode\r\n```\r\ntext", 'OCXT'],
+        ];
+    }
+
+    #[DataProvider('taskGapProvider')]
+    public function testTaskGap(string $line, string $expected): void
+    {
+        $scans = (new MarkdownBlockScanner())->scan(explode("\n", $line));
+
+        $this->assertSame($expected, implode("\n", array_column($scans, 'line')));
+    }
+
+    /**
+     * @return array<string, array{string, string}>
+     */
+    public static function taskGapProvider(): array
+    {
+        return [
+            'one space' => ['- [x] a', '- [x] a'],
+            'two spaces' => ['-  [x] a', '- [x] a'],
+            'four spaces' => ['+    [X] a', '+ [X] a'],
+            'five spaces' => ['-     [x] a', "- ```\n  [x] a\n  ```"],
+            'tab' => ["-\t[ ] a", '- [ ] a'],
+            'tab past four columns' => ["  * \t[x] a", "* ```\n  [x] a\n  ```"],
+            'tab in a quote' => [">\t-  [x] a", ">\t- [x] a"],
+            'box at the end' => ['-  [x]', '- [x]'],
+            'CRLF' => ["-  [x]\r", "- [x]\r"],
+            'ordered item' => ['1.  [x] a', '1.  [x] a'],
+            'no box' => ['-  [-] a', '-  [-] a'],
+            'link' => ['-  [x](u)', '-  [x](u)'],
+            'nested markers' => ['1. -  [x] a', '1. - [x] a'],
+            'quote and footnote' => ['> [^1]: -  [x] a', '> [^1]: - [x] a'],
+        ];
+    }
+
+    public function testSeparatorBeforeAFenceThatInterruptsAParagraph(): void
+    {
+        $scans = (new MarkdownBlockScanner())->scan(['> q', '> ```', '> x', '> ```', '- a', '- ```']);
+
+        $this->assertSame('>', $scans[1]['separator']);
+        $this->assertNull($scans[5]['separator']);
+        $this->assertTrue((new MarkdownBlockScanner())->scan(['```'])[0]['top']);
+        $this->assertFalse($scans[1]['top']);
+    }
+}
