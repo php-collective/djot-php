@@ -920,7 +920,7 @@ class BlockParser
     /**
      * Lines lazy-line probes may parse in a document of this many lines.
      */
-    protected function lazyProbeBudget(int $lineCount): int
+    private function lazyProbeBudget(int $lineCount): int
     {
         return 32 * $lineCount + 10000;
     }
@@ -3552,6 +3552,10 @@ class BlockParser
                     preg_match('/^\{([^{}]+)\}\s*$/', $trimmedAttrLine, $attrMatch)
                     && IndentationHelper::getLeadingSpaces($potentialAttrLine) >= $contentIndent
                 ) {
+                    // An item attribute line moves where the item's lines end; the tracker decides there.
+                    if ($this->continuationLines !== null) {
+                        $this->probeUnsure = true;
+                    }
                     // Peek ahead: is there more item content at content indent
                     // (non-blank, non-sibling-marker)?
                     $hasMoreItemContent = false;
@@ -4130,8 +4134,6 @@ class BlockParser
      * @param array<string> $lines
      * @param int $start
      * @param array<int>|null $lineMap
-     *
-     * @throws \UnderflowException When a lazy-line probe spends its budget.
      */
     protected function tryParseDjotDefinitionList(Node $parent, array $lines, int $start, ?array $lineMap = null): ?int
     {
@@ -4214,11 +4216,6 @@ class BlockParser
                 }
 
                 $termLines = [$termContent];
-                $termOpensParagraph = $termContent !== '' && !$this->leavesNoParagraph($termContent);
-                $termBlocked = false;
-                // The term lines as written, for the block parser to decide which of them continue
-                // a paragraph: an indented line can be text where an unindented one opens a block.
-                $termRawLines = [str_repeat(' ', strlen($termLine) - strlen($termContent)) . $termContent];
                 $termSourceLine = $this->sourceLineFor($lineMap, $i);
                 $termLineMap = [$termSourceLine];
                 $termAttributes = [];
@@ -4231,47 +4228,27 @@ class BlockParser
                     if (IndentationHelper::isBlankLine($nextLine)) {
                         break;
                     }
+                    // A probe does not judge whether a line continues a term, since the lines it sees
+                    // may be lazy ones padded to the body's column; the tracker decides.
+                    if ($this->continuationLines !== null) {
+                        $this->probeUnsure = true;
+                    }
                     if ($termLines === [''] && !in_array($nextLine[0], [' ', "\t"], true)) {
                         break;
                     }
                     if (
                         !in_array($nextLine[0], [' ', "\t"], true)
-                        && ($nextLine[0] === '{' || $this->opensBlock($nextLine)
-                            // A `>` opens a quote only before a space, a tab or the line end; `>5` is text
-                            // that continues a term whose marker line holds paragraph text.
-                            || ($this->isBlockElementStart($nextLine) && ($nextLine[0] !== '>' || $this->isQuotePrefixAt($nextLine, 0) || !$termOpensParagraph)))
+                        && ($nextLine[0] === '{' || $this->isBlockElementStart($nextLine) || $this->opensBlock($nextLine))
                     ) {
                         break;
                     }
-                    $termRawLines[] = $nextLine;
                     if ($termLines === ['']) {
                         $termLines = [];
                         $termLineMap = [];
                     }
                     $termLines[] = ltrim($nextLine, " \t");
-                    // A first text line under an empty or comment-only marker opens the term paragraph,
-                    // unless a block such as a fence opened before it.
-                    $termText = $termLines[array_key_last($termLines)];
-                    if (!$termOpensParagraph && !$termBlocked) {
-                        $termBlocked = $this->opensBlock($termText);
-                        $termOpensParagraph = !$termBlocked && !$this->leavesNoParagraph($termText);
-                    }
                     $termLineMap[] = $this->sourceLineFor($lineMap, $i);
                     $i++;
-                }
-                // A probe of the body around this list asks which term lines continue the term.
-                if ($this->continuationLines !== null && count($termRawLines) > 1) {
-                    $termContinuations = $this->probeContinuationLines($termRawLines);
-                    if ($termContinuations === false) {
-                        // Without an answer here the probe around this term has none either.
-                        throw new UnderflowException('Lazy-line probe budget spent');
-                    }
-                    $firstTermLine = count($termRawLines) - count($termLineMap);
-                    foreach ($termLineMap as $offset => $sourceLine) {
-                        if (isset($termContinuations[$firstTermLine + $offset])) {
-                            $this->continuationLines[$sourceLine] = true;
-                        }
-                    }
                 }
 
                 // Check for term attributes on the next line (standalone attribute block)

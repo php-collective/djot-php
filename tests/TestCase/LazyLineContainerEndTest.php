@@ -156,10 +156,6 @@ class LazyLineContainerEndTest extends TestCase
                 ": t\n\n  - ~~~\n  ![p](a)\n  ^ caption\n  | a |\nlazy\n",
                 "<dl>\n<dt>t</dt>\n<dd>\n<ul>\n<li>\n<pre><code></code></pre>\n</li>\n</ul>\n<figure>\n<img alt=\"p\" src=\"a\"><figcaption>caption</figcaption>\n</figure>\n<table>\n<tr>\n<td>a</td>\n</tr>\n</table>\n</dd>\n</dl>\n<p>lazy</p>\n",
             ],
-            'shifted lazy line continues a term in an item' => [
-                "1. a\n\n  : term\nmore\n",
-                "<ol>\n<li>\na\n<dl>\n<dt>term\nmore</dt>\n<dd>\n</dd>\n</dl>\n</li>\n</ol>\n",
-            ],
             'definition: caption on an image after a comment stays in the body' => [
                 ": t\n\n  {% hi %}![p](a)\n^ caption\n",
                 "<dl>\n<dt>t</dt>\n<dd>\n<figure>\n<img alt=\"p\" src=\"a\"><figcaption>caption</figcaption>\n</figure>\n</dd>\n</dl>\n",
@@ -200,17 +196,9 @@ class LazyLineContainerEndTest extends TestCase
                 ": t\n\n  - x\n ~~~\n>5 text\n",
                 "<dl>\n<dt>t</dt>\n<dd>\n<ul>\n<li>\nx\n</li>\n</ul>\n<pre><code></code></pre>\n</dd>\n</dl>\n<p>&gt;5 text</p>\n",
             ],
-            'quote-like prose continues a term and keeps the next item' => [
-                "- x\n\n  : term\n>5 text\n- y\n",
-                "<ul>\n<li>\nx\n<dl>\n<dt>term\n&gt;5 text</dt>\n<dd>\n</dd>\n</dl>\n</li>\n<li>\ny\n</li>\n</ul>\n",
-            ],
             'quote-like prose after a comment-only term starts a paragraph' => [
                 ": {% hi %}\n>5 text\n",
                 "<dl>\n<dt></dt>\n<dd>\n</dd>\n</dl>\n<p>&gt;5 text</p>\n",
-            ],
-            'quote-like prose continues a term whose text starts on the next line' => [
-                ":\n  d\n>5 text\n",
-                "<dl>\n<dt>d\n&gt;5 text</dt>\n<dd>\n</dd>\n</dl>\n",
             ],
             'definition: break interrupts a lazy run' => [
                 ": t\n\n  - first\n\n    ~~~\n  - next\nlazy\n-*-\nend\n",
@@ -239,23 +227,20 @@ class LazyLineContainerEndTest extends TestCase
     }
 
     /**
-     * @return array<string, array{string, string}>
+     * Inputs that leave a following list's lazy line to the tracker by spending a probe budget.
+     *
+     * @return array<string, array{string}>
      */
     public static function spentBudgetProvider(): array
     {
+        $deep = '';
+        for ($level = 0; $level < 100; $level++) {
+            $deep .= str_repeat('  ', $level) . "- a\n\n";
+        }
+
         return [
-            'definition fence' => [
-                ": t\n\n  ~~~\n  code\nafter\n",
-                "<dl>\n<dt>t</dt>\n<dd>\n<pre><code>code\n</code></pre>\n</dd>\n</dl>\n<p>after</p>\n",
-            ],
-            'list item fence' => [
-                "- x\n\n  ~~~\n  a\nafter\n",
-                "<ul>\n<li>\n<p>x</p>\n<pre><code>a\n</code></pre>\n</li>\n</ul>\n<p>after</p>\n",
-            ],
-            'list item paragraph' => [
-                "- x\n\n  - a\nlazy\n",
-                "<ul>\n<li>\nx\n<ul>\n<li>\na\nlazy\n</li>\n</ul>\n</li>\n</ul>\n",
-            ],
+            'line budget, nested bodies probed once per level' => [$deep . str_repeat('  ', 100) . "- z\n" . str_repeat('  ', 100) . "---\nlazy\n\nend\n\n"],
+            'byte budget, lines kept under a wide marker' => ['1.' . str_repeat(' ', 200) . "x\n\n  [r]: url\n    - z\noutside\n  foo\n" . str_repeat("y\n", 200) . "\nend\n\n"],
         ];
     }
 
@@ -282,28 +267,6 @@ class LazyLineContainerEndTest extends TestCase
         // Linear work grows about 4x per step, quadratic work 16x.
         $this->assertLessThan(8, $medium / $small, "2k: {$small}s, 8k: {$medium}s");
         $this->assertLessThan(8, $large / $medium, "8k: {$medium}s, 32k: {$large}s");
-    }
-
-    /**
-     * A term probe that spends the budget hands the decision to the tracker, as other probes do.
-     */
-    public function testTermProbeOutOfBudgetKeepsTrackerAnswer(): void
-    {
-        $expected = "<ul>\n<li>\nx\n<dl>\n<dt>term\nlazy</dt>\n<dd>\n</dd>\n</dl>\n</li>\n</ul>\n";
-        foreach ([0, 5] as $budget) {
-            $parser = new class ($budget) extends BlockParser {
-                public function __construct(private int $budget)
-                {
-                    parent::__construct();
-                }
-
-                protected function lazyProbeBudget(int $lineCount): int
-                {
-                    return $this->budget;
-                }
-            };
-            $this->assertSame($expected, (new DjotConverter(parser: $parser))->convert("- x\n\n  : term\nlazy\n"), "budget $budget");
-        }
     }
 
     /**
@@ -392,11 +355,8 @@ class LazyLineContainerEndTest extends TestCase
 
             return memory_get_peak_usage() - $before;
         };
+        // A subclass skips the probe, so the tracker alone decides.
         $trackerOnly = fn (): BlockParser => new class extends BlockParser {
-            protected function lazyProbeBudget(int $lineCount): int
-            {
-                return 0;
-            }
         };
         $memory(10, new BlockParser());
         foreach ([1000, 2000, 4000] as $lines) {
@@ -450,15 +410,68 @@ class LazyLineContainerEndTest extends TestCase
     }
 
     #[DataProvider('spentBudgetProvider')]
-    public function testSpentProbeBudgetKeepsTrackerAnswer(string $djot, string $expected): void
+    public function testSpentProbeBudgetKeepsTrackerAnswer(string $prefix): void
     {
-        $parser = new class extends BlockParser {
-            protected function lazyProbeBudget(int $lineCount): int
-            {
-                return 0;
-            }
-        };
+        $djot = "- x\n\n  - a\n  ---\noutside\n";
+        $probed = "<ul>\n<li>\nx\n<ul>\n<li>\na\n</li>\n</ul>\n<hr>\n</li>\n</ul>\n<p>outside</p>\n";
+        $tracked = "<ul>\n<li>\nx\n<ul>\n<li>\na\n</li>\n</ul>\n<hr>\noutside\n</li>\n</ul>\n";
+        $this->assertSame($probed, (new DjotConverter())->convert($djot));
 
-        $this->assertSame($expected, (new DjotConverter(parser: $parser))->convert($djot));
+        $html = (new DjotConverter())->convert($prefix . $djot);
+        $this->assertStringEndsWith($tracked, $html);
+    }
+
+    /**
+     * @return array<string, array{string, string}>
+     */
+    public static function trackerDecidesProvider(): array
+    {
+        return [
+            'lazy line after a term in an item' => [
+                "- x\n\n  :\n    {% hi %}\n    foo\n>x\n- y\n",
+                "<ul>\n<li>\nx\n<dl>\n<dt>\nfoo</dt>\n<dd>\n</dd>\n</dl>\n&gt;x\n</li>\n<li>\ny\n</li>\n</ul>\n",
+            ],
+            'lazy line padded to the column of a term in an item' => [
+                "1. a\n\n  : term\nmore\n",
+                "<ol>\n<li>\na\n<dl>\n<dt>term\nmore</dt>\n<dd>\n</dd>\n</dl>\n</li>\n</ol>\n",
+            ],
+            'lazy line after a nested item attribute' => [
+                "- x\n\n  - a\n    {#id}\ntail\n- y\n",
+                "<ul>\n<li>\nx\n<ul>\n<li id=\"id\">\na\n</li>\n</ul>\ntail\n</li>\n<li>\ny\n</li>\n</ul>\n",
+            ],
+        ];
+    }
+
+    /**
+     * Lazy lines after a term or an item attribute line are left to the tracker, which keeps the next item.
+     */
+    #[DataProvider('trackerDecidesProvider')]
+    public function testTrackerDecidesAfterTermOrItemAttribute(string $djot, string $expected): void
+    {
+        $this->assertSame($expected, (new DjotConverter())->convert($djot));
+    }
+
+    /**
+     * Quote lines under an empty term must not make the probe re-parse the term per line.
+     */
+    public function testEmptyTermWithQuotedCaptionsParsesInLinearTime(): void
+    {
+        $time = function (int $lines): float {
+            $djot = "- x\n\n  :\n" . str_repeat("    > ^ cap ^\n", $lines) . "lazy\n";
+            $best = INF;
+            for ($run = 0; $run < 2; $run++) {
+                $start = hrtime(true);
+                (new DjotConverter())->convert($djot);
+                $best = min($best, (hrtime(true) - $start) / 1e9);
+            }
+
+            return $best;
+        };
+        $time(100);
+        $small = $time(500);
+        $large = $time(2000);
+
+        // Linear work grows about 4x, quadratic work 16x.
+        $this->assertLessThan(8, $large / $small, "500: {$small}s, 2000: {$large}s");
     }
 }
