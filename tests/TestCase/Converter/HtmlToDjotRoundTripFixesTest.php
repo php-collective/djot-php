@@ -346,9 +346,10 @@ class HtmlToDjotRoundTripFixesTest extends TestCase
             "a\u{E000}\u{E001}b\n\n```\nx\n```\n",
             (new HtmlToDjot())->convert('<p>a&#xE000;<span>&#xE001;</span>b</p><pre><code>x</code></pre>'),
         );
-        $this->assertSame(
-            "\x010\x01\n\n```\nx\n```\n",
+        // Some libxml versions drop the control characters while parsing.
+        $this->assertContains(
             (new HtmlToDjot())->convert('<p>&#1;0&#1;</p><pre><code>x</code></pre>'),
+            ["\x010\x01\n\n```\nx\n```\n", "0\n\n```\nx\n```\n"],
         );
     }
 
