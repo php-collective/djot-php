@@ -208,8 +208,9 @@ class MarkdownToDjot
     protected function neutralizeRawSyntax(string $djot): string
     {
         // Superset of the parser's raw block opener and raw inline suffix.
-        // A newline (and container prefix) may sit between format and brace.
-        $pattern = '/(?|(`{3,}[ \t]*=)(\w+)(?=[ \t]*(?:[\r\n]|$))|(`\{=)([a-zA-Z0-9-]+)(?=[}\r\n]))/';
+        // A newline (and container prefix) may sit between format and brace, and
+        // the parser trims spaces before that newline in headings.
+        $pattern = '/(?|(`{3,}[ \t]*=)(\w+)(?=[ \t]*(?:[\r\n]|$))|(`\{=)([a-zA-Z0-9-]+)(?=\}|[ \t]*[\r\n]))/';
         if (preg_match_all($pattern, $djot, $matches, PREG_SET_ORDER | PREG_OFFSET_CAPTURE) === 0) {
             return $djot;
         }
@@ -257,9 +258,10 @@ class MarkdownToDjot
                 // text; hyphens escaped so `--` or `-}` stay literal too, and
                 // an adjacent closing brace so paragraph brace depth balances.
                 $result .= '`\\{=' . str_replace('-', '\\-', $format);
-                if (($djot[$match[2][1] + strlen($format)] ?? '') === '}') {
-                    $result .= '\\}';
-                    $offset = $match[2][1] + strlen($format) + 1;
+                $end = $match[2][1] + strlen($format);
+                if (preg_match('/\G((?:[ \t]*\r?\n[ \t>#]*)?)\}/', $djot, $closer, 0, $end) === 1) {
+                    $result .= $closer[1] . '\\}';
+                    $offset = $end + strlen($closer[0]);
 
                     continue;
                 }

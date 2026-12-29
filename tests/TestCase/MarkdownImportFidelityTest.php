@@ -231,4 +231,20 @@ final class MarkdownImportFidelityTest extends TestCase
 
         return false;
     }
+
+    public function testRawSuffixSplitAcrossHeadingLinesIsNeutralized(): void
+    {
+        $djot = (new MarkdownToDjot())->convert("# `x`{=html \n# } and `y`{=html}");
+
+        $this->assertStringContainsString('<code>x</code>{=html', (new DjotConverter())->convert($djot));
+        $this->assertStringContainsString('<code>y</code>{=html}', (new DjotConverter())->convert($djot));
+    }
+
+    public function testRawSuffixSplitAcrossLinesKeepsFollowingMarkup(): void
+    {
+        $djot = (new MarkdownToDjot())->convert("`x`{=html\n} {+example\n^ line\n+}");
+
+        $this->assertSame("`x`\\{=html\n\\} {+example\n^ line\n+}", $djot);
+        $this->assertStringContainsString('<ins>', (new DjotConverter())->convert($djot));
+    }
 }
