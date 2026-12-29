@@ -432,7 +432,8 @@ class MarkdownToDjot
 
                 continue;
             }
-            if ($fence === null && preg_match('/^[ ]{0,3}\[([^\]]+)\]:/', $line, $match) === 1) {
+            // `[^label]:` defines a footnote, and its references take no `[]`.
+            if ($fence === null && preg_match('/^[ ]{0,3}\[(?!\^[^\s\]]+\]:)([^\]]+)\]:/', $line, $match) === 1) {
                 $this->referenceLabels[$this->normalizeReferenceLabel($match[1])] = true;
             }
         }
