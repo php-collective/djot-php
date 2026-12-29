@@ -935,10 +935,10 @@ class BlockParser
             // nesting"), so parse these openers on the lines shifted left.
             if ($lead > 0 && str_contains('#>|:^[', $marker)) {
                 // A heading reads its own indentation, so it needs no shifted copy of the lines.
-                $view = $marker === '#' ? $lines : $this->dedentedLines($lines, $lead, $dedented);
+                $view = $marker === '#' || $marker === '>' ? $lines : $this->dedentedLines($lines, $lead, $dedented);
                 $consumed = match ($marker) {
                     '#' => $this->tryParseHeading($parent, $lines, $i),
-                    '>' => $this->tryParseBlockQuote($parent, $view, $i, $lineMap),
+                    '>' => $this->tryParseBlockQuote($parent, $lines, $i, $lineMap),
                     '|' => $this->tryParseTable($parent, $view, $i),
                     ':' => $this->tryParseList($parent, $view, $i, $lineMap),
                     '[' => $this->tryParseFootnoteDefinition($view, $i, $parent, $lineMap),
@@ -985,8 +985,8 @@ class BlockParser
     }
 
     /**
-     * The lines with up to $lead leading spaces removed from each, cached per
-     * width so a run of indented blocks does not copy the lines again.
+     * The lines with up to $lead leading spaces or tabs removed from each, cached
+     * per width so a run of indented blocks does not copy the lines again.
      *
      * @param array<string> $lines
      * @param int $lead
@@ -997,6 +997,10 @@ class BlockParser
     private function dedentedLines(array $lines, int $lead, array &$cache): array
     {
         if (!isset($cache[$lead])) {
+            // Each copy is as long as the document, so keep only the latest few widths.
+            if (count($cache) >= 4) {
+                unset($cache[array_key_first($cache)]);
+            }
             $cache[$lead] = array_map(
                 static fn (string $l): string => substr($l, min($lead, strspn($l, " \t"))),
                 $lines,
@@ -1839,7 +1843,8 @@ class BlockParser
      */
     protected function tryParseBlockQuote(Node $parent, array $lines, int $start, ?array $lineMap = null): ?int
     {
-        $line = $lines[$start];
+        // Indentation before a block quote is insignificant; later lines keep theirs, so a lazy line reads as written.
+        $line = ltrim($lines[$start], " \t");
 
         // Fast early exit: block quotes start with >
         if (!isset($line[0]) || $line[0] !== '>') {

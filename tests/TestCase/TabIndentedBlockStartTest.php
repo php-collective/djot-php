@@ -138,4 +138,58 @@ class TabIndentedBlockStartTest extends TestCase
         $warning = $converter->getWarnings()[0];
         $this->assertSame([$line, $column], [$warning->getLine(), $warning->getColumn()]);
     }
+
+    /**
+     * @return array<string, array{string, string}>
+     */
+    public static function lazyLineAfterIndentedQuoteProvider(): array
+    {
+        return [
+            'tab-indented comment fence' => [
+                " > hi\n\t%%%\ntail\n",
+                "<blockquote>\n<p>hi\n%%%\ntail</p>\n</blockquote>\n",
+            ],
+            'space-indented comment fence' => [
+                " > hi\n %%%\ntail\n",
+                "<blockquote>\n<p>hi\n%%%\ntail</p>\n</blockquote>\n",
+            ],
+            'tab before the quote marker' => [
+                "\t> q\n\t> r\n",
+                "<blockquote>\n<p>q\nr</p>\n</blockquote>\n",
+            ],
+        ];
+    }
+
+    /**
+     * A lazy line after an indented quote keeps its own indentation, so it does not open a block.
+     */
+    #[DataProvider('lazyLineAfterIndentedQuoteProvider')]
+    public function testLazyLineAfterIndentedQuote(string $djot, string $expected): void
+    {
+        $this->assertSame($expected, (new DjotConverter())->convert($djot));
+    }
+
+    public function testIndentedBlocksOfManyWidthsDoNotCopyTheDocumentPerWidth(): void
+    {
+        $indented = '';
+        $flat = '';
+        for ($width = 1; $width <= 300; $width++) {
+            $indented .= str_repeat("\t", $width) . "| a |\n\n";
+            $flat .= str_repeat('x', $width) . "| a |\n\n";
+        }
+        $converter = new DjotConverter();
+        $converter->convert("| warm |\n");
+
+        $peak = static function (string $djot) use ($converter): int {
+            memory_reset_peak_usage();
+            $before = memory_get_usage();
+            $converter->convert($djot);
+
+            return memory_get_peak_usage() - $before;
+        };
+        $flatPeak = $peak($flat);
+
+        // One copy of the lines per width took about 70 times the memory of the flat document.
+        $this->assertLessThan(10 * $flatPeak, $peak($indented));
+    }
 }
