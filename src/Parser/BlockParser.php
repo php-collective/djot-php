@@ -2556,9 +2556,10 @@ class BlockParser
             return null;
         }
 
-        // Definition lists are handled separately in djot
+        // Definition lists are handled separately in djot. That parser wants `:` in the
+        // first column and takes the pending attributes, so an indented marker stays text here.
         if ($listInfo['type'] === ListBlock::TYPE_DEFINITION) {
-            return $this->tryParseDjotDefinitionList($parent, $lines, $start, $lineMap);
+            return $line[0] === ':' ? $this->tryParseDjotDefinitionList($parent, $lines, $start, $lineMap) : null;
         }
 
         // Disambiguate roman vs alphabetical for single-letter markers
