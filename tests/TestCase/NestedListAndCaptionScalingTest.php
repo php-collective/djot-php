@@ -6,6 +6,7 @@ namespace Djot\Test\TestCase;
 
 use Djot\DjotConverter;
 use Djot\Parser\BlockParser;
+use Djot\Parser\Utility\IndentationHelper;
 use PHPUnit\Framework\TestCase;
 
 class NestedListAndCaptionScalingTest extends TestCase
@@ -69,6 +70,20 @@ class NestedListAndCaptionScalingTest extends TestCase
         $html = (new DjotConverter())->convert("> quote\n^ cap\nmore\n\n---\n^ loose\n");
         $this->assertStringContainsString("<figcaption>cap\nmore</figcaption>", $html);
         $this->assertStringContainsString('<p>^ loose</p>', $html);
+    }
+
+    public function testCaptionWrapsALoneImageInAFigure(): void
+    {
+        $html = (new DjotConverter())->convert("![a](b.png){.c}\n^ cap\n");
+        $this->assertSame("<figure class=\"c\">\n<img alt=\"a\" src=\"b.png\"><figcaption>cap</figcaption>\n</figure>\n", $html);
+    }
+
+    public function testStripLeadingIndentEdgeAmounts(): void
+    {
+        $this->assertSame('  x', IndentationHelper::stripLeadingIndent('  x', 0));
+        $this->assertSame(' x', IndentationHelper::stripLeadingIndent("\t x", 2));
+        $this->assertSame('x', IndentationHelper::stripLeadingIndent(' x', 4));
+        $this->assertSame(3, IndentationHelper::getLeadingSpaces(" \tx"));
     }
 
     private function bestCpuTime(callable $run): float
