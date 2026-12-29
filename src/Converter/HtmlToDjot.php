@@ -1677,6 +1677,13 @@ class HtmlToDjot
                     $firstPartLines = preg_split('/\R/', $firstPart) ?: [''];
                     $firstLine = array_shift($firstPartLines);
 
+                    // A second space keeps content that ListParser would read as a task box (`[x]`, a
+                    // one-character span) a plain item.
+                    if (!$isOrdered && $checkbox === '' && preg_match('/^\[.\](?:\{[^{}]+\})?(?:[ \t]|$)/', $firstLine) === 1) {
+                        $prefix = $marker . '  ';
+                        $continuation = $indent . str_repeat(' ', strlen($prefix));
+                    }
+
                     if ($this->isListItemBlockPart($firstPart)) {
                         $output .= $indent . $prefix . "\n\n";
                         if ($liAttrs !== '') {
