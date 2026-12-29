@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Djot\Parser;
 
+use ArrayObject;
 use Closure;
 use Djot\Exception\ParseException;
 use Djot\Exception\ParseWarning;
@@ -42,6 +43,7 @@ use Djot\Renderer\HeadingIdTracker;
 use Djot\Util\CycleCollection;
 use Djot\Util\StringUtil;
 use ReflectionMethod;
+use UnderflowException;
 
 /**
  * Block-level parser for Djot
@@ -103,6 +105,37 @@ class BlockParser
      * @var array<int>|null
      */
     private ?array $blockLineMap = null;
+
+    /**
+     * Source lines a paragraph or heading took as continuation lines, recorded only
+     * while firstNonLazyLine() probes a container body.
+     *
+     * @var array<int, true>|null
+     */
+    private ?array $continuationLines = null;
+
+    /**
+     * Answers of firstNonLazyLine() in this parse, shared with its probe parsers: without it,
+     * each nested container would parse its body once more per level above it.
+     *
+     * @var \ArrayObject<string, int|list<int>>|null
+     */
+    private ?ArrayObject $lazyProbeCache = null;
+
+    /**
+     * The parser firstNonLazyLine() probes with; a probe that needs a probe of its own uses its own.
+     */
+    private ?self $lazyProbe = null;
+
+    /**
+     * The parser a probe parser works for, which holds the probe budget.
+     */
+    private ?self $lazyProbeRoot = null;
+
+    /**
+     * Lines probe parses may still parse in this document.
+     */
+    private int $lazyProbeBudget = 100000;
 
     private bool $mayHaveTableRowspans = true;
 
@@ -602,6 +635,8 @@ class BlockParser
     private function parseDocument(string $input): Document
     {
         $this->mayHaveTableRowspans = str_contains($input, '^');
+        $this->lazyProbeCache = null;
+        $this->lazyProbe = null;
         $this->references = [];
         $this->collectingReferences = false;
         $this->deferredReferences = [];
@@ -626,6 +661,7 @@ class BlockParser
 
         $lines = $this->splitLines($input);
         $this->sourceLines = $lines;
+        $this->lazyProbeBudget = 32 * count($lines) + 10000;
         $this->warningColumnCursors = [];
         $this->tableCellFrame = null;
 
@@ -822,6 +858,12 @@ class BlockParser
     {
         if ($this->nestingDepth >= self::MAX_NESTING_DEPTH) {
             $text = implode("\n", $lines);
+            if ($this->continuationLines !== null) {
+                // Past the depth cap every line is literal paragraph text.
+                foreach (array_keys($lines) as $index) {
+                    $this->continuationLines[$this->sourceLineFor($lineMap, $index)] = true;
+                }
+            }
             if (trim($text) !== '') {
                 $paragraph = new Paragraph();
                 $this->inlineParser->parse($paragraph, $text);
@@ -831,16 +873,60 @@ class BlockParser
             return;
         }
 
-        $this->nestingDepth++;
-        try {
-            $this->parseBlocksImpl($parent, $lines, $indent, $lineMap);
-        } finally {
-            $this->nestingDepth--;
+        if ($this->continuationLines !== null && $this->lazyProbeCache !== null) {
+            $this->probeBlocks($parent, $lines, $indent, $lineMap, $this->lazyProbeCache);
+        } else {
+            $this->nestingDepth++;
+            try {
+                $this->parseBlocksImpl($parent, $lines, $indent, $lineMap);
+            } finally {
+                $this->nestingDepth--;
+            }
         }
         // Attributes with no block left in a container are dropped, not passed on (jgm/djot.js#175).
         if ($this->nestingDepth > 0) {
             $this->pendingAttributes = [];
             $this->pendingAttributeSourceLines = [];
+        }
+    }
+
+    /**
+     * Parse lines for a lazy-line probe, which keeps only the continuation lines it records.
+     * Nested bodies repeat from one probe to the next, so each body is parsed once.
+     *
+     * @param \Djot\Node\Node $parent
+     * @param array<string> $lines
+     * @param int $indent
+     * @param array<int>|null $lineMap
+     * @param \ArrayObject<string, int|list<int>> $cache
+     *
+     * @throws \UnderflowException
+     */
+    private function probeBlocks(Node $parent, array $lines, int $indent, ?array $lineMap, ArrayObject $cache): void
+    {
+        $key = 'blocks:' . hash('xxh128', $this->nestingDepth . ':' . $indent . "\n" . implode("\n", $lines));
+        $recorded = $cache[$key] ?? null;
+        if (!is_array($recorded)) {
+            $root = $this->lazyProbeRoot ?? $this;
+            $root->lazyProbeBudget -= count($lines);
+            if ($root->lazyProbeBudget < 0) {
+                throw new UnderflowException('Lazy-line probe budget spent');
+            }
+            $outer = $this->continuationLines;
+            $this->continuationLines = [];
+            $this->nestingDepth++;
+            try {
+                $lines = array_values($lines);
+                $this->parseBlocksImpl($parent, $lines, $indent, array_keys($lines));
+                $recorded = array_keys($this->continuationLines ?? []);
+            } finally {
+                $this->nestingDepth--;
+                $this->continuationLines = $outer;
+            }
+            $cache[$key] = $recorded;
+        }
+        foreach ($recorded as $index) {
+            $this->continuationLines[$this->sourceLineFor($lineMap, $index)] = true;
         }
     }
 
@@ -1763,8 +1849,16 @@ class BlockParser
                 }
                 $content .= ltrim($nextLine, " \t");
                 $contentLines[] = $i;
+                if ($this->continuationLines !== null) {
+                    $this->continuationLines[$this->sourceLineFor($this->blockLineMap, $i)] = true;
+                }
                 $i++;
             } else {
+                // A caption line after a heading captions nothing and stays in the container as text.
+                if ($this->continuationLines !== null && str_starts_with($nextLine, '^ ')) {
+                    $this->continuationLines[$this->sourceLineFor($this->blockLineMap, $i)] = true;
+                }
+
                 break;
             }
         }
@@ -2580,6 +2674,121 @@ class BlockParser
     }
 
     /**
+     * The first lazy-looking line of an item's nested lines that the item's body parse does not
+     * continue a paragraph with, as an index into $subLines. The body is shifted the way
+     * parseListItemBody() shifts it, blocks before the nested lines included.
+     *
+     * @param array<string> $bodyLines
+     * @param array<bool> $bodyRaw
+     * @param int $contentIndent
+     * @param array<string> $subLines
+     * @param array<string|null> $subRaw
+     * @param array<int, int> $candidates Indexes into $subLines.
+     */
+    private function firstNonLazyItemLine(
+        array $bodyLines,
+        array $bodyRaw,
+        int $contentIndent,
+        array $subLines,
+        array $subRaw,
+        array $candidates,
+    ): ?int {
+        $lines = [...$bodyLines, ''];
+        $raw = [...$bodyRaw, false];
+        foreach ($subLines as $subIndex => $subContent) {
+            $lines[] = $subRaw[$subIndex] ?? $subContent;
+            $raw[] = $subRaw[$subIndex] !== null;
+        }
+        $strip = $contentIndent;
+        foreach ($lines as $index => $line) {
+            if ($raw[$index] && !IndentationHelper::isBlankLine($line)) {
+                $strip = min($strip, IndentationHelper::getLeadingSpaces($line));
+            }
+        }
+        $shift = str_repeat(' ', $contentIndent - $strip);
+        foreach ($lines as $index => $line) {
+            $lines[$index] = $raw[$index]
+                ? IndentationHelper::stripLeadingIndent($line, $strip)
+                : ($line === '' ? '' : $shift . $line);
+        }
+        $offset = count($bodyLines) + 1;
+        $cut = $this->firstNonLazyLine(
+            $lines,
+            array_map(static fn (int $index): int => $index + $offset, array_keys($candidates)),
+        );
+
+        return $cut === null ? null : $cut - $offset;
+    }
+
+    /**
+     * The first of a container body's candidate lazy lines that the block parser does not
+     * read as a paragraph, heading or caption continuation, or null when it reads them all so.
+     *
+     * A lazy line continues a container only while the deepest open block takes inline text
+     * (djot.js `isLazy`). Parsing the body decides that with the same container rules the real
+     * parse uses, so list items, quotes and definition bodies share one answer. The probe runs
+     * on its own parser: no warnings, references or attributes leak into this one.
+     *
+     * @param array<int, string> $lines The body as its own parse will see it.
+     * @param array<int, int> $candidates Indexes into $lines, ascending.
+     */
+    private function firstNonLazyLine(array $lines, array $candidates): ?int
+    {
+        // A line's place depends only on the lines before it; parsing no further keeps probes
+        // of nested bodies that end at different lines identical, so the cache serves them.
+        if ($candidates === []) {
+            return null;
+        }
+        $lines = array_slice(array_values($lines), 0, max($candidates) + 1);
+        // Probes may parse nested bodies once per level above them; past this budget a parse
+        // keeps every lazy-looking line, as a lazy line usually continues a paragraph.
+        $this->lazyProbeCache ??= new ArrayObject();
+        $key = hash('xxh128', $this->nestingDepth . ':' . implode(',', $candidates) . "\n" . implode("\n", $lines));
+        $cached = $this->lazyProbeCache[$key] ?? null;
+        if (is_int($cached)) {
+            return $cached < 0 ? null : $cached;
+        }
+        if ($this->lazyProbe === null) {
+            $this->lazyProbe = new self(
+                nestedBlocksInLists: $this->nestedBlocksInLists,
+                blocksInterruptParagraphs: $this->blocksInterruptParagraphs,
+                nestedListsWithoutBlankLine: $this->nestedListsWithoutBlankLine,
+            );
+            // Only block structure matters here, so inline text is not parsed.
+            $this->lazyProbe->inlineParser = new class ($this->lazyProbe) extends InlineParser {
+                public function parse(Node $parent, string $text, mixed ...$options): void
+                {
+                }
+            };
+        }
+        $probe = $this->lazyProbe;
+        $probe->nestingDepth = $this->nestingDepth;
+        $probe->continuationLines = [];
+        $probe->lazyProbeCache = $this->lazyProbeCache;
+        $probe->lazyProbeRoot = $this->lazyProbeRoot ?? $this;
+        try {
+            $probe->parseBlocks(new Document(), $lines, 0, array_keys($lines));
+        } catch (UnderflowException) {
+            // The probe stopped mid-parse; a fresh one starts clean.
+            $this->lazyProbe = null;
+            $this->lazyProbeCache[$key] = -1;
+
+            return null;
+        }
+        $cut = null;
+        foreach ($candidates as $index) {
+            if (!isset($probe->continuationLines[$index])) {
+                $cut = $index;
+
+                break;
+            }
+        }
+        $this->lazyProbeCache[$key] = $cut ?? -1;
+
+        return $cut;
+    }
+
+    /**
      * @param \Djot\Node\Node $parent
      * @param array<string> $lines
      * @param int $start
@@ -2686,19 +2895,29 @@ class BlockParser
                     $subIndent = $currentIndent;
                     $sawBlankLine = false;
                     $brokeForParentContent = false;
-                    $subState = [
-                        'inFence' => false,
-                        'fenceChar' => '',
-                        'fenceLength' => 0,
-                        'inComment' => false,
-                        'commentLength' => 0,
-                        'paragraphOpen' => false,
-                        'headingOpen' => false,
-                    ];
-                    $subContainers = [];
-                    $subTrackedLines = 0;
+                    // The first lines of lazy-looking runs not yet probed, by index into $subLines, with
+                    // their index into $lines. A run continues its first line's paragraph, so only that
+                    // line is probed; probing again only once the body doubles keeps probes linear,
+                    // and every probe of nested items then sees the same lines.
+                    $lazyCandidates = [];
+                    $probedLines = 0;
+                    $lazyCut = null;
                     while ($i < $count) {
                         $subLine = $lines[$i];
+                        // Probe a lazy run once it ends in a line the item takes anyway, so no
+                        // nested block after a rejected run is parsed on speculation.
+                        if (
+                            $lazyCandidates !== [] && $subRaw[array_key_last($subRaw)] === null
+                            && count($subLines) >= 2 * $probedLines
+                            && (IndentationHelper::isBlankLine($subLine) || IndentationHelper::getLeadingSpaces($subLine) > $baseIndent)
+                        ) {
+                            $lazyCut = $this->firstNonLazyItemLine($bodyLines, $bodyRaw, $bodyContentIndent, $subLines, $subRaw, $lazyCandidates);
+                            if ($lazyCut !== null) {
+                                break;
+                            }
+                            $lazyCandidates = [];
+                            $probedLines = count($subLines);
+                        }
                         if (IndentationHelper::isBlankLine($subLine)) {
                             $subLines[] = '';
                             $subLineMap[] = $this->sourceLineFor($lineMap, $i);
@@ -2738,18 +2957,28 @@ class BlockParser
                             if ($this->opensBlock($trimmedLine) || preg_match('/^:(?: |$)/', $trimmedLine) === 1) {
                                 break;
                             }
-                            // Only an open paragraph takes a lazy line; after a fence or
-                            // other block without one the line belongs outside the list.
-                            if ($this->containersLeaveParagraphOpen($subLines, $subTrackedLines, $subState, $subContainers) === false) {
-                                break;
+                            // Only an open paragraph takes a lazy line; the item's body parse decides.
+                            $runStart = $subRaw === [] || $subRaw[array_key_last($subRaw)] !== null;
+                            if ($runStart) {
+                                $lazyCandidates[count($subLines)] = $i;
                             }
-                            // Otherwise it's lazy continuation at base level - include in nested content
                             $subLines[] = $trimmedLine;
                             $subLineMap[] = $this->sourceLineFor($lineMap, $i);
                             $subRaw[] = null;
                             $sawBlankLine = false;
                             $i++;
                         }
+                    }
+                    if ($lazyCut === null && $lazyCandidates !== []) {
+                        $lazyCut = $this->firstNonLazyItemLine($bodyLines, $bodyRaw, $bodyContentIndent, $subLines, $subRaw, $lazyCandidates);
+                    }
+                    if ($lazyCut !== null) {
+                        $i = $lazyCandidates[$lazyCut];
+                        array_splice($subLines, $lazyCut);
+                        array_splice($subLineMap, $lazyCut);
+                        array_splice($subRaw, $lazyCut);
+                        $brokeForParentContent = true;
+                        $lastItemHadBlankAfter = false;
                     }
                     // Remove trailing blank lines from subLines
                     $subLineCount = count($subLines);
@@ -3273,6 +3502,11 @@ class BlockParser
                     $bodyLineMap = $itemLineMap;
                     $bodyRaw = array_fill(0, count($itemLines), false);
                 } else {
+                    if ($this->continuationLines !== null) {
+                        foreach (array_slice($itemLineMap, 1) as $sourceLine) {
+                            $this->continuationLines[$sourceLine] = true;
+                        }
+                    }
                     $paragraph = new Paragraph();
                     // Plain-paragraph item: continuation lines strip ALL leading
                     // whitespace (djot soft-break rule), matching tryParseParagraph().
@@ -3642,6 +3876,29 @@ class BlockParser
     }
 
     /**
+     * Drop a definition body's lazy-looking lines from the first one its parse does not
+     * take as paragraph text, and return that line's index into the parsed lines.
+     *
+     * @param array<int, string> $defLines
+     * @param array<int, int> $defLineMap
+     * @param array<int, int> $candidates Unindented lines by index into $defLines, with their index into the lines.
+     */
+    private function cutDefinitionLazyLines(array &$defLines, array &$defLineMap, array $candidates): ?int
+    {
+        if ($candidates === []) {
+            return null;
+        }
+        $cut = $this->firstNonLazyLine(array_map($this->stripDefinitionIndent(...), $defLines), array_keys($candidates));
+        if ($cut === null) {
+            return null;
+        }
+        array_splice($defLines, $cut);
+        array_splice($defLineMap, $cut);
+
+        return $candidates[$cut];
+    }
+
+    /**
      * Parse djot-style definition list (: term with indented definition)
      *
      * @param \Djot\Node\Node $parent
@@ -3757,6 +4014,9 @@ class BlockParser
                     }
                     $termLines[] = ltrim($nextLine, " \t");
                     $termLineMap[] = $this->sourceLineFor($lineMap, $i);
+                    if ($this->continuationLines !== null) {
+                        $this->continuationLines[$termLineMap[array_key_last($termLineMap)]] = true;
+                    }
                     $i++;
                 }
 
@@ -3846,6 +4106,17 @@ class BlockParser
             }
             $divFences = [];
             $quoteDepth = 0;
+            /** @var array<int, int> $lazyCandidates Unprobed first lines of unindented runs by index into $defLines, with their index into $lines. */
+            $lazyCandidates = [];
+            // Lines in $defLines when the probe last ran; see the list item loop.
+            $probedLines = 0;
+            $lazyRun = false;
+            $lazyEnd = null;
+            // Lines indented one space next to deeper ones lose different amounts of indent, which
+            // shifts their relative columns; the probe would misread such a body, so the lazy-line
+            // tracker decides there.
+            $oneSpaceLine = false;
+            $deeperLine = false;
             if ($blockStartLine !== null) {
                 $this->trackDefinitionLazyState(substr($blockStartLine, 2), $lazyState, $divFences, $quoteDepth);
             }
@@ -3853,7 +4124,22 @@ class BlockParser
             while ($i < $count) {
                 $defLine = $lines[$i];
 
+                // Probe a lazy run once it ends in a line the body takes anyway; see the list item loop.
+                if (
+                    $lazyRun && $lazyCandidates !== [] && count($defLines) >= 2 * $probedLines
+                    && (IndentationHelper::isBlankLine($defLine) || $defLine[0] === ' ' || $defLine[0] === "\t")
+                ) {
+                    $lazyEnd = $this->cutDefinitionLazyLines($defLines, $defLineMap, $lazyCandidates);
+                    $lazyCandidates = [];
+                    $probedLines = count($defLines);
+                    if ($lazyEnd !== null) {
+                        $i = $lazyEnd;
+
+                        break;
+                    }
+                }
                 if (IndentationHelper::isBlankLine($defLine)) {
+                    $lazyRun = false;
                     $lazyState['paragraphOpen'] = false;
                     $lazyState['headingOpen'] = false;
                     // Spaces past the body indent are part of a code block.
@@ -3867,10 +4153,18 @@ class BlockParser
                 // Check for continuation marker `: +` - creates new dd for same term.
                 // Must match the term loop's check, which accepts any number of spaces.
                 if (preg_match('/^:[ \t]+\+$/', $defLine)) {
+                    $lazyEnd = $this->cutDefinitionLazyLines($defLines, $defLineMap, $lazyCandidates);
+                    $lazyCandidates = [];
+                    $probedLines = 0;
                     if ($defLines !== []) {
                         $allDefBlocks[] = ['lines' => $defLines, 'map' => $defLineMap, 'openFence' => $lazyState['inFence']];
                         $defLines = [];
                         $defLineMap = [];
+                    }
+                    if ($lazyEnd !== null) {
+                        $i = $lazyEnd;
+
+                        break;
                     }
                     // A fence or comment left open ends with its description.
                     $lazyState['paragraphOpen'] = false;
@@ -3892,17 +4186,38 @@ class BlockParser
                 // Definition content is indented past the `:` marker. The lines keep
                 // their indent until the body's common indent is known.
                 if ($defLine[0] === ' ' || $defLine[0] === "\t") {
+                    $lazyRun = false;
+                    $lead = strspn($defLine, " \t");
+                    $oneSpaceLine = $oneSpaceLine || ($lead === 1 && $defLine[0] === ' ');
+                    $deeperLine = $deeperLine || $lead > 1;
                     $this->trackDefinitionLazyState($this->stripDefinitionIndent($defLine), $lazyState, $divFences, $quoteDepth);
                     $defLines[] = $defLine;
                     $defLineMap[] = $this->sourceLineFor($lineMap, $i);
                     $i++;
                 } elseif (
-                    $lazyState['paragraphOpen'] && !$this->isBlockElementStart($defLine)
+                    $defLines !== [] && $defLines[array_key_last($defLines)] !== ''
+                    && !$this->isBlockElementStart($defLine)
                     && !preg_match('/^\[([^\]]*)\]:(?=[ \t]|$)|^\{/', $defLine)
                 ) {
                     // A lazy line that interrupts a heading starts a paragraph.
                     if ($lazyState['headingOpen'] && $this->startsHeadingBlock($defLine)) {
                         $lazyState['headingOpen'] = false;
+                    }
+                    if ($oneSpaceLine && $deeperLine) {
+                        if (!$lazyState['paragraphOpen']) {
+                            break;
+                        }
+                        $defLines[] = $defLine;
+                        $defLineMap[] = $this->sourceLineFor($lineMap, $i);
+                        $i++;
+
+                        continue;
+                    }
+                    // Only an open paragraph takes a lazy line; the body parse decides.
+                    $runStart = !$lazyRun;
+                    $lazyRun = true;
+                    if ($runStart) {
+                        $lazyCandidates[count($defLines)] = $i;
                     }
                     $defLines[] = $defLine;
                     $defLineMap[] = $this->sourceLineFor($lineMap, $i);
@@ -3913,6 +4228,12 @@ class BlockParser
             }
 
             // Add final block
+            if ($lazyEnd === null) {
+                $lazyEnd = $this->cutDefinitionLazyLines($defLines, $defLineMap, $lazyCandidates);
+                if ($lazyEnd !== null) {
+                    $i = $lazyEnd;
+                }
+            }
             if ($defLines !== []) {
                 $allDefBlocks[] = ['lines' => $defLines, 'map' => $defLineMap, 'openFence' => $lazyState['inFence']];
             }
@@ -4125,6 +4446,13 @@ class BlockParser
             }
         }
         $lineBlock->appendChild($paragraph);
+        // djot.js reads these lines as a paragraph, so a container keeps the lazy line after them.
+        if ($this->continuationLines !== null) {
+            $last = $i < $count && !IndentationHelper::isBlankLine($lines[$i]) ? $i : $i - 1;
+            for ($index = $start + 1; $index <= $last; $index++) {
+                $this->continuationLines[$this->sourceLineFor($this->blockLineMap, $index)] = true;
+            }
+        }
 
         $this->applyPendingAttributes($lineBlock);
         $parent->appendChild($lineBlock);
@@ -5305,6 +5633,9 @@ class BlockParser
             $segment = "\n" . $nextLine;
             $content .= $segment;
             $inlineLineMap[] = $this->sourceLineFor($lineMap, $i);
+            if ($this->continuationLines !== null) {
+                $this->continuationLines[$inlineLineMap[array_key_last($inlineLineMap)]] = true;
+            }
             $braceState = $this->scanBraceState($segment, $braceState);
             $i++;
         }
@@ -5357,6 +5688,9 @@ class BlockParser
                 break;
             }
             $captionLines[] = $nextLine;
+            if ($this->continuationLines !== null) {
+                $this->continuationLines[$this->sourceLineFor($this->blockLineMap, $i)] = true;
+            }
             $i++;
         }
 
