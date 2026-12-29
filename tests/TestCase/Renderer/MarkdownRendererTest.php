@@ -892,8 +892,8 @@ DJOT;
     {
         $result = $this->renderer->render($this->converter->parse('<https://e.x/a\\\\>'));
 
-        // The href keeps both backslashes; the link text is written as on master.
-        $this->assertSame("[https://e.x/a\\\\\\\\](<https://e.x/a\\\\\\\\>)\n", $result);
+        // The href keeps both backslashes; the text is no autolink, which would show the escapes.
+        $this->assertSame("[https\\://e.x/a\\\\\\\\](<https://e.x/a\\\\\\\\>)\n", $result);
     }
 
     public function testTitleIsEscapedAndNeedsADestination(): void
@@ -1125,8 +1125,8 @@ DJOT;
     {
         $result = $this->renderer->render($this->converter->parse("| A | < | C |\n|:--|--:|--:|\n| X | < | Z |"));
 
-        // No row covers every column, so the alignments go by cell index as on master.
-        $this->assertSame("| A |  | C |\n| :--- | ---: | --- |\n| X |  | Z |\n", $result);
+        // The spanned column has no cell of its own, so its alignment is not written.
+        $this->assertSame("| A |  | C |\n| :--- | --- | ---: |\n| X |  | Z |\n", $result);
     }
 
     public function testTitleAttributeMatchesCaseInsensitively(): void
@@ -1206,10 +1206,10 @@ DJOT;
         $this->assertSame("x[^fn] y[^fn_2]\n\n[^fn_2]: hi\n", $result);
     }
 
-    public function testUrlInLinkTextIsWrittenAsOnMaster(): void
+    public function testCharacterReferenceAfterAUrlInLinkTextStaysLiteral(): void
     {
         $this->assertSame("[\\# https://e.x/a&copy;](/u)\n", $this->renderer->render($this->converter->parse('[# https://e.x/a[&copy;]{.c}](/u)')));
-        $this->assertSame("[\\# https://e.x/ www.e.x/a&copy;](/u)\n", $this->renderer->render($this->converter->parse('[# https://e.x/ www.e.x/a&copy;](/u)')));
+        $this->assertSame("[\\# https\\://e.x/ www\\.e.x/a\\&copy;](/u)\n", $this->renderer->render($this->converter->parse('[# https://e.x/ www.e.x/a&copy;](/u)')));
     }
 
     /**
@@ -1287,5 +1287,46 @@ DJOT;
         $result = $this->renderer->render($this->converter->parse("x[^ä] [{%c%}^fn][missing]\n\n[^ä]: t"));
 
         $this->assertSame("x[^fn] [\\^fn]()\n\n[^fn]: t\n", $result);
+    }
+
+    public function testRowspanLeavesAnEmptyCellSoLaterCellsKeepTheirColumn(): void
+    {
+        $result = $this->renderer->render($this->converter->parse("| h | i | j |\n|---|---|---|\n| a | < | b |\n| ^ | ^ | c |\n| d | ^ | e |\n"));
+
+        $this->assertStringContainsString("| a |  | b |\n|  |  | c |\n", $result);
+    }
+
+    public function testWideRowspanAddsNoCellsToRowsWithoutACellBehindIt(): void
+    {
+        $result = $this->renderer->render($this->converter->parse("| h |\n|---|\n| a |" . str_repeat(' < |', 50) . "\n" . str_repeat("| ^ |\n", 20)));
+
+        $this->assertStringEndsWith(str_repeat("\n|  |", 20) . "\n", rtrim($result) . "\n");
+    }
+
+    public function testUrlInLinkTextWithAnEscapeIsNotAutolinked(): void
+    {
+        $result = $this->renderer->render($this->converter->parse('[www.e.x/a\\*b](/u) [https://e.x/a_b](/u) [www.e.x/a](/u)'));
+
+        $this->assertSame("[www\\.e.x/a\\*b](/u) [https\\://e.x/a\\_b](/u) [www.e.x/a](/u)\n", $result);
+    }
+
+    public function testUrlEscapeAppliesToPlainLinkTextOnly(): void
+    {
+        $cases = [
+            '[# https://e.x/a[&copy;]{.c}](/u)' => '[\\# https://e.x/a&copy;](/u)',
+            '[# https://e.x/a![h](/img)](/u)' => '[\\# https://e.x/a![h](/img)](/u)',
+            '[www.e.x/a_&copy;](/u)' => '[www\\.e.x/a\\_\\&copy;](/u)',
+            '[https://e.x/a<b_c](/u)' => '[https\\://e.x/a\\<b\\_c](/u)',
+        ];
+        foreach ($cases as $djot => $markdown) {
+            $this->assertSame($markdown . "\n", $this->renderer->render($this->converter->parse($djot)));
+        }
+    }
+
+    public function testLabelInsideAnUnresolvedLabelIsReserved(): void
+    {
+        $result = $this->renderer->render($this->converter->parse("a[^ä] b[^see [^fn]\n\n[^ä]: t"));
+
+        $this->assertSame("a[^fn_2] b[^see [^fn]\n\n[^fn_2]: t\n", $result);
     }
 }

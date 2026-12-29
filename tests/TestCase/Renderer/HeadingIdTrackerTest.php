@@ -506,4 +506,11 @@ class HeadingIdTrackerTest extends TestCase
 
         $this->assertSame('s-2', $this->tracker->getIdForHeading($heading));
     }
+
+    public function testEscapedCharacterSeparatesWordsInTheId(): void
+    {
+        $html = (new DjotConverter())->convert('# a\\*b c');
+
+        $this->assertStringContainsString('<section id="a-b-c">', $html);
+    }
 }

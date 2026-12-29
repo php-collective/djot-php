@@ -139,6 +139,8 @@ class MarkdownRenderer implements RendererInterface
 
     protected SoftBreakMode $softBreakMode = SoftBreakMode::Newline;
 
+    protected bool $inLinkText = false;
+
     /**
      * Set how soft breaks are rendered
      *
@@ -169,7 +171,7 @@ class MarkdownRenderer implements RendererInterface
             $this->precedingListMarker, $this->renderedListMarker, $this->endsWithCode,
             $this->codeFollowsCode, $this->listDepth, $this->inBlockQuote,
             $this->attributeTitleBytes, $this->attributeTitleBudget, $this->inGfmTableCell,
-            $this->backtickOnLine,
+            $this->backtickOnLine, $this->inLinkText,
         ];
         $this->siblingBoundaries = new WeakMap();
         $this->footnoteLabels = $this->mapFootnoteLabels($document);
@@ -182,6 +184,7 @@ class MarkdownRenderer implements RendererInterface
         $this->inBlockQuote = false;
         $this->inGfmTableCell = false;
         $this->backtickOnLine = false;
+        $this->inLinkText = false;
         $this->attributeTitleBytes = 0;
         // The same bound as abbreviation expansion.
         $this->attributeTitleBudget = max(self::ABBREVIATION_BUDGET_BASE, self::ABBREVIATION_BUDGET_FACTOR * $document->getSourceLength());
@@ -194,7 +197,7 @@ class MarkdownRenderer implements RendererInterface
                 $this->precedingListMarker, $this->renderedListMarker, $this->endsWithCode,
                 $this->codeFollowsCode, $this->listDepth, $this->inBlockQuote,
                 $this->attributeTitleBytes, $this->attributeTitleBudget, $this->inGfmTableCell,
-                $this->backtickOnLine,
+                $this->backtickOnLine, $this->inLinkText,
             ] = $outer;
         }
 
@@ -565,13 +568,18 @@ class MarkdownRenderer implements RendererInterface
         $rows = [];
         $headerRow = null;
         $width = 0;
-        // Alignment per cell index of each row; the parser assigns alignment by cell index.
+        // Alignment per column of each row.
         $rowAlignments = [];
+        // Cells that reach into the next rows, by column: first column, end column, rows left.
+        $spans = [];
 
         foreach ($node->getChildren() as $child) {
             if ($child instanceof TableRow) {
                 $cells = [];
                 $alignmentsOfRow = [];
+                $column = 0;
+                $nextSpans = [];
+                $spanIndex = 0;
                 // The row is one line: a backtick in an earlier cell counts.
                 $rowBacktick = false;
 
@@ -590,16 +598,38 @@ class MarkdownRenderer implements RendererInterface
                         }
                         $this->endsWithCode = false;
                         $rowBacktick = $rowBacktick || $this->hasBacktick($content);
-                        $column = count($cells);
+                        // Columns taken from above come first. They are only written when a cell
+                        // follows, so a wide span costs nothing in the rows it covers.
+                        while (isset($spans[$spanIndex]) && $spans[$spanIndex][0] <= $column) {
+                            [$start, $end, $rowsLeft] = $spans[$spanIndex++];
+                            $column = max($column, $end);
+                            if ($rowsLeft > 1) {
+                                $nextSpans[] = [$start, $end, $rowsLeft - 1];
+                            }
+                        }
+                        for ($count = count($cells); $count < $column; $count++) {
+                            $cells[] = '';
+                        }
                         // GFM splits the row before inline parsing and turns every `\|` back into `|`.
                         $cells[] = $gfmTable ? str_replace('|', '\\|', $content) : $content;
-                        $alignmentsOfRow[] = $cell->getAlignment();
+                        $alignmentsOfRow[$column] = $cell->getAlignment();
+                        if ($cell->getRowspan() > 1) {
+                            $nextSpans[] = [$column, $column + $cell->getColspan(), $cell->getRowspan() - 1];
+                        }
                         // GFM has no spans: a spanned column becomes an empty cell, so later cells keep their column.
                         for ($span = 1; $span < $cell->getColspan(); $span++) {
                             $cells[] = '';
                         }
+                        $column = count($cells);
                     }
                 }
+                for ($spanCount = count($spans); $spanIndex < $spanCount; $spanIndex++) {
+                    [$start, $end, $rowsLeft] = $spans[$spanIndex];
+                    if ($rowsLeft > 1) {
+                        $nextSpans[] = [$start, $end, $rowsLeft - 1];
+                    }
+                }
+                $spans = $nextSpans;
 
                 $width = max($width, count($cells));
                 $rowAlignments[] = [$child->isHeader(), $alignmentsOfRow];
@@ -635,11 +665,10 @@ class MarkdownRenderer implements RendererInterface
     }
 
     /**
-     * Column alignments for the separator row, by cell index as the parser assigns
-     * them: the first body row that has a cell at an index sets it, the header fills
-     * indexes no body row has.
+     * Column alignments for the separator row: the first body row that has a cell at
+     * a column sets it, the header fills columns no body row has.
      *
-     * @param list<array{bool, list<string>}> $rows Header flag, alignment per cell index
+     * @param list<array{bool, array<int, string>}> $rows Header flag, alignment per column
      *
      * @return array<int, string>
      */
@@ -733,6 +762,11 @@ class MarkdownRenderer implements RendererInterface
             $label = (string)$label;
             $map[$label] = $label;
             $used[$this->footnoteLabelKey($label)] = true;
+            // The literal label may itself end in a reference, as in `[^see [^fn]`.
+            $nested = strrpos($label, '[^');
+            if ($nested !== false) {
+                $used[$this->footnoteLabelKey(substr($label, $nested + 2))] = true;
+            }
         }
         foreach (array_keys($labels) as $label) {
             $label = (string)$label;
@@ -981,9 +1015,37 @@ class MarkdownRenderer implements RendererInterface
         return $separator . $backticks . $content . $backticks;
     }
 
+    /**
+     * Whether plain link text has a bare URL and a character that is written with a backslash.
+     * Next to other markup the text stays as it is.
+     */
+    protected function hasEscapedUrl(Node $node): bool
+    {
+        $hasUrl = false;
+        $hasEscape = false;
+        foreach ($node->getChildren() as $child) {
+            if ($child instanceof Text) {
+                $hasUrl = $hasUrl || preg_match('~(?:https?|ftp)://|www\.~i', $child->getContent()) === 1;
+                $hasEscape = $hasEscape || strpbrk($child->getContent(), '\\`*_[]#~<') !== false;
+            } elseif ($child instanceof EscapedText) {
+                $hasEscape = true;
+            } elseif (!$child instanceof SoftBreak) {
+                return false;
+            }
+        }
+
+        return $hasUrl && $hasEscape;
+    }
+
     protected function renderLink(Link $node): string
     {
-        $text = $this->escapeCaret($this->renderChildren($node));
+        $outerLinkText = $this->inLinkText;
+        $this->inLinkText = $this->hasEscapedUrl($node);
+        try {
+            $text = $this->escapeCaret($this->renderChildren($node));
+        } finally {
+            $this->inLinkText = $outerLinkText;
+        }
         $url = UrlSafety::sanitize($node->getDestination() ?? '');
 
         if ($url === '' && $node instanceof Mention) {
@@ -1220,6 +1282,13 @@ class MarkdownRenderer implements RendererInterface
         // Escape special Markdown characters in text
         // But be careful not to over-escape
         $escaped = preg_replace('/([\\\\`*_\[\]#~])/', '\\\\$1', $text) ?? $text;
+
+        if ($this->inLinkText) {
+            // GFM readers autolink a bare URL in link text from its source, backslashes included.
+            // Without the autolink they decode a character reference in it.
+            $escaped = preg_replace('~(?<![A-Za-z0-9])(?:(?:https?|ftp)(?=://)|www(?=\.))~i', '$0\\\\', $escaped) ?? $escaped;
+            $escaped = preg_replace('/&(?=#?[A-Za-z0-9]+;)/', '\\\\&', $escaped) ?? $escaped;
+        }
 
         return preg_replace('/<(?=[A-Za-z\/!?])/', '\\\\<', $escaped) ?? $escaped;
     }

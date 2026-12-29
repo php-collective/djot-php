@@ -458,4 +458,27 @@ class HtmlToDjotRoundTripFixesTest extends TestCase
             $this->assertSame("```\nx\ny\n```\n", $djot);
         }
     }
+
+    public function testStraightQuoteInAHeadingStaysStraight(): void
+    {
+        $html = "<section id=\"don-t\">\n<h1>don't</h1>\n<p><a href=\"#don-t\">back</a></p>\n</section>\n";
+
+        $this->assertSame($html, (new DjotConverter())->convert((new HtmlToDjot())->convert($html)));
+    }
+
+    public function testCollapsedImageWithMarkupInTheAltKeepsAltAndSource(): void
+    {
+        foreach (['a*b*', '^cat', 'a--b', "it's"] as $alt) {
+            $djot = (new HtmlToDjot())->convert('<p><img alt="' . $alt . '" src="/u" data-djot-ref=""></p>');
+
+            $this->assertStringContainsString('<img alt="' . $alt . '" src="/u">', (new DjotConverter())->convert($djot));
+        }
+    }
+
+    public function testSameImageLabelWithAnotherSourceIsWrittenInline(): void
+    {
+        $djot = (new HtmlToDjot())->convert('<p><img alt="a" src="/1" data-djot-ref=""> <img alt="a" src="/2" data-djot-ref=""></p>');
+
+        $this->assertSame("![a][] ![a](/2)\n\n[a]: /1\n", $djot);
+    }
 }
