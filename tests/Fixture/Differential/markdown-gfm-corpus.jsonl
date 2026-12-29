@@ -419,7 +419,7 @@
 {"id":"9ec6b61cfd25","djot":"| h | i |\n|:-:|---|\n| {=x=}<https://e.x/a|b> | x |\n","markdown":"| h | i |\n| :---: | --- | --- |\n| <mark>x</mark>\\<https://e.x/a | b> | x |\n","gfm":"<p>| h | i | | :---: | --- | --- | | <mark>x</mark>&lt;https://e.x/a | b&gt; | x |</p>"}
 {"id":"11ac6b73ad47","djot":"[a|b](/a(b))\n","markdown":"[a|b](</a(b)>)\n","gfm":"<p><a href=\"/a(b)\">a|b</a></p>"}
 {"id":"c928e66a2eed","djot":"> ![i](/a\\(b)\n","markdown":"> ![i](</a(b>)\n","gfm":"<blockquote><p><img alt=\"i\" src=\"/a(b\"></p></blockquote>"}
-{"id":"140733940952","djot":"> +{=a|b=}\n","markdown":"> +<mark>a|b</mark>\n","gfm":"<blockquote><p>+<mark>a|b</mark></p></blockquote>"}
+{"id":"140733940952","djot":"> +{=a|b=}\n","markdown":"> \\+<mark>a|b</mark>\n","gfm":"<blockquote><p>+<mark>a|b</mark></p></blockquote>"}
 {"id":"cf81419eeaf3","djot":"- x\n\n  | _a|b_ |\n  |---|\n  | y |\n","markdown":"- x\n\n  | \\_a | b\\_ |\n  | --- |\n  | y |\n","gfm":"<ul><li><p>x</p><p>| _a | b_ | | --- | | y |</p></li></ul>"}
 {"id":"737548ea634f","djot":"- ^a|b^<https://e.x/(a)>\n- x\n\n- `[x](y)`\n- x\n","markdown":"- <sup>a|b</sup>[https://e.x/(a)](<https://e.x/(a)>)\n- x\n- `[x](y)`\n- x\n","gfm":"<ul><li><sup>a|b</sup><a href=\"https://e.x/(a)\">https://e.x/(a)</a></li><li>x</li><li><code>[x](y)</code></li><li>x</li></ul>"}
 {"id":"c1eb742e7822","djot":"x[^fn] y[^Ä]\n\n[^fn]: one\n\n[^Ä]: two\n","markdown":"x[^fn] y[^fn_2]\n\n[^fn]: one\n[^fn_2]: two\n","gfm":"<p>x<fn>one</fn> y<fn>two</fn></p>"}
@@ -473,7 +473,7 @@
 {"id":"24be67ad0690","djot":"1234567890. \"q\"\n1234567891. x\n","markdown":"<ol start=\"1234567890\">\n<li>\n\n“q”\n\n</li>\n<li>\n\nx\n\n</li>\n</ol>\n","gfm":"<ol start=\"1234567890\"><li>“q”</li><li>x</li></ol>"}
 {"id":"91f1aaec8dc0","djot":"1234567890. \\`x^a|b^\n1234567891. x\n","markdown":"<ol start=\"1234567890\">\n<li>\n\n\\`x<sup>a|b</sup>\n\n</li>\n<li>\n\nx\n\n</li>\n</ol>\n","gfm":"<ol start=\"1234567890\"><li>`x<sup>a|b</sup></li><li>x</li></ol>"}
 {"id":"259ab3c7863e","djot":"| h | i |\n|:-:|---|\n| ~x~ | x |\n","markdown":"| h | i |\n| :---: | --- |\n| <sub>x</sub> | x |\n","gfm":"<table><tr><th align=\"center\">h</th><th>i</th></tr><tr><td align=\"center\"><sub>x</sub></td><td>x</td></tr></table>"}
-{"id":"69494e8cec77","djot":"x[^n]\n\n[^n]: a\\\\b\n\n- [x] *a|b*\n- x\n","markdown":"x[^n]\n\n- [x] **a|b**\n\n- x\n\n[^n]: a\\\\b\n","gfm":"<p>x<fn>a\\b</fn></p><ul><li><input checked> <strong>a|b</strong></li></ul><ul><li>x</li></ul>"}
+{"id":"69494e8cec77","djot":"x[^n]\n\n[^n]: a\\\\b\n\n- [x] *a|b*\n- x\n","markdown":"x[^n]\n\n- [x] **a|b**\n\n* x\n\n[^n]: a\\\\b\n","gfm":"<p>x<fn>a\\b</fn></p><ul><li><input checked> <strong>a|b</strong></li></ul><ul><li>x</li></ul>"}
 {"id":"adf917b75cbe","djot":"x[^n]\n\n[^n]: y\n\n    a\\|b \\`x\n\n    z\n","markdown":"x[^n]\n\n[^n]: y\n\n    a\\|b \\`x\n\n    z\n","gfm":"<p>x<fn><p>y</p><p>a|b `x</p><p>z</p></fn></p>"}
 {"id":"7b49ecd1ec67","djot":"x[^n]\n\n[^n]: y\n\n    a\\\\b_x_\n\n    z\n","markdown":"x[^n]\n\n[^n]: y\n\n    a\\\\b*x*\n\n    z\n","gfm":"<p>x<fn><p>y</p><p>a\\b<em>x</em></p><p>z</p></fn></p>"}
 {"id":"5d43c0f1c0a9","djot":"![i](/a b){title=\"(t)\"}\n","markdown":"![i](</a b> \"(t)\")\n","gfm":"<p><img alt=\"i\" src=\"/a b\" title=\"(t)\"></p>"}
@@ -659,7 +659,7 @@
 {"id":"5a5719459e6d","djot":"# <https://e.x/a)b>`` ` ``\n","markdown":"# [https://e.x/a)b](<https://e.x/a)b>)`` ` ``\n","gfm":"<h1><a href=\"https://e.x/a)b\">https://e.x/a)b</a><code>`</code></h1>"}
 {"id":"97af4e458f99","djot":"- x\n\n  | foo bar |\n  |---|\n  | y |\n\n| h | i |\n|--:|---|\n| [x:](/a(b)){title=\"a|b\"} | x |\n","markdown":"- x\n\n  | foo bar |\n  | --- |\n  | y |\n\n| h | i |\n| ---: | --- | --- |\n| [x:](</a(b)>){title=“a | b” | x |\n","gfm":"<ul><li>x<table><tr><th>foo bar</th></tr><tr><td>y</td></tr></table></li></ul><p>| h | i | | ---: | --- | --- | | <a href=\"/a(b)\">x:</a>{title=“a | b” | x |</p>"}
 {"id":"6caf7534d286","djot":"3) [x](/a|b){title=\"(t)\"}^a|b^\n","markdown":"3) [x](/a|b \"(t)\")<sup>a|b</sup>\n","gfm":"<ol start=\"3\"><li><a href=\"/a|b\" title=\"(t)\">x</a><sup>a|b</sup></li></ol>"}
-{"id":"e6cf0b5fe9d8","djot":"x[^n]\n\n[^n]: +`` ` ``\n","markdown":"x[^n]\n\n[^n]: +`` ` ``\n","gfm":"<p>x<fn>+<code>`</code></fn></p>"}
+{"id":"e6cf0b5fe9d8","djot":"x[^n]\n\n[^n]: +`` ` ``\n","markdown":"x[^n]\n\n[^n]: \\+`` ` ``\n","gfm":"<p>x<fn>+<code>`</code></fn></p>"}
 {"id":"daa9f66b52e2","djot":"| _a|b_[a|b](/a|b) | i |\n|---|:--|\n| x | y |\n","markdown":"| \\_a | b\\_\\[a | b\\](/a | b) | i |\n| --- | :--- |\n| x | y |\n","gfm":"<p>| _a | b_[a | b](/a | b) | i | | --- | :--- | | x | y |</p>"}
 {"id":"948966c02556","djot":"- x\n\n  + \\*x\n","markdown":"- x\n\n  + \\*x\n","gfm":"<ul><li>x<ul><li>*x</li></ul></li></ul>"}
 {"id":"263e72a164c0","djot":"| `a*b` \\|x | i |\n|---|---|\n| x | y |\n","markdown":"| `a*b` \\|x | i |\n| --- | --- |\n| x | y |\n","gfm":"<table><tr><th><code>a*b</code> |x</th><th>i</th></tr><tr><td>x</td><td>y</td></tr></table>"}
@@ -682,7 +682,7 @@
 {"id":"0cd44f8076ae","djot":"# ~x~\n","markdown":"# <sub>x</sub>\n","gfm":"<h1><sub>x</sub></h1>"}
 {"id":"f31720205704","djot":"`|`_x_\n","markdown":"`|`*x*\n","gfm":"<p><code>|</code><em>x</em></p>"}
 {"id":"ea2dd5428197","djot":"- x\n- x\n","markdown":"- x\n- x\n","gfm":"<ul><li>x</li><li>x</li></ul>"}
-{"id":"8294515ddb25","djot":"+\\[x\n","markdown":"+\\[x\n","gfm":"<p>+[x</p>"}
+{"id":"8294515ddb25","djot":"+\\[x\n","markdown":"\\+\\[x\n","gfm":"<p>+[x</p>"}
 {"id":"196c1ff506ac","djot":"> [a|b](/a|b)\n","markdown":"> [a|b](/a|b)\n","gfm":"<blockquote><p><a href=\"/a|b\">a|b</a></p></blockquote>"}
 {"id":"c9ed74650297","djot":"1. a_b[a|b](/a'b){title=\"a\\\\b\"}\n\n2. x\n","markdown":"1. a\\_b[a|b](/a'b \"a\\\\b\")\n2. x\n","gfm":"<ol><li>a_b<a href=\"/a&#039;b\" title=\"a\\b\">a|b</a></li><li>x</li></ol>"}
 {"id":"2091eba39c4f","djot":"- x\n\n  + a_b~x~\n","markdown":"- x\n\n  + a\\_b<sub>x</sub>\n","gfm":"<ul><li>x<ul><li>a_b<sub>x</sub></li></ul></li></ul>"}
@@ -696,7 +696,7 @@
 {"id":"8ced82b357d0","djot":"- [a b](/a(b))\n- x\n\n| h | i |\n|:-:|---|\n| _a b_a & b | x |\n","markdown":"- [a b](</a(b)>)\n- x\n\n| h | i |\n| :---: | --- |\n| *a b*a & b | x |\n","gfm":"<ul><li><a href=\"/a(b)\">a b</a></li><li>x</li></ul><table><tr><th align=\"center\">h</th><th>i</th></tr><tr><td align=\"center\"><em>a b</em>a &amp; b</td><td>x</td></tr></table>"}
 {"id":"8d07d183cad8","djot":"- ![](/a\\(b)[_a b_]{k=v}\n- x\n","markdown":"- ![](</a(b>)*a b*\n- x\n","gfm":"<ul><li><img src=\"/a(b\"><em>a b</em></li><li>x</li></ul>"}
 {"id":"0a67a029e300","djot":"# \\*x`a\\\\|b`\n","markdown":"# \\*x`a\\\\|b`\n","gfm":"<h1>*x<code>a\\\\|b</code></h1>"}
-{"id":"f205e6e9ca6f","djot":"- +[x](/a\\\\\\)b){title=\"a\\\\\"}\n- x\n","markdown":"- +[x](</a\\\\)b> \"a\\\\\")\n- x\n","gfm":"<ul><li>+<a href=\"/a\\)b\" title=\"a\\\">x</a></li><li>x</li></ul>"}
+{"id":"f205e6e9ca6f","djot":"- +[x](/a\\\\\\)b){title=\"a\\\\\"}\n- x\n","markdown":"- \\+[x](</a\\\\)b> \"a\\\\\")\n- x\n","gfm":"<ul><li>+<a href=\"/a\\)b\" title=\"a\\\">x</a></li><li>x</li></ul>"}
 {"id":"45e2d564bbba","djot":"# ![a b](https://e.x/?a=1&b=2)\n","markdown":"# ![a b](https://e.x/?a=1&b=2)\n","gfm":"<h1><img alt=\"a b\" src=\"https://e.x/?a=1&amp;b=2\"></h1>"}
 {"id":"9f77a25ed76e","djot":"- x\n\n  + a\\\\\n","markdown":"- x\n\n  + a\\\\\n","gfm":"<ul><li>x<ul><li>a\\</li></ul></li></ul>"}
 {"id":"68ed6a6e5c8f","djot":"x[^SS] y[^A]\n\n[^SS]: one\n\n[^A]: two\n","markdown":"x[^SS] y[^A]\n\n[^SS]: one\n[^A]: two\n","gfm":"<p>x<fn>one</fn> y<fn>two</fn></p>"}
@@ -751,7 +751,7 @@
 {"id":"53c99375e8eb","djot":"> #\n","markdown":"> #\n","gfm":"<blockquote><h1></h1></blockquote>"}
 {"id":"414bf3bbf0bd","djot":"x[^x] y[^ß]\n\n[^x]: one\n\n[^ß]: two\n","markdown":"x[^x] y[^fn]\n\n[^x]: one\n[^fn]: two\n","gfm":"<p>x<fn>one</fn> y<fn>two</fn></p>"}
 {"id":"d7909d45e2d2","djot":"- x\n- x\n\n| h | i |\n|:--|---|\n| (y | x |\n","markdown":"- x\n- x\n\n| h | i |\n| :--- | --- |\n| (y | x |\n","gfm":"<ul><li>x</li><li>x</li></ul><table><tr><th align=\"left\">h</th><th>i</th></tr><tr><td align=\"left\">(y</td><td>x</td></tr></table>"}
-{"id":"d0a948f2648e","djot":"- x\n\n  + *a|b*_a b_\n\n| h | i |\n|--:|---|\n| a\\\\|b _x_ | x |\n","markdown":"- x\n\n  + **a|b***a b*\n\n| h | i |\n| ---: | --- |\n| a\\\\|b *x* | x |\n","gfm":"<ul><li>x<ul><li><strong>a|b</strong><em>a b</em></li></ul></li></ul><table><tr><th align=\"right\">h</th><th>i</th></tr><tr><td align=\"right\">a|b <em>x</em></td><td>x</td></tr></table>"}
+{"id":"d0a948f2648e","djot":"- x\n\n  + *a|b*_a b_\n\n| h | i |\n|--:|---|\n| a\\\\|b _x_ | x |\n","markdown":"- x\n\n  + <strong>a|b</strong><em>a b</em>\n\n| h | i |\n| ---: | --- |\n| a\\\\|b *x* | x |\n","gfm":"<ul><li>x<ul><li><strong>a|b</strong><em>a b</em></li></ul></li></ul><table><tr><th align=\"right\">h</th><th>i</th></tr><tr><td align=\"right\">a|b <em>x</em></td><td>x</td></tr></table>"}
 {"id":"1b17bf5fb136","djot":"- (y\n- x\n","markdown":"- (y\n- x\n","gfm":"<ul><li>(y</li><li>x</li></ul>"}
 {"id":"cc1d1cd873ad","djot":"| h | i |\n|:-:|---|\n| x~y + | x |\n\n\\{x\n","markdown":"| h | i |\n| :---: | --- |\n| x\\~y + | x |\n\n\\{x\n","gfm":"<table><tr><th align=\"center\">h</th><th>i</th></tr><tr><td align=\"center\">x~y +</td><td>x</td></tr></table><p>{x</p>"}
 {"id":"e7d0ec7cc083","djot":"# [*a b*]{.c}\n","markdown":"# **a b**\n","gfm":"<h1><strong>a b</strong></h1>"}
@@ -1056,7 +1056,7 @@
 {"id":"719682f834c0","djot":"x[^n]\n\n[^n]: _a|b_ [a b](/a\\\\\\)b)\n","markdown":"x[^n]\n\n[^n]: *a|b* [a b](</a\\\\)b>)\n","gfm":"<p>x<fn><em>a|b</em> <a href=\"/a\\)b\">a b</a></fn></p>"}
 {"id":"dd4086d1dbad","djot":"| h | i |\n|--:|---|\n| [a b](/a\"b){title=\"a\\\\b\"} | x |\n","markdown":"| h | i |\n| ---: | --- |\n| [a b](/a\"b \"a\\\\b\") | x |\n","gfm":"<table><tr><th align=\"right\">h</th><th>i</th></tr><tr><td align=\"right\"><a href=\"/a&quot;b\" title=\"a\\b\">a b</a></td><td>x</td></tr></table>"}
 {"id":"d85fb8c60923","djot":"# <https://e.x/a\\\\>\n","markdown":"# [https\\://e.x/a\\\\\\\\](<https://e.x/a\\\\\\\\>)\n","gfm":"<h1><a href=\"https://e.x/a\\\\\">https://e.x/a\\\\</a></h1>"}
-{"id":"160a762cbb9d","djot":"3) *a b**x*\n","markdown":"3) **a b****x**\n","gfm":"<ol start=\"3\"><li><strong>a b****x</strong></li></ol>"}
+{"id":"160a762cbb9d","djot":"3) *a b**x*\n","markdown":"3) <strong>a b</strong><strong>x</strong>\n","gfm":"<ol start=\"3\"><li><strong>a b</strong><strong>x</strong></li></ol>"}
 {"id":"c52725ef1e31","djot":"1. {+a|b+}\n\n2. x\n","markdown":"1. <ins>a|b</ins>\n2. x\n","gfm":"<ol><li><ins>a|b</ins></li><li>x</li></ol>"}
 {"id":"ea7152e4e000","djot":"- `a\\|b` `a*b`\n- x\n","markdown":"- `a\\|b` `a*b`\n- x\n","gfm":"<ul><li><code>a\\|b</code> <code>a*b</code></li><li>x</li></ul>"}
 {"id":"63ec7dbcd0e1","djot":"1. {x}\n\n2. x\n","markdown":"1. \n2. x\n","gfm":"<ol><li></li><li>x</li></ol>"}
@@ -1104,7 +1104,7 @@
 {"id":"b49ce14bc7a7","djot":"1. [a\\|b](/a\"b)\n\n2. x\n","markdown":"1. [a\\|b](/a\"b)\n2. x\n","gfm":"<ol><li><a href=\"/a&quot;b\">a|b</a></li><li>x</li></ol>"}
 {"id":"a3c0ba97b7f0","djot":"x[^A B] y[^A]\n\n[^A B]: one\n\n[^A]: two\n","markdown":"x[^A_B] y[^A]\n\n[^A_B]: one\n[^A]: two\n","gfm":"<p>x<fn>one</fn> y<fn>two</fn></p>"}
 {"id":"2ec585f6154c","djot":"\\|x\n","markdown":"\\|x\n","gfm":"<p>|x</p>"}
-{"id":"5b7997a9ac91","djot":"- x\n\n  | `[x](y)` |\n  |---|\n  | y |\n\n[+]{.c} [a b](/a\\\\|b)\n","markdown":"- x\n\n  | `[x](y)` |\n  | --- |\n  | y |\n\n+ [a b](</a\\\\|b>)\n","gfm":"<ul><li>x<table><tr><th><code>[x](y)</code></th></tr><tr><td>y</td></tr></table></li></ul><ul><li><a href=\"/a\\|b\">a b</a></li></ul>"}
+{"id":"5b7997a9ac91","djot":"- x\n\n  | `[x](y)` |\n  |---|\n  | y |\n\n[+]{.c} [a b](/a\\\\|b)\n","markdown":"- x\n\n  | `[x](y)` |\n  | --- |\n  | y |\n\n\\+ [a b](</a\\\\|b>)\n","gfm":"<ul><li>x<table><tr><th><code>[x](y)</code></th></tr><tr><td>y</td></tr></table></li></ul><p>+ <a href=\"/a\\|b\">a b</a></p>"}
 {"id":"238d6b66e5ae","djot":"# [(y]{k=v}_a b_\n","markdown":"# (y*a b*\n","gfm":"<h1>(y<em>a b</em></h1>"}
 {"id":"7cb320606e5b","djot":"1234567890. 1*2\n1234567891. x\n\nx}\n","markdown":"<ol start=\"1234567890\">\n<li>\n\n1\\*2\n\n</li>\n<li>\n\nx\n\n</li>\n</ol>\n\nx}\n","gfm":"<ol start=\"1234567890\"><li>1*2</li><li>x</li></ol><p>x}</p>"}
 {"id":"df03e317495b","djot":"x[^SS] y[^A B]\n\n[^SS]: one\n\n[^A B]: two\n","markdown":"x[^SS] y[^A_B]\n\n[^SS]: one\n[^A_B]: two\n","gfm":"<p>x<fn>one</fn> y<fn>two</fn></p>"}
@@ -1150,8 +1150,8 @@
 {"id":"225901398017","djot":"- x\n\n  + <https://e.x/a|b>\n","markdown":"- x\n\n  + [https://e.x/a|b](https://e.x/a|b)\n","gfm":"<ul><li>x<ul><li><a href=\"https://e.x/a|b\">https://e.x/a|b</a></li></ul></li></ul>"}
 {"id":"854a97100ad7","djot":"1234567890. [x](/a\\)b)\n1234567891. x\n","markdown":"<ol start=\"1234567890\">\n<li>\n\n[x](</a)b>)\n\n</li>\n<li>\n\nx\n\n</li>\n</ol>\n","gfm":"<ol start=\"1234567890\"><li><a href=\"/a)b\">x</a></li><li>x</li></ol>"}
 {"id":"623d2205063c","djot":"[`a\\`]{k=v} \\\\x\n\n[1*2]{.c} [a|b](/u){title=\"a\\\\\"}\n","markdown":"`a\\` \\\\x\n\n1\\*2 [a|b](/u \"a\\\\\")\n","gfm":"<p><code>a\\</code> \\x</p><p>1*2 <a href=\"/u\" title=\"a\\\">a|b</a></p>"}
-{"id":"2342805f569f","djot":"- x\n\n  | 1*2 |\n  |---|\n  | y |\n\n- [%]{k=v}\n- x\n","markdown":"- x\n\n  | 1\\*2 |\n  | --- |\n  | y |\n\n- [ ] \n\n- x\n","gfm":"<ul><li>x<table><tr><th>1*2</th></tr><tr><td>y</td></tr></table></li></ul><ul><li><input></li></ul><ul><li>x</li></ul>"}
-{"id":"7ee0fd334ed3","djot":"x[^n]\n\n[^n]: +{=a|b=}\n","markdown":"x[^n]\n\n[^n]: +<mark>a|b</mark>\n","gfm":"<p>x<fn>+<mark>a|b</mark></fn></p>"}
+{"id":"2342805f569f","djot":"- x\n\n  | 1*2 |\n  |---|\n  | y |\n\n- [%]{k=v}\n- x\n","markdown":"- x\n\n  | 1\\*2 |\n  | --- |\n  | y |\n\n* [ ] \n\n- x\n","gfm":"<ul><li>x<table><tr><th>1*2</th></tr><tr><td>y</td></tr></table></li></ul><ul><li><input></li></ul><ul><li>x</li></ul>"}
+{"id":"7ee0fd334ed3","djot":"x[^n]\n\n[^n]: +{=a|b=}\n","markdown":"x[^n]\n\n[^n]: \\+<mark>a|b</mark>\n","gfm":"<p>x<fn>+<mark>a|b</mark></fn></p>"}
 {"id":"30b00f6fddba","djot":"x[^n]\n\n[^n]: [x] [_x_](/a\\\\|b)\n","markdown":"x[^n]\n\n[^n]: \\[x\\] [*x*](</a\\\\|b>)\n","gfm":"<p>x<fn>[x] <a href=\"/a\\|b\"><em>x</em></a></fn></p>"}
 {"id":"358ee53bf7e9","djot":"1. `a*b`\n\n2. x\n","markdown":"1. `a*b`\n2. x\n","gfm":"<ol><li><code>a*b</code></li><li>x</li></ol>"}
 {"id":"a8726f4a8f71","djot":"- x\n\n  | [a b](/a\\\\|b){title=\"a \\\"q\\\"\"} |\n  |---|\n  | y |\n","markdown":"- x\n\n  | [a b](/a\\|b \"a \\\"q\\\"\") |\n  | --- |\n  | y |\n","gfm":"<ul><li>x<table><tr><th><a href=\"/a|b\" title=\"a &quot;q&quot;\">a b</a></th></tr><tr><td>y</td></tr></table></li></ul>"}
@@ -1168,7 +1168,7 @@
 {"id":"db2bb1291281","djot":"| h | i |\n|--:|---|\n| x}[a|b](/a b) | x |\n","markdown":"| h | i |\n| ---: | --- | --- |\n| x}\\[a | b\\](/a b) | x |\n","gfm":"<p>| h | i | | ---: | --- | --- | | x}[a | b](/a b) | x |</p>"}
 {"id":"c555367d7373","djot":"| x | i |\n|---|---|\n| x | y |\n","markdown":"| x | i |\n| --- | --- |\n| x | y |\n","gfm":"<table><tr><th>x</th><th>i</th></tr><tr><td>x</td><td>y</td></tr></table>"}
 {"id":"057cd19867fa","djot":"- x\n\n  + <https://e.x/a> <https://e.x/a)b>\n","markdown":"- x\n\n  + [https://e.x/a](https://e.x/a) [https://e.x/a)b](<https://e.x/a)b>)\n","gfm":"<ul><li>x<ul><li><a href=\"https://e.x/a\">https://e.x/a</a> <a href=\"https://e.x/a)b\">https://e.x/a)b</a></li></ul></li></ul>"}
-{"id":"5bf446a4ac20","djot":"| h | i |\n|:-:|---|\n| [x](/a\\(b){title=\"a\\\\b\"} `|` | x |\n\n> _a b__a|b_\n","markdown":"| h | i |\n| :---: | --- |\n| [x](</a(b> \"a\\\\b\") `\\|` | x |\n\n> *a b**a|b*\n","gfm":"<table><tr><th align=\"center\">h</th><th>i</th></tr><tr><td align=\"center\"><a href=\"/a(b\" title=\"a\\b\">x</a> <code>|</code></td><td>x</td></tr></table><blockquote><p><em>a b**a|b</em></p></blockquote>"}
+{"id":"5bf446a4ac20","djot":"| h | i |\n|:-:|---|\n| [x](/a\\(b){title=\"a\\\\b\"} `|` | x |\n\n> _a b__a|b_\n","markdown":"| h | i |\n| :---: | --- |\n| [x](</a(b> \"a\\\\b\") `\\|` | x |\n\n> <em>a b</em><em>a|b</em>\n","gfm":"<table><tr><th align=\"center\">h</th><th>i</th></tr><tr><td align=\"center\"><a href=\"/a(b\" title=\"a\\b\">x</a> <code>|</code></td><td>x</td></tr></table><blockquote><p><em>a b</em><em>a|b</em></p></blockquote>"}
 {"id":"2808036d0f1f","djot":"3) ``  `  ``\n","markdown":"3) ``   `   ``\n","gfm":"<ol start=\"3\"><li><code>  `  </code></li></ol>"}
 {"id":"74a1577622d7","djot":"x[^x-2] y[^fn_2]\n\n[^x-2]: one\n\n[^fn_2]: two\n","markdown":"x[^x-2] y[^fn_2]\n\n[^x-2]: one\n[^fn_2]: two\n","gfm":"<p>x<fn>one</fn> y<fn>two</fn></p>"}
 {"id":"ab47e74b7f53","djot":"- x\n\n  + x: [a b](/a\\\\\\)b){title=\"a \\\"q\\\"\"}\n","markdown":"- x\n\n  + x: [a b](</a\\\\)b> \"a \\\"q\\\"\")\n","gfm":"<ul><li>x<ul><li>x: <a href=\"/a\\)b\" title=\"a &quot;q&quot;\">a b</a></li></ul></li></ul>"}
@@ -1273,7 +1273,7 @@
 {"id":"956fa394859d","djot":"# x) <https://e.x/a>\n","markdown":"# x) [https://e.x/a](https://e.x/a)\n","gfm":"<h1>x) <a href=\"https://e.x/a\">https://e.x/a</a></h1>"}
 {"id":"60ab6e3e822d","djot":"[%]{k=v}\n\n- [_x_](/a|b)\n- x\n","markdown":"%\n\n- [*x*](/a|b)\n- x\n","gfm":"<p>%</p><ul><li><a href=\"/a|b\"><em>x</em></a></li><li>x</li></ul>"}
 {"id":"b0a485c94d14","djot":"[`a\\|b`](/a>b)[a b](https://e.x/?a=1&b=2){title=\"a\\\\b\"}\n","markdown":"[`a\\|b`](</a\\>b>)[a b](https://e.x/?a=1&b=2 \"a\\\\b\")\n","gfm":"<p><a href=\"/a&gt;b\"><code>a\\|b</code></a><a href=\"https://e.x/?a=1&amp;b=2\" title=\"a\\b\">a b</a></p>"}
-{"id":"eae868458380","djot":"- [x] `a\\\\|b`\n- x\n","markdown":"- [x] `a\\\\|b`\n\n- x\n","gfm":"<ul><li><input checked> <code>a\\\\|b</code></li></ul><ul><li>x</li></ul>"}
+{"id":"eae868458380","djot":"- [x] `a\\\\|b`\n- x\n","markdown":"- [x] `a\\\\|b`\n\n* x\n","gfm":"<ul><li><input checked> <code>a\\\\|b</code></li></ul><ul><li>x</li></ul>"}
 {"id":"638be7893224","djot":"1. `c|d`_a|b_\n\n2. x\n\na|b x)\n","markdown":"1. `c|d`*a|b*\n2. x\n\na|b x)\n","gfm":"<ol><li><code>c|d</code><em>a|b</em></li><li>x</li></ol><p>a|b x)</p>"}
 {"id":"d9bd6f3e1bc4","djot":"- x\n\n  | ![a b](/a(b)) |\n  |---|\n  | y |\n","markdown":"- x\n\n  | ![a b](</a(b)>) |\n  | --- |\n  | y |\n","gfm":"<ul><li>x<table><tr><th><img alt=\"a b\" src=\"/a(b)\"></th></tr><tr><td>y</td></tr></table></li></ul>"}
 {"id":"1a71faf0e189","djot":"> <me@e.x>\n","markdown":"> [me@e.x](mailto:me@e.x)\n","gfm":"<blockquote><p><a href=\"mailto:me@e.x\">me@e.x</a></p></blockquote>"}
@@ -1361,7 +1361,7 @@
 {"id":"cbb62730d1a8","djot":"- x\n\n  + a|b\n\n- a\\\\|b\n- x\n","markdown":"- x\n\n  + a|b\n- a\\\\|b\n- x\n","gfm":"<ul><li>x<ul><li>a|b</li></ul></li><li>a\\|b</li><li>x</li></ul>"}
 {"id":"6c7be1b28080","djot":"- [x](/a\"b)`c`\n- x\n","markdown":"- [x](/a\"b)`c`\n- x\n","gfm":"<ul><li><a href=\"/a&quot;b\">x</a><code>c</code></li><li>x</li></ul>"}
 {"id":"ef8113bf50ba","djot":"1. \\*x\n\n2. x\n","markdown":"1. \\*x\n2. x\n","gfm":"<ol><li>*x</li><li>x</li></ol>"}
-{"id":"ab11a7dfb357","djot":"x[^n]\n\n[^n]: y\n\n    _x_*x*\n\n    z\n","markdown":"x[^n]\n\n[^n]: y\n\n    *x***x**\n\n    z\n","gfm":"<p>x<fn><p>y</p><p><em>x</em><strong>x</strong></p><p>z</p></fn></p>"}
+{"id":"ab11a7dfb357","djot":"x[^n]\n\n[^n]: y\n\n    _x_*x*\n\n    z\n","markdown":"x[^n]\n\n[^n]: y\n\n    <em>x</em><strong>x</strong>\n\n    z\n","gfm":"<p>x<fn><p>y</p><p><em>x</em><strong>x</strong></p><p>z</p></fn></p>"}
 {"id":"6faf3261fa3c","djot":"x[^n]\n\n[^n]: y\n\n    `x  y` _a|b_\n\n    z\n","markdown":"x[^n]\n\n[^n]: y\n\n    `x  y` *a|b*\n\n    z\n","gfm":"<p>x<fn><p>y</p><p><code>x  y</code> <em>a|b</em></p><p>z</p></fn></p>"}
 {"id":"27a1c96fe060","djot":"- x\n\n  | a\\\\ |\n  |---|\n  | y |\n","markdown":"- x\n\n  | a\\\\ |\n  | --- |\n  | y |\n","gfm":"<ul><li>x<table><tr><th>a\\</th></tr><tr><td>y</td></tr></table></li></ul>"}
 {"id":"b963363264f0","djot":"| h | i |\n|:--|---|\n| #[`a\\|b`]{#i} | x |\n","markdown":"| h | i |\n| :--- | --- |\n| \\#`a\\|b` | x |\n","gfm":"<table><tr><th align=\"left\">h</th><th>i</th></tr><tr><td align=\"left\">#<code>a|b</code></td><td>x</td></tr></table>"}
@@ -1382,7 +1382,7 @@
 {"id":"c7b83914a77e","djot":"3) ` x ` [a & b](/a\\(b)\n","markdown":"3) `  x  ` [a & b](</a(b>)\n","gfm":"<ol start=\"3\"><li><code> x </code> <a href=\"/a(b\">a &amp; b</a></li></ol>"}
 {"id":"ded27a4c78d2","djot":"- [x](/a\"b){title=\"it's\"}\n- x\n","markdown":"- [x](/a\"b \"it's\")\n- x\n","gfm":"<ul><li><a href=\"/a&quot;b\" title=\"it&#039;s\">x</a></li><li>x</li></ul>"}
 {"id":"0e183f415907","djot":"[a|b](/a\\\\|b)\n\n| h | i |\n|---|---|\n| [x)]{.c} | x |\n","markdown":"[a|b](</a\\\\|b>)\n\n| h | i |\n| --- | --- |\n| x) | x |\n","gfm":"<p><a href=\"/a\\|b\">a|b</a></p><table><tr><th>h</th><th>i</th></tr><tr><td>x)</td><td>x</td></tr></table>"}
-{"id":"380edb6bd5e4","djot":"+*a b*\n","markdown":"+**a b**\n","gfm":"<p>+<strong>a b</strong></p>"}
+{"id":"380edb6bd5e4","djot":"+*a b*\n","markdown":"\\+**a b**\n","gfm":"<p>+<strong>a b</strong></p>"}
 {"id":"1ee395f494bc","djot":"1234567890. [x](/a\\\\|b)\n1234567891. x\n","markdown":"<ol start=\"1234567890\">\n<li>\n\n[x](</a\\\\|b>)\n\n</li>\n<li>\n\nx\n\n</li>\n</ol>\n","gfm":"<ol start=\"1234567890\"><li><a href=\"/a\\|b\">x</a></li><li>x</li></ol>"}
 {"id":"d3bccad922de","djot":"- x\n\n  + `|`\n","markdown":"- x\n\n  + `|`\n","gfm":"<ul><li>x<ul><li><code>|</code></li></ul></li></ul>"}
 {"id":"c3cc4ed391ac","djot":"x[^fn_2] y[^fn_2]\n\n[^fn_2]: one\n\n[^fn_2]: two\n","markdown":"x[^fn_2] y[^fn_2]\n\n[^fn_2]: two\n","gfm":"<p>x<fn>two</fn> y<fn>two</fn></p>"}
@@ -1468,7 +1468,7 @@
 {"id":"72244d018842","djot":"x[^n]\n\n[^n]: ![a b](/a b) _a|b_\n","markdown":"x[^n]\n\n[^n]: ![a b](</a b>) *a|b*\n","gfm":"<p>x<fn><img alt=\"a b\" src=\"/a b\"> <em>a|b</em></fn></p>"}
 {"id":"6110d17c1db8","djot":"3) a\\\\b\n","markdown":"3) a\\\\b\n","gfm":"<ol start=\"3\"><li>a\\b</li></ol>"}
 {"id":"3f9c65475540","djot":"x[^n]\n\n[^n]: a & b![i](/a*b_c)\n","markdown":"x[^n]\n\n[^n]: a & b![i](/a*b_c)\n","gfm":"<p>x<fn>a &amp; b<img alt=\"i\" src=\"/a*b_c\"></fn></p>"}
-{"id":"05c5dfbd7d36","djot":"1. *x*_a b_\n\n2. x\n\n> (y\n","markdown":"1. **x***a b*\n2. x\n\n> (y\n","gfm":"<ol><li><strong>x</strong><em>a b</em></li><li>x</li></ol><blockquote><p>(y</p></blockquote>"}
+{"id":"05c5dfbd7d36","djot":"1. *x*_a b_\n\n2. x\n\n> (y\n","markdown":"1. <strong>x</strong><em>a b</em>\n2. x\n\n> (y\n","gfm":"<ol><li><strong>x</strong><em>a b</em></li><li>x</li></ol><blockquote><p>(y</p></blockquote>"}
 {"id":"f29a58c094e3","djot":"1234567890. a\\|b `[x](y)`\n1234567891. x\n\n> *a b*\n","markdown":"<ol start=\"1234567890\">\n<li>\n\na\\|b `[x](y)`\n\n</li>\n<li>\n\nx\n\n</li>\n</ol>\n\n> **a b**\n","gfm":"<ol start=\"1234567890\"><li>a|b <code>[x](y)</code></li><li>x</li></ol><blockquote><p><strong>a b</strong></p></blockquote>"}
 {"id":"39c7baf0e129","djot":"- x\n\n  + {+a|b+}\n\n- _a b_\n- x\n","markdown":"- x\n\n  + <ins>a|b</ins>\n- *a b*\n- x\n","gfm":"<ul><li>x<ul><li><ins>a|b</ins></li></ul></li><li><em>a b</em></li><li>x</li></ul>"}
 {"id":"5dbdd579c3fa","djot":"> \\*x\n","markdown":"> \\*x\n","gfm":"<blockquote><p>*x</p></blockquote>"}
@@ -1514,7 +1514,7 @@
 {"id":"145077824e4b","djot":"1. _a b_\n\n2. x\n\n> \\}x <me@e.x>\n","markdown":"1. *a b*\n2. x\n\n> \\}x [me@e.x](mailto:me@e.x)\n","gfm":"<ol><li><em>a b</em></li><li>x</li></ol><blockquote><p>}x <a href=\"mailto:me@e.x\">me@e.x</a></p></blockquote>"}
 {"id":"8cb7cbb8515e","djot":"x[^n]\n\n[^n]: [a b](/a>b)\n","markdown":"x[^n]\n\n[^n]: [a b](</a\\>b>)\n","gfm":"<p>x<fn><a href=\"/a&gt;b\">a b</a></fn></p>"}
 {"id":"a2a5c9e168f5","djot":"| h | i |\n|---|---|\n| \\|x | x |\n","markdown":"| h | i |\n| --- | --- |\n| \\|x | x |\n","gfm":"<table><tr><th>h</th><th>i</th></tr><tr><td>|x</td><td>x</td></tr></table>"}
-{"id":"7bc74d0982c7","djot":"3) `a\\|b`![a b](/a(b))\n\nx)\n","markdown":"3) `a\\|b`![a b](</a(b)>)\n\n10)\n","gfm":"<ol start=\"3\"><li><code>a\\|b</code><img alt=\"a b\" src=\"/a(b)\"></li><li></li></ol>"}
+{"id":"7bc74d0982c7","djot":"3) `a\\|b`![a b](/a(b))\n\nx)\n","markdown":"3) `a\\|b`![a b](</a(b)>)\n\n10.\n","gfm":"<ol start=\"3\"><li><code>a\\|b</code><img alt=\"a b\" src=\"/a(b)\"></li></ol><ol start=\"10\"><li></li></ol>"}
 {"id":"b56fe69f6cb6","djot":"- [a\\*b]{#i}\n- x\n\n| h | i |\n|--:|---|\n| ` x `[`c|d`](/a\\\\|b) | x |\n","markdown":"- a\\*b\n- x\n\n| h | i |\n| ---: | --- |\n| `  x  `[`c\\|d`](/a\\|b) | x |\n","gfm":"<ul><li>a*b</li><li>x</li></ul><table><tr><th align=\"right\">h</th><th>i</th></tr><tr><td align=\"right\"><code> x </code><a href=\"/a|b\"><code>c|d</code></a></td><td>x</td></tr></table>"}
 {"id":"ab8777818570","djot":"[<t>](/a{b}){title=\"a\\\\b\"}q's\n","markdown":"[\\<t>](/a{b} \"a\\\\b\")q’s\n","gfm":"<p><a href=\"/a{b}\" title=\"a\\b\">&lt;t&gt;</a>q’s</p>"}
 {"id":"4dff486eb658","djot":"# ``  `  ``\n","markdown":"# ``   `   ``\n","gfm":"<h1><code>  `  </code></h1>"}
@@ -1649,7 +1649,7 @@
 {"id":"0a43468226a9","djot":"1. [*a b*]{k=v} `c|d`\n\n2. x\n","markdown":"1. **a b** `c|d`\n2. x\n","gfm":"<ol><li><strong>a b</strong> <code>c|d</code></li><li>x</li></ol>"}
 {"id":"578a1d087a1a","djot":"- x\n\n  | [a|b](/a b)a|b |\n  |---|\n  | y |\n","markdown":"- x\n\n  | \\[a | b\\](/a b)a | b |\n  | --- |\n  | y |\n","gfm":"<ul><li><p>x</p><p>| [a | b](/a b)a | b | | --- | | y |</p></li></ul>"}
 {"id":"057d00e8e821","djot":"| \\|x | i |\n|---|:-:|\n| x | y |\n\n- <https://e.x/a\\\\>\n- x\n","markdown":"| \\|x | i |\n| --- | :---: |\n| x | y |\n\n- [https\\://e.x/a\\\\\\\\](<https://e.x/a\\\\\\\\>)\n- x\n","gfm":"<table><tr><th>|x</th><th align=\"center\">i</th></tr><tr><td>x</td><td align=\"center\">y</td></tr></table><ul><li><a href=\"https://e.x/a\\\\\">https://e.x/a\\\\</a></li><li>x</li></ul>"}
-{"id":"65af31ddd205","djot":"| h | i |\n|---|---|\n| _a b_*x* | x |\n","markdown":"| h | i |\n| --- | --- |\n| *a b***x** | x |\n","gfm":"<table><tr><th>h</th><th>i</th></tr><tr><td><em>a b</em><strong>x</strong></td><td>x</td></tr></table>"}
+{"id":"65af31ddd205","djot":"| h | i |\n|---|---|\n| _a b_*x* | x |\n","markdown":"| h | i |\n| --- | --- |\n| <em>a b</em><strong>x</strong> | x |\n","gfm":"<table><tr><th>h</th><th>i</th></tr><tr><td><em>a b</em><strong>x</strong></td><td>x</td></tr></table>"}
 {"id":"48aef595dadc","djot":"| {-x-} | i |\n|---|:--|\n| x | y |\n\n> \\[x [a b]()\n","markdown":"| ~~x~~ | i |\n| --- | :--- |\n| x | y |\n\n> \\[x [a b]()\n","gfm":"<table><tr><th><del>x</del></th><th align=\"left\">i</th></tr><tr><td>x</td><td align=\"left\">y</td></tr></table><blockquote><p>[x <a href=\"\">a b</a></p></blockquote>"}
 {"id":"9c8a0d790070","djot":"3) {=x=}\n","markdown":"3) <mark>x</mark>\n","gfm":"<ol start=\"3\"><li><mark>x</mark></li></ol>"}
 {"id":"d86913ac61ae","djot":"3) [``  `  ``](/a\"b)\n","markdown":"3) [``   `   ``](/a\"b)\n","gfm":"<ol start=\"3\"><li><a href=\"/a&quot;b\"><code>  `  </code></a></li></ol>"}
@@ -1659,7 +1659,7 @@
 {"id":"6e59734289bb","djot":"[a|b]()\n","markdown":"[a|b]()\n","gfm":"<p><a href=\"\">a|b</a></p>"}
 {"id":"c400ce94acbe","djot":"1. ![](/a\\\\\\)b)\"q\"\n\n2. x\n","markdown":"1. ![](</a\\\\)b>)“q”\n2. x\n","gfm":"<ol><li><img src=\"/a\\)b\">“q”</li><li>x</li></ol>"}
 {"id":"9067af00a423","djot":"| *x* | i |\n|---|:--|\n| x | y |\n","markdown":"| **x** | i |\n| --- | :--- |\n| x | y |\n","gfm":"<table><tr><th><strong>x</strong></th><th align=\"left\">i</th></tr><tr><td>x</td><td align=\"left\">y</td></tr></table>"}
-{"id":"8d0f6b96eb57","djot":"1. *x*_x_\n\n2. x\n","markdown":"1. **x***x*\n2. x\n","gfm":"<ol><li><strong>x</strong><em>x</em></li><li>x</li></ol>"}
+{"id":"8d0f6b96eb57","djot":"1. *x*_x_\n\n2. x\n","markdown":"1. <strong>x</strong><em>x</em>\n2. x\n","gfm":"<ol><li><strong>x</strong><em>x</em></li><li>x</li></ol>"}
 {"id":"55eef450e8f7","djot":"x[^n]\n\n[^n]: <https://e.x/(a)>\n","markdown":"x[^n]\n\n[^n]: [https://e.x/(a)](<https://e.x/(a)>)\n","gfm":"<p>x<fn><a href=\"https://e.x/(a)\">https://e.x/(a)</a></fn></p>"}
 {"id":"9f74587e95a4","djot":"3) [#]{k=v}\n\n- 1*2`c`\n- x\n","markdown":"3) \\#\n\n- 1\\*2`c`\n- x\n","gfm":"<ol start=\"3\"><li>#</li></ol><ul><li>1*2<code>c</code></li><li>x</li></ul>"}
 {"id":"f14294f9a9e7","djot":"| h | i |\n|---|---|\n| ![a b](/a\\(b) | x |\n","markdown":"| h | i |\n| --- | --- |\n| ![a b](</a(b>) | x |\n","gfm":"<table><tr><th>h</th><th>i</th></tr><tr><td><img alt=\"a b\" src=\"/a(b\"></td><td>x</td></tr></table>"}
@@ -1742,7 +1742,7 @@
 {"id":"bc3ac870d8e6","djot":"x[^n]\n\n[^n]: y\n\n    {=a|b=}\n\n    z\n","markdown":"x[^n]\n\n[^n]: y\n\n    <mark>a|b</mark>\n\n    z\n","gfm":"<p>x<fn><p>y</p><p><mark>a|b</mark></p><p>z</p></fn></p>"}
 {"id":"0e4d5701abe6","djot":"1. {x}\n\n2. x\n\n- *x*\n- x\n","markdown":"1. \n2. x\n\n- **x**\n- x\n","gfm":"<ol><li></li><li>x</li></ol><ul><li><strong>x</strong></li><li>x</li></ul>"}
 {"id":"afc82a6cc590","djot":"3) ![a b](https://e.x/?a=1&b=2)\n","markdown":"3) ![a b](https://e.x/?a=1&b=2)\n","gfm":"<ol start=\"3\"><li><img alt=\"a b\" src=\"https://e.x/?a=1&amp;b=2\"></li></ol>"}
-{"id":"ddf96fcd17c6","djot":"| [x][_a b_](/a\\\\\\)b) | i |\n|---|--:|\n| x | y |\n","markdown":"| [x]()(/a\\\\\\)b) | i |\n| --- | ---: |\n| x | y |\n","gfm":"<table><tr><th><a href=\"\">x</a>(/a\\)b)</th><th align=\"right\">i</th></tr><tr><td>x</td><td align=\"right\">y</td></tr></table>"}
+{"id":"ddf96fcd17c6","djot":"| [x][_a b_](/a\\\\\\)b) | i |\n|---|--:|\n| x | y |\n","markdown":"| <a>x</a>(/a\\\\\\)b) | i |\n| --- | ---: |\n| x | y |\n","gfm":"<table><tr><th><a>x</a>(/a\\)b)</th><th align=\"right\">i</th></tr><tr><td>x</td><td align=\"right\">y</td></tr></table>"}
 {"id":"0fecf816f3ff","djot":"- ![i](/a{b}){title=\"a \\\"q\\\"\"}\n- x\n","markdown":"- ![i](/a{b} \"a \\\"q\\\"\")\n- x\n","gfm":"<ul><li><img alt=\"i\" src=\"/a{b}\" title=\"a &quot;q&quot;\"></li><li>x</li></ul>"}
 {"id":"ff942f0e4b69","djot":"- x\n\n  + x<me@e.x>\n","markdown":"- x\n\n  + x[me@e.x](mailto:me@e.x)\n","gfm":"<ul><li>x<ul><li>x<a href=\"mailto:me@e.x\">me@e.x</a></li></ul></li></ul>"}
 {"id":"365fab642a4f","djot":"> *a b* ![a b](https://e.x/?a=1&b=2){title=\"x)y\"}\n","markdown":"> **a b** ![a b](https://e.x/?a=1&b=2 \"x)y\")\n","gfm":"<blockquote><p><strong>a b</strong> <img alt=\"a b\" src=\"https://e.x/?a=1&amp;b=2\" title=\"x)y\"></p></blockquote>"}
@@ -1838,7 +1838,7 @@
 {"id":"79302cda9eea","djot":"- x\n\n  | a\\|b ![a|b](/a*b_c) |\n  |---|\n  | y |\n","markdown":"- x\n\n  | a\\|b !\\[a | b\\](/a\\*b\\_c) |\n  | --- |\n  | y |\n","gfm":"<ul><li><p>x</p><p>| a|b ![a | b](/a*b_c) | | --- | | y |</p></li></ul>"}
 {"id":"8ac97c077efd","djot":"- x\n\n  | q's![i](/a>b) |\n  |---|\n  | y |\n\n[a\\*b]{k=v}\n","markdown":"- x\n\n  | q’s![i](</a\\>b>) |\n  | --- |\n  | y |\n\na\\*b\n","gfm":"<ul><li>x<table><tr><th>q’s<img alt=\"i\" src=\"/a&gt;b\"></th></tr><tr><td>y</td></tr></table></li></ul><p>a*b</p>"}
 {"id":"5eeb9decb863","djot":"[`|`]{k=v}\n","markdown":"`|`\n","gfm":"<p><code>|</code></p>"}
-{"id":"3357d027d4cf","djot":"_x__a|b_\n","markdown":"*x**a|b*\n","gfm":"<p><em>x**a|b</em></p>"}
+{"id":"3357d027d4cf","djot":"_x__a|b_\n","markdown":"<em>x</em><em>a|b</em>\n","gfm":"<p><em>x</em><em>a|b</em></p>"}
 {"id":"d0af297e4847","djot":"| <https://e.x/a> | i |\n|---|:--|\n| x | y |\n\n_x_[` x `](/a'b)\n","markdown":"| [https://e.x/a](https://e.x/a) | i |\n| --- | :--- |\n| x | y |\n\n*x*[`  x  `](/a'b)\n","gfm":"<table><tr><th><a href=\"https://e.x/a\">https://e.x/a</a></th><th align=\"left\">i</th></tr><tr><td>x</td><td align=\"left\">y</td></tr></table><p><em>x</em><a href=\"/a&#039;b\"><code> x </code></a></p>"}
 {"id":"3791f1523646","djot":"1. [a b](/a>b)\n\n2. x\n","markdown":"1. [a b](</a\\>b>)\n2. x\n","gfm":"<ol><li><a href=\"/a&gt;b\">a b</a></li><li>x</li></ol>"}
 {"id":"94d737cbe240","djot":"3) x[`a*b`](/a>b)\n","markdown":"3) x[`a*b`](</a\\>b>)\n","gfm":"<ol start=\"3\"><li>x<a href=\"/a&gt;b\"><code>a*b</code></a></li></ol>"}
@@ -1901,7 +1901,7 @@
 {"id":"680d76e8f898","djot":"3) ![a|b](/a\\)b)\n","markdown":"3) ![a|b](</a)b>)\n","gfm":"<ol start=\"3\"><li><img alt=\"a|b\" src=\"/a)b\"></li></ol>"}
 {"id":"7d8a1c7b35f2","djot":"- x\n\n  + `a\\\\|b` *x*\n","markdown":"- x\n\n  + `a\\\\|b` **x**\n","gfm":"<ul><li>x<ul><li><code>a\\\\|b</code> <strong>x</strong></li></ul></li></ul>"}
 {"id":"4bff5aad9327","djot":"![i](/a>b)\n","markdown":"![i](</a\\>b>)\n","gfm":"<p><img alt=\"i\" src=\"/a&gt;b\"></p>"}
-{"id":"18c2b4755091","djot":"- _a|b_*a|b*\n- x\n","markdown":"- *a|b***a|b**\n- x\n","gfm":"<ul><li><em>a|b</em><strong>a|b</strong></li><li>x</li></ul>"}
+{"id":"18c2b4755091","djot":"- _a|b_*a|b*\n- x\n","markdown":"- <em>a|b</em><strong>a|b</strong>\n- x\n","gfm":"<ul><li><em>a|b</em><strong>a|b</strong></li><li>x</li></ul>"}
 {"id":"66edbafb6269","djot":"x[^A] y[^A B]\n\n[^A]: one\n\n[^A B]: two\n","markdown":"x[^A] y[^A_B]\n\n[^A]: one\n[^A_B]: two\n","gfm":"<p>x<fn>one</fn> y<fn>two</fn></p>"}
 {"id":"fab813bf73e7","djot":"- a\\\\\n- x\n","markdown":"- a\\\\\n- x\n","gfm":"<ul><li>a\\</li><li>x</li></ul>"}
 {"id":"8560b8add756","djot":"1. \\{x ![a|b](/a%20b)\n\n2. x\n","markdown":"1. \\{x ![a|b](/a%20b)\n2. x\n","gfm":"<ol><li>{x <img alt=\"a|b\" src=\"/a%20b\"></li><li>x</li></ol>"}
@@ -1988,7 +1988,7 @@
 {"id":"11a2634ffb60","djot":"- x\n\n  + `a\\` {-x-}\n","markdown":"- x\n\n  + `a\\` ~~x~~\n","gfm":"<ul><li>x<ul><li><code>a\\</code> <del>x</del></li></ul></li></ul>"}
 {"id":"791b8a8650e7","djot":"1234567890. #\n1234567891. x\n\n| h | i |\n|--:|---|\n| ~x~ | x |\n","markdown":"<ol start=\"1234567890\">\n<li>\n\n#\n\n</li>\n<li>\n\nx\n\n</li>\n</ol>\n\n| h | i |\n| ---: | --- |\n| <sub>x</sub> | x |\n","gfm":"<ol start=\"1234567890\"><li><h1></h1></li><li>x</li></ol><table><tr><th align=\"right\">h</th><th>i</th></tr><tr><td align=\"right\"><sub>x</sub></td><td>x</td></tr></table>"}
 {"id":"74928333c74f","djot":"1. [`x  y`](/a>b)\n\n2. x\n","markdown":"1. [`x  y`](</a\\>b>)\n2. x\n","gfm":"<ol><li><a href=\"/a&gt;b\"><code>x  y</code></a></li><li>x</li></ol>"}
-{"id":"800800886f47","djot":"- x\n\n  | a\\*b |\n  |---|\n  | y |\n\n- [x]\n- x\n","markdown":"- x\n\n  | a\\*b |\n  | --- |\n  | y |\n\n- [x] \n\n- x\n","gfm":"<ul><li>x<table><tr><th>a*b</th></tr><tr><td>y</td></tr></table></li></ul><ul><li><input checked></li></ul><ul><li>x</li></ul>"}
+{"id":"800800886f47","djot":"- x\n\n  | a\\*b |\n  |---|\n  | y |\n\n- [x]\n- x\n","markdown":"- x\n\n  | a\\*b |\n  | --- |\n  | y |\n\n* [x] \n\n- x\n","gfm":"<ul><li>x<table><tr><th>a*b</th></tr><tr><td>y</td></tr></table></li></ul><ul><li><input checked></li></ul><ul><li>x</li></ul>"}
 {"id":"d7ee438c1010","djot":"<https://e.x/a|b>\n\n- {x}\n- x\n","markdown":"[https://e.x/a|b](https://e.x/a|b)\n\n- \n- x\n","gfm":"<p><a href=\"https://e.x/a|b\">https://e.x/a|b</a></p><ul><li></li><li>x</li></ul>"}
 {"id":"ff2da313b453","djot":"x[^x] y[^a b]\n\n[^x]: one\n\n[^a b]: two\n","markdown":"x[^x] y[^a_b]\n\n[^x]: one\n[^a_b]: two\n","gfm":"<p>x<fn>one</fn> y<fn>two</fn></p>"}
 {"id":"4f8896df6716","djot":"> `a*b`\n","markdown":"> `a*b`\n","gfm":"<blockquote><p><code>a*b</code></p></blockquote>"}

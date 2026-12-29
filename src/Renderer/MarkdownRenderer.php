@@ -88,6 +88,21 @@ class MarkdownRenderer implements RendererInterface
 
     private int $linkDepth = 0;
 
+    /**
+     * Whether the next inline output starts a Markdown line, where a block marker would open a block.
+     */
+    private bool $atLineStart = false;
+
+    /**
+     * Marker of the list block rendered right before the current node, null if another block came between.
+     */
+    private ?string $precedingListMarker = null;
+
+    /**
+     * Marker the last rendered list block used, null for an HTML list.
+     */
+    private ?string $renderedListMarker = null;
+
     protected int $listDepth = 0;
 
     protected bool $inBlockQuote = false;
@@ -148,6 +163,11 @@ class MarkdownRenderer implements RendererInterface
         $this->dispatchEvent($eventName, $event);
         $this->dispatchEvent('render.*', $event);
 
+        $atLineStart = $this->atLineStart;
+        if (!$node instanceof Span) {
+            $this->atLineStart = false;
+        }
+
         if ($event->isDefaultPrevented()) {
             return $event->getHtml() ?? '';
         }
@@ -170,9 +190,11 @@ class MarkdownRenderer implements RendererInterface
             $node instanceof Table => $this->renderTable($node),
             $node instanceof LineBlock => $this->renderLineBlock($node),
             $node instanceof Footnote => $this->renderFootnote($node),
-            $node instanceof Text => $this->linkDepth > 0
-                ? $this->escapeLinkText($node->getContent())
-                : $this->escapeText($node->getContent()),
+            $node instanceof Text => match (true) {
+                $this->linkDepth > 0 => $this->escapeLinkText($node->getContent()),
+                $atLineStart => $this->escapeLineStart($this->escapeText($node->getContent())),
+                default => $this->escapeText($node->getContent()),
+            },
             // Keep the backslash so the literal stays literal when re-parsed as
             // Markdown: a bare `.` from `\.` would turn `1\. x` back into an
             // ordered list. EscapedText only ever holds escaped ASCII
@@ -186,12 +208,12 @@ class MarkdownRenderer implements RendererInterface
             $node instanceof Code => $this->renderCode($node),
             $node instanceof Link => $this->renderLink($node),
             $node instanceof Image => $this->renderImage($node),
-            $node instanceof HardBreak => "  \n",
-            $node instanceof SoftBreak => match ($this->softBreakMode) {
+            $node instanceof HardBreak => $this->lineBreak("  \n"),
+            $node instanceof SoftBreak => $this->lineBreak(match ($this->softBreakMode) {
                 SoftBreakMode::Newline => "\n",
                 SoftBreakMode::Space => ' ',
                 SoftBreakMode::Break => "  \n", // Markdown hard break
-            },
+            }),
             $node instanceof Superscript => $this->renderSuperscript($node),
             $node instanceof Subscript => $this->renderSubscript($node),
             $node instanceof Highlight => $this->renderHighlight($node),
@@ -216,8 +238,15 @@ class MarkdownRenderer implements RendererInterface
     {
         $output = '';
         $pending = 0;
+        $listMarker = null;
         foreach ($node->getChildren() as $child) {
+            $this->precedingListMarker = $listMarker;
             $piece = $this->renderNode($child);
+            if ($child instanceof ListBlock) {
+                $listMarker = $this->renderedListMarker;
+            } elseif ($piece !== '') {
+                $listMarker = null;
+            }
             // render() strips control characters (CR included); strip them here so the edge counts match the result.
             if ($child instanceof BlockNode) {
                 $piece = StringUtil::stripControlCharacters($piece);
@@ -246,7 +275,27 @@ class MarkdownRenderer implements RendererInterface
 
     protected function renderParagraph(Paragraph $node): string
     {
-        return $this->renderChildren($node) . "\n\n";
+        $this->atLineStart = true;
+        $content = $this->renderChildren($node);
+        $this->atLineStart = false;
+
+        return $content . "\n\n";
+    }
+
+    protected function lineBreak(string $break): string
+    {
+        $this->atLineStart = str_ends_with($break, "\n");
+
+        return $break;
+    }
+
+    /**
+     * Escape a block marker at the start of a Markdown line, where it would open
+     * a list, block quote or setext heading that the Djot text does not have.
+     */
+    protected function escapeLineStart(string $text): string
+    {
+        return preg_replace('/^([ \t]*)(?:([-+=>])|(\d{1,9})([.)])(?=[ \t]|$))/', '$1$3\\\\$2$4', $text) ?? $text;
     }
 
     protected function renderHeading(Heading $node): string
@@ -287,9 +336,26 @@ class MarkdownRenderer implements RendererInterface
 
     protected function renderList(ListBlock $node): string
     {
+        $precedingMarker = $this->precedingListMarker;
         // CommonMark list numbers have at most nine digits.
         if ($node->getListType() === ListBlock::TYPE_ORDERED && strlen((string)$node->getStart()) > 9) {
-            return $this->renderHtmlOrderedList($node);
+            $output = $this->renderHtmlOrderedList($node);
+            $this->renderedListMarker = null;
+
+            return $output;
+        }
+
+        // CommonMark joins two lists with the same marker into one, so the second one switches marker.
+        if ($node->getListType() === ListBlock::TYPE_ORDERED) {
+            $listMarker = $node->getMarker() === ')' ? ')' : '.';
+            if ($listMarker === $precedingMarker) {
+                $listMarker = $listMarker === '.' ? ')' : '.';
+            }
+        } else {
+            $listMarker = $node->getMarker() ?? '-';
+            if ($listMarker === $precedingMarker) {
+                $listMarker = $listMarker === '-' ? '*' : '-';
+            }
         }
 
         $this->listDepth++;
@@ -299,24 +365,16 @@ class MarkdownRenderer implements RendererInterface
         foreach ($node->getChildren() as $child) {
             if ($child instanceof ListItem) {
                 if ($node->getListType() === ListBlock::TYPE_ORDERED) {
-                    // Normalize to standard Markdown: numeric with . or )
-                    // Roman/alpha styles and (n) format are Djot-specific
-                    $marker = $node->getMarker();
-                    if ($marker === '()' || $marker === null) {
-                        $marker = '.';
-                    }
                     // Only the first number sets the start; a later one past nine digits would end the list.
-                    $prefix = min($counter, 999999999) . $marker . ' ';
+                    $prefix = min($counter, 999999999) . $listMarker . ' ';
                     $contentIndent = strlen($prefix);
                     $counter++;
                 } elseif ($node->getListType() === ListBlock::TYPE_TASK) {
-                    $marker = $node->getMarker() ?? '-';
                     $checkbox = $child->getChecked() ? '[x] ' : '[ ] ';
-                    $prefix = $marker . ' ' . $checkbox;
-                    $contentIndent = strlen($marker) + 1;
+                    $prefix = $listMarker . ' ' . $checkbox;
+                    $contentIndent = strlen($listMarker) + 1;
                 } else {
-                    $marker = $node->getMarker() ?? '-';
-                    $prefix = $marker . ' ';
+                    $prefix = $listMarker . ' ';
                     $contentIndent = strlen($prefix);
                 }
 
@@ -341,6 +399,7 @@ class MarkdownRenderer implements RendererInterface
         }
 
         $this->listDepth--;
+        $this->renderedListMarker = $listMarker;
 
         return $output . ($this->listDepth === 0 ? "\n" : '');
     }
@@ -575,7 +634,10 @@ class MarkdownRenderer implements RendererInterface
                 && !$this->isWhitespaceOrPunctuation($next)
                 && $this->isPunctuation($last))
             || (($node instanceof Emphasis || $node instanceof Strong)
-                && ($parent instanceof Emphasis || $parent instanceof Strong));
+                && ($parent instanceof Emphasis || $parent instanceof Strong))
+            // A neighboring run of the same character would join this one.
+            || $previous === $delimiter[0]
+            || $next === $delimiter[0];
 
         if ($ambiguousSeam) {
             return $leading . '<' . $tag . '>' . $core . '</' . $tag . '>' . $trailing;
@@ -650,7 +712,10 @@ class MarkdownRenderer implements RendererInterface
     protected function nodeBoundaryText(Node $node, bool $after): string
     {
         if ($node instanceof Text) {
-            return $node->getContent();
+            $content = $node->getContent();
+
+            // escapeText() writes a backslash before these, so that is the character a following run meets.
+            return $after && strpbrk(substr($content, 0, 1), '\\`*_[]#~') !== false ? '\\' . $content : $content;
         }
         if ($node instanceof EscapedText) {
             return '\\' . $node->getContent();
@@ -670,8 +735,11 @@ class MarkdownRenderer implements RendererInterface
         if ($node instanceof Emphasis) {
             return '*';
         }
-        if ($node instanceof Strong || $node instanceof Delete) {
+        if ($node instanceof Strong) {
             return '**';
+        }
+        if ($node instanceof Delete) {
+            return '~~';
         }
         $children = $node->getChildren();
         if ($children === []) {
@@ -738,6 +806,10 @@ class MarkdownRenderer implements RendererInterface
             $prefix = $node->getKind() === Mention::KIND_TAG ? '#' : '@';
 
             return $prefix . $node->getName();
+        }
+        // An undefined reference has no href, which only raw HTML can express.
+        if ($node->getDestination() === null) {
+            return '<a>' . $text . '</a>';
         }
 
         return '[' . $text . '](' . $this->destination($url, $title ?? $node->getAttribute('title')) . ')';

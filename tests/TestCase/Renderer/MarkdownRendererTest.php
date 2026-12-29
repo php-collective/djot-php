@@ -838,4 +838,68 @@ DJOT;
 
         $this->assertSame("<code>a</code><code>b</code>\n", $result);
     }
+
+    public function testAdjacentEmphasisDoesNotMergeIntoOneRun(): void
+    {
+        $this->assertSame("<em>x</em><em>y</em>\n", $this->renderer->render($this->converter->parse('_x__y_')));
+        $this->assertSame("<strong>x</strong><em>y</em>\n", $this->renderer->render($this->converter->parse('*x*_y_')));
+        $this->assertSame("<del>a</del><del>b</del>\n", $this->renderer->render($this->converter->parse('{-a-}{-b-}')));
+    }
+
+    /**
+     * @return array<string, array{string, string}>
+     */
+    public static function lineStartMarkerProvider(): array
+    {
+        return [
+            'plus in a span' => ['[+]{.c} a', "\\+ a\n"],
+            'plus after a soft break' => ["a\n+ b", "a\n\\+ b\n"],
+            'dash after a soft break' => ["a\n- b", "a\n\\- b\n"],
+            'ordered after a soft break' => ["a\n1. b", "a\n1\\. b\n"],
+            'paren ordered after a soft break' => ["a\n1) b", "a\n1\\) b\n"],
+            'quote after a soft break' => ["a\n> b", "a\n\\> b\n"],
+            'setext underline' => ["a\n===", "a\n\\===\n"],
+            'plus after a hard break' => ["a\\\n+ b", "a  \n\\+ b\n"],
+            'dash inside a list item' => ['- [- x]{.c}', "- \\- x\n"],
+        ];
+    }
+
+    #[DataProvider('lineStartMarkerProvider')]
+    public function testBlockMarkerAtLineStartIsEscaped(string $djot, string $expected): void
+    {
+        $this->assertSame($expected, $this->renderer->render($this->converter->parse($djot)));
+    }
+
+    public function testMarkerInsideTheLineIsNotEscaped(): void
+    {
+        $this->assertSame("a + b - c 1. d\n", $this->renderer->render($this->converter->parse('a + b - c 1. d')));
+        $this->assertSame("a\n1.5 x\n", $this->renderer->render($this->converter->parse("a\n1.5 x")));
+    }
+
+    public function testConsecutiveOrderedListsStaySeparate(): void
+    {
+        $this->assertSame("3) a\n\n10. b\n", $this->renderer->render($this->converter->parse("3) a\n\nx) b")));
+        $this->assertSame("1. a\n\n1) b\n\n1. c\n", $this->renderer->render($this->converter->parse("1. a\n\na. b\n\n1. c")));
+        $this->assertSame("1) a\n\n1. b\n", $this->renderer->render($this->converter->parse("1) a\n\na) b")));
+    }
+
+    public function testOrderedListAfterAnHtmlListKeepsItsMarker(): void
+    {
+        $result = $this->renderer->render($this->converter->parse("1000000000. a\n\na. b"));
+
+        $this->assertSame("<ol start=\"1000000000\">\n<li>\n\na\n\n</li>\n</ol>\n\n1. b\n", $result);
+    }
+
+    public function testConsecutiveBulletListsStaySeparate(): void
+    {
+        $this->assertSame("- a\n\n* [ ] b\n", $this->renderer->render($this->converter->parse("- a\n\n- [ ] b")));
+        $this->assertSame("* a\n\n- [ ] b\n", $this->renderer->render($this->converter->parse("* a\n\n* [ ] b")));
+    }
+
+    public function testUndefinedReferenceLinkHasNoDestination(): void
+    {
+        $this->assertSame("<a>x</a>\n", $this->renderer->render($this->converter->parse('[x][nope]')));
+        $this->assertSame("<a>*x*</a>\n", $this->renderer->render($this->converter->parse('[_x_][]')));
+        $this->assertSame("[x]()\n", $this->renderer->render($this->converter->parse('[x]()')));
+    }
 }
