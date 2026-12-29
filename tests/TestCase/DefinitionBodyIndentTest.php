@@ -5,6 +5,9 @@ declare(strict_types=1);
 namespace Djot\Test\TestCase;
 
 use Djot\DjotConverter;
+use Djot\Extension\FrontmatterExtension;
+use Djot\Node\Block\Paragraph;
+use Djot\Node\Inline\Text;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 
@@ -189,6 +192,14 @@ class DefinitionBodyIndentTest extends TestCase
             'lazy quote line shaped like a comment' => [
                 ": t\n\n  > q\n   %%%\n  {#d}\n",
                 "<dl>\n<dt>t</dt>\n<dd id=\"d\">\n<blockquote>\n<p>q\n%%%</p>\n</blockquote>\n</dd>\n</dl>\n",
+            ],
+            'attribute line after a caption' => [
+                ": t\n\n  | a |\n  ^ caption\n  {#d}\n",
+                "<dl>\n<dt>t</dt>\n<dd id=\"d\">\n<table>\n<caption>caption</caption>\n<tr>\n<td>a</td>\n</tr>\n</table>\n</dd>\n</dl>\n",
+            ],
+            'multi-line attribute read with the body indent keeps a lazy line' => [
+                ": t\n\n {.a\n  .b\n  .c}\n  ---\nlazy\n",
+                "<dl>\n<dt>t</dt>\n<dd>\n<p>\n—\nlazy</p>\n</dd>\n</dl>\n",
             ],
             'one-space body' => [
                 ": t\n\n x",
@@ -453,6 +464,44 @@ class DefinitionBodyIndentTest extends TestCase
         ];
     }
 
+    public function testFrontmatterShapeInABodyStaysCode(): void
+    {
+        $converter = new DjotConverter();
+        $converter->addExtension(new FrontmatterExtension());
+
+        $this->assertSame(
+            "<dl>\n<dt>t</dt>\n<dd>\n<hr>\n<pre><code>---\n{#d}\n</code></pre>\n</dd>\n</dl>\n",
+            $converter->convert(": t\n\n  ---\n  ~~~\n  ---\n  {#d}\n"),
+        );
+    }
+
+    public function testBlockPatternsRunOncePerDefinitionBody(): void
+    {
+        $converter = new DjotConverter();
+        $calls = 0;
+        $converter->getParser()->addBlockPattern('/^!count$/', function (array $lines, int $start, $parent) use (&$calls): int {
+            $calls++;
+            $paragraph = new Paragraph();
+            $paragraph->appendChild(new Text('n' . $calls));
+            $parent->appendChild($paragraph);
+
+            return 1;
+        });
+
+        $html = $converter->convert(": t\n\n  !count\n  {#d}\n\n: u\n\n  !count\n  {#e}\n");
+
+        $this->assertSame(2, $calls);
+        $this->assertStringContainsString("<dd id=\"d\">\n<p>n1</p>", $html);
+        $this->assertStringContainsString("<dd id=\"e\">\n<p>n2</p>", $html);
+    }
+
+    public function testMultiLineAttributesScaleLinearly(): void
+    {
+        $source = static fn (int $count): string => ": t\n\n" . str_repeat("  {.foo\n   .bar}\n", $count);
+        // Linear is four times; the quadratic scan this guards against was sixteen.
+        $this->assertLessThan(8.0, $this->bestTime($source(8000)) / $this->bestTime($source(2000)));
+    }
+
     public function testAttributeLineWhenBlocksInterruptParagraphs(): void
     {
         $converter = new DjotConverter(blocksInterruptParagraphs: true);
@@ -470,7 +519,7 @@ class DefinitionBodyIndentTest extends TestCase
         $this->assertStringStartsWith("<dl>\n<dt>t</dt>\n<dd id=\"d\">\n<blockquote>", $html);
     }
 
-    public function testProbingDefinitionBodiesScales(): void
+    public function testDefinitionBodiesScale(): void
     {
         $flat = static function (int $count): string {
             $source = '';

@@ -183,10 +183,14 @@ class AttributeParser
 
                 continue;
             }
-            if ($char === '#') {
-                $i += 1 + strcspn($attrStr, "][~!@#$%^&*(){}`,.<>\\|=+/? \t\n\r\f\v", $i + 1);
-            } elseif ($char === '.') {
-                $i += 1 + strspn($attrStr, self::NAME_CHARS, $i + 1);
+            if ($char === '#' || $char === '.') {
+                $name = $char === '#'
+                    ? strcspn($attrStr, "][~!@#$%^&*(){}`,.<>\\|=+/? \t\n\r\f\v", $i + 1)
+                    : strspn($attrStr, self::NAME_CHARS, $i + 1);
+                if ($name === 0) {
+                    return false;
+                }
+                $i += 1 + $name;
             } else {
                 $key = strspn($attrStr, self::NAME_CHARS, $i);
                 if ($key === 0 || $glued) {
@@ -204,6 +208,10 @@ class AttributeParser
                     if ($quote === '"' || $quote === "'") {
                         $i++;
                         while ($i < $length && $attrStr[$i] !== $quote) {
+                            // parse() reads no escaped line break, so it is no valid value.
+                            if ($attrStr[$i] === '\\' && ($attrStr[$i + 1] ?? '') === "\n") {
+                                return false;
+                            }
                             $i += $attrStr[$i] === '\\' ? 2 : 1;
                         }
                         if ($i >= $length) {

@@ -702,6 +702,13 @@ class AttributeParserTest extends TestCase
         );
     }
 
+    public function testEmptyIdAndEscapedLineBreakStayText(): void
+    {
+        $this->assertSame("<p>hi{#}</p>\n", $this->converter->convert("hi{#}\n"));
+        $this->assertSame("<p>{.valid #}\npara</p>\n", $this->converter->convert("{.valid #}\npara\n"));
+        $this->assertSame("<p>text{title=“a<br>\nb”</p>\n", $this->converter->convert("text{title=\"a\\\nb\"}\n"));
+    }
+
     #[DataProvider('validityProvider')]
     public function testIsValidFollowsTheDjotJsScanner(string $attributes, bool $valid): void
     {
@@ -725,6 +732,10 @@ class AttributeParserTest extends TestCase
             'percent sign in a quoted value after a comment' => ['title=%c%"100% done"', false],
             'boolean attribute glued to a quoted value' => ['k="v"x', false],
             'key glued to a quoted value' => ['title="first"data-id="second"', false],
+            'empty class' => ['.', false],
+            'empty id' => ['#', false],
+            'empty id after a class' => ['.valid #', false],
+            'escaped line break in a quoted value' => ["title=\"a\\\nb\"", false],
             'unclosed quoted value' => ['k="v', false],
             'empty unquoted value' => ['k= .c', false],
             'boolean attribute starting with a digit' => ['1a', false],

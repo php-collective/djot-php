@@ -299,23 +299,13 @@ class BlockParser
     private ?array $itemBlockStarts = null;
 
     /**
-     * Cached probeDefinitionBody() results, keyed by depth and body.
+     * The definition body being parsed: the depth of its own blocks, its lines, the lines
+     * with one space of definition indent stripped, the index of a last line that may become
+     * the dd attributes (or null), and whether it ended as a standalone attribute line.
      *
-     * @var array<string, array<array{int, int, string}>>
+     * @var array{depth: int, lines: array<string>, raw: array<string>, oneSpace: array<string>, last: int|null, trailing: bool}|null
      */
-    private array $definitionProbes = [];
-
-    /**
-     * Top-level blocks of a probed definition body, or null outside a probe.
-     *
-     * @var array<array{int, int, string}>|null
-     */
-    private ?array $probeSegments = null;
-
-    /**
-     * Nesting depth of the probed body's own blocks.
-     */
-    private int $probeDepth = 0;
+    private ?array $definitionBody = null;
 
     public function __construct(
         bool $collectWarnings = false,
@@ -625,7 +615,6 @@ class BlockParser
         $this->anchorLinks = [];
         $this->headingIds = [];
         $this->lineOffset = 0;
-        $this->definitionProbes = [];
         $document = new Document();
 
         // Replace any NUL (U+0000) with the U+FFFD replacement character so a
@@ -831,10 +820,6 @@ class BlockParser
      */
     protected function parseBlocks(Node $parent, array $lines, int $indent, ?array $lineMap = null): void
     {
-        // A probe needs only the top-level blocks; their content never changes where they end.
-        if ($this->probeSegments !== null && $this->nestingDepth >= $this->probeDepth) {
-            return;
-        }
         if ($this->nestingDepth >= self::MAX_NESTING_DEPTH) {
             $text = implode("\n", $lines);
             if (trim($text) !== '') {
@@ -851,6 +836,14 @@ class BlockParser
             $this->parseBlocksImpl($parent, $lines, $indent, $lineMap);
         } finally {
             $this->nestingDepth--;
+        }
+        // A definition body that ends in a standalone attribute line gives it to the dd.
+        $body = $this->definitionBody;
+        if (
+            $body !== null && $body['last'] !== null && $this->nestingDepth + 1 === $body['depth']
+            && $this->pendingAttributes !== [] && end($this->pendingAttributeSourceLines) === $body['lines'][$body['last']]
+        ) {
+            $this->definitionBody['trailing'] = true;
         }
         // Attributes with no block left in a container are dropped, not passed on (jgm/djot.js#175).
         if ($this->nestingDepth > 0) {
@@ -888,19 +881,9 @@ class BlockParser
         $count = count($lines);
         /** @var array<int, array<string>> $dedented */
         $dedented = [];
-        $probing = $this->probeSegments !== null && $this->nestingDepth === $this->probeDepth;
-        $segmentStart = 0;
-        $segmentChildren = 0;
 
         while ($i < $count) {
             CycleCollection::checkpoint();
-            if ($probing) {
-                if ($i > $segmentStart) {
-                    $this->recordProbeSegment($parent, $segmentStart, $i, $segmentChildren);
-                }
-                $segmentStart = $i;
-                $segmentChildren = count($parent->getChildren());
-            }
             $line = $lines[$i];
 
             // Skip blank lines
@@ -1014,9 +997,6 @@ class BlockParser
                 $this->pendingAttributes = [];
                 $this->pendingAttributeSourceLines = [];
             }
-        }
-        if ($probing && $i > $segmentStart) {
-            $this->recordProbeSegment($parent, $segmentStart, $i, $segmentChildren);
         }
     }
 
@@ -1311,6 +1291,7 @@ class BlockParser
      */
     protected function tryParseCodeBlock(Node $parent, array $lines, int $start): ?int
     {
+        $lines = $this->definitionFenceLines($lines, $start);
         $line = $lines[$start];
 
         // Use FencedBlockParser to detect code fence opener
@@ -1576,6 +1557,7 @@ class BlockParser
      */
     protected function tryParseRawBlock(Node $parent, array $lines, int $start): ?int
     {
+        $lines = $this->definitionFenceLines($lines, $start);
         $line = $lines[$start];
 
         // Use FencedBlockParser to detect raw block opener
@@ -1770,7 +1752,7 @@ class BlockParser
             $nextLine = $lines[$i];
 
             // Empty line ends the heading
-            if (IndentationHelper::isBlankLine($nextLine)) {
+            if (IndentationHelper::isBlankLine($nextLine) || $this->isDefinitionAttributeLine($lines, $i)) {
                 break;
             }
 
@@ -3618,146 +3600,79 @@ class BlockParser
     }
 
     /**
-     * Strip the definition indent from body lines (see stripDefinitionIndent()). Code under a
-     * fence on a one-space line loses one space only, so it keeps its indent relative to the fence.
+     * Whether line $index of $lines is the last line of the definition body being parsed that
+     * may become the dd attributes. Paragraph, heading and caption text end before it, so the
+     * block parser reads it as a standalone attribute line.
      *
      * @param array<string> $lines
-     *
-     * @return array<string>
+     * @param int $index
      */
-    private function stripDefinitionBody(array $lines): array
+    private function isDefinitionAttributeLine(array $lines, int $index): bool
     {
-        $lines = array_values($lines);
-        $stripped = array_map($this->stripDefinitionIndent(...), $lines);
-        if ($this->probeSegments !== null || preg_grep('/^ [`~]/', $lines) === []) {
-            return $stripped;
-        }
-        foreach ($this->probeDefinitionBody($stripped) as [$first, $end, $owner]) {
-            if (
-                ($owner === CodeBlock::class || $owner === RawBlock::class)
-                && strspn($lines[$first], ' ') === 1 && str_contains('`~', $lines[$first][1] ?? '')
-            ) {
-                for ($index = $first + 1; $index < $end; $index++) {
-                    $stripped[$index] = $this->stripDefinitionIndent($lines[$index], 1);
-                }
-            }
-        }
+        $body = $this->definitionBody;
 
-        return $stripped;
+        return $body !== null && $index === $body['last'] && $this->nestingDepth === $body['depth']
+            && ($lines[$index] ?? null) === $body['lines'][$index];
     }
 
     /**
-     * Whether the last line of a stripped definition body is free to become the dd attributes:
-     * the block parser reads it as a standalone attribute line or as paragraph or heading text,
-     * not as part of a fence, comment, list, quote or other block.
-     *
-     * @param array<string> $lines
-     */
-    private function bodyEndsInAttributeLine(array $lines): bool
-    {
-        if ($this->probeSegments !== null) {
-            // Inside a probe the body itself is never parsed.
-            return false;
-        }
-        $last = count($lines) - 1;
-        foreach ($this->probeDefinitionBody($lines) as [$first, $end, $owner]) {
-            if ($first <= $last && $last < $end) {
-                return $owner === 'attribute' || $owner === Paragraph::class || $owner === Heading::class;
-            }
-        }
-
-        return false;
-    }
-
-    /**
-     * The top-level blocks the block parser makes of a definition body, as
-     * `[first line, end line, node class]` (`attribute` for a block attribute line, `none`
-     * for lines that leave no node). A separate parser with the same options and depth
-     * parses it, so nothing reaches the document.
-     *
-     * @param array<string> $lines
-     *
-     * @return array<array{int, int, string}>
-     */
-    private function probeDefinitionBody(array $lines): array
-    {
-        $key = $this->nestingDepth . "\n" . implode("\n", $lines);
-        if (isset($this->definitionProbes[$key])) {
-            return $this->definitionProbes[$key];
-        }
-        if (count($this->definitionProbes) >= 256) {
-            $this->definitionProbes = [];
-        }
-        $probe = new self(
-            strictMode: $this->strictMode,
-            nestedBlocksInLists: $this->nestedBlocksInLists,
-            blocksInterruptParagraphs: $this->blocksInterruptParagraphs,
-            nestedListsWithoutBlankLine: $this->nestedListsWithoutBlankLine,
-        );
-        $probe->customBlockPatterns = $this->customBlockPatterns;
-        $probe->nestingDepth = $this->nestingDepth;
-        $probe->probeDepth = $this->nestingDepth + 1;
-        $probe->probeSegments = [];
-        try {
-            $probe->parseBlocks(new Document(), array_values($lines), 0);
-            $segments = $probe->probeSegments ?? [];
-        } catch (ParseException) {
-            $segments = [];
-        }
-
-        return $this->definitionProbes[$key] = $segments;
-    }
-
-    /**
-     * Record the top-level block that lines `$first` to `$end` of a probed body became.
-     *
-     * @param \Djot\Node\Node $parent
-     * @param int $first
-     * @param int $end
-     * @param int $childrenBefore
-     */
-    private function recordProbeSegment(Node $parent, int $first, int $end, int $childrenBefore): void
-    {
-        $children = $parent->getChildren();
-        if (count($children) > $childrenBefore) {
-            $owner = $children[count($children) - 1]::class;
-        } else {
-            $owner = $this->pendingAttributes !== [] ? 'attribute' : 'none';
-        }
-        $this->probeSegments[] = [$first, $end, $owner];
-    }
-
-    /**
-     * Lines up to the first one, after $start, that is neither indented nor blank: a definition
-     * body's own lines, so a multi-line attribute cannot close past the description.
+     * The lines a code fence opened at $start reads in a definition body. A fence on a line
+     * indented by one space past the marker reads its code with one space stripped, not two,
+     * so the code keeps its indentation relative to the fence.
      *
      * @param array<string> $lines
      * @param int $start
      *
      * @return array<string>
      */
-    private function indentedRun(array $lines, int $start): array
+    private function definitionFenceLines(array $lines, int $start): array
     {
-        $count = count($lines);
-        $end = $start + 1;
-        while ($end < $count && ($lines[$end] === '' || $lines[$end][0] === ' ' || $lines[$end][0] === "\t")) {
-            $end++;
+        $body = $this->definitionBody;
+        if (
+            $body === null || $this->nestingDepth !== $body['depth'] || !isset($body['raw'][$start])
+            || ($lines[$start] ?? null) !== $body['lines'][$start]
+            || strspn($body['raw'][$start], ' ') !== 1 || ($body['raw'][$start][1] ?? '') === "\t"
+        ) {
+            return $lines;
         }
 
-        return array_slice($lines, 0, $end);
+        return $body['oneSpace'];
+    }
+
+    /**
+     * A multi-line attribute starting at $start in a definition body, read from the lines the
+     * body parser sees: the description's own lines, each with its definition indent stripped.
+     *
+     * @param array<string> $lines
+     * @param int $start
+     *
+     * @return array{length: int, attributes: string}|null
+     */
+    private function scanDefinitionAttribute(array $lines, int $start): ?array
+    {
+        $candidate = [$this->stripDefinitionIndent($lines[$start])];
+        $count = count($lines);
+        for ($i = $start + 1; $i < $count && $lines[$i] !== '' && ($lines[$i][0] === ' ' || $lines[$i][0] === "\t"); $i++) {
+            $candidate[] = $this->stripDefinitionIndent($lines[$i]);
+            if (str_ends_with(rtrim($lines[$i]), '}')) {
+                break;
+            }
+        }
+
+        return $this->scanMultiLineBlockAttribute($candidate, 0, strspn($candidate[0], ' '));
     }
 
     /**
      * Strip the indent past the `:` marker from a definition body line: up to two spaces, or
      * one tab when the line starts with a tab. A tab after a space is relative indent and stays.
      */
-    private function stripDefinitionIndent(string $line, int $width = 2): string
+    private function stripDefinitionIndent(string $line): string
     {
         if ($line === '' || $line[0] === "\t") {
             return substr($line, 1);
         }
 
-        return substr($line, min($width, strspn($line, ' ')));
+        return substr($line, min(2, strspn($line, ' ')));
     }
 
     /**
@@ -4011,7 +3926,7 @@ class BlockParser
                     $attribute = !$lazyState['paragraphOpen'] && !$lazyState['inFence'] && !$lazyState['inComment']
                         && str_starts_with(ltrim($defLine, ' '), '{')
                         && !$this->isSingleLineBlockAttribute(ltrim($defLine, ' '))
-                        ? $this->scanMultiLineBlockAttribute($this->indentedRun($lines, $i), $i, strspn($defLine, ' '))
+                        ? $this->scanDefinitionAttribute($lines, $i)
                         : null;
                     if ($attribute !== null) {
                         for ($end = $i + $attribute['length']; $i < $end; $i++) {
@@ -4064,7 +3979,8 @@ class BlockParser
                         array_pop($block);
                         array_pop($blockLineMap);
                     }
-                    $block = $this->stripDefinitionBody($block);
+                    $rawBlock = $block;
+                    $block = array_map($this->stripDefinitionIndent(...), $block);
 
                     // Check if last line is a standalone attribute block for the dd.
                     // A body that ends inside an unclosed fence keeps its last
@@ -4078,11 +3994,19 @@ class BlockParser
                         && $this->isSingleLineBlockAttribute($block[$blockCount - 1])
                         ? AttributeParser::parse($attrMatch[1])
                         : [];
-                    if ($lineAttributes !== [] && $this->bodyEndsInAttributeLine($block)) {
-                        $defAttributes = $lineAttributes;
-                        array_pop($block);
-                        array_pop($blockLineMap);
-                    }
+                    // The body parse decides whether the line stays a standalone attribute line.
+                    $outerBody = $this->definitionBody;
+                    $this->definitionBody = [
+                        'depth' => $this->nestingDepth + 1,
+                        'lines' => $block,
+                        'raw' => $rawBlock,
+                        'oneSpace' => array_map(
+                            static fn (string $line): string => $line !== '' && ($line[0] === ' ' || $line[0] === "\t") ? substr($line, 1) : $line,
+                            $rawBlock,
+                        ),
+                        'last' => $lineAttributes !== [] ? $blockCount - 1 : null,
+                        'trailing' => false,
+                    ];
 
                     if ($block !== []) {
                         // Block warnings use the index inside the reparsed body,
@@ -4098,6 +4022,10 @@ class BlockParser
                             $this->lineOffset = $previousOffset;
                         }
                     }
+                    if (($this->definitionBody['trailing'] ?? false) === true) {
+                        $defAttributes = $lineAttributes;
+                    }
+                    $this->definitionBody = $outerBody;
 
                     // Apply definition attributes
                     if ($defAttributes !== []) {
@@ -5409,7 +5337,7 @@ class BlockParser
         while ($i < $count) {
             $nextLine = $lines[$i];
 
-            if (IndentationHelper::isBlankLine($nextLine)) {
+            if (IndentationHelper::isBlankLine($nextLine) || $this->isDefinitionAttributeLine($lines, $i)) {
                 break;
             }
 
@@ -5464,7 +5392,7 @@ class BlockParser
         // Caption can continue on non-blank lines that don't start a new block
         while ($i < $count) {
             $nextLine = $lines[$i];
-            if (IndentationHelper::isBlankLine($nextLine)) {
+            if (IndentationHelper::isBlankLine($nextLine) || $this->isDefinitionAttributeLine($lines, $i)) {
                 break;
             }
             // Stop at block-level elements
