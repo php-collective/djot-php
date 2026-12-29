@@ -66,6 +66,29 @@ class InlineParser
     protected int $inlineDepth = 0;
 
     /**
+     * Set by parse() for the parseInlines() call it makes.
+     */
+    private bool $colonQuoteRootNext = false;
+
+    /**
+     * The paragraph text whose colon quotes may pair, or null.
+     */
+    private ?string $colonQuoteText = null;
+
+    /**
+     * Colon quotes before this offset of $colonQuoteText may pair: the text before it is plain, with few
+     * double quotes. -1 until the first colon quote asks.
+     */
+    private int $colonQuoteLimit = -1;
+
+    /**
+     * The double quotes of $colonQuoteText that djot.js keeps open, oldest first.
+     *
+     * @var list<array{int, \Djot\Node\Inline\Text}>
+     */
+    private array $colonQuoteOpeners = [];
+
+    /**
      * Whether the end of the text passed to parse() is the end of a line.
      */
     protected bool $textEndsLine = true;
@@ -491,7 +514,14 @@ class InlineParser
                     : $this->blockParser->sourceColumn($mappedLine, $line, 1));
             }
         }
-        $this->parseInlines($parent, $text, 0);
+        // A subclass may parse other text before calling parent::parseInlines(), so the flag is put back.
+        $outerRootNext = $this->colonQuoteRootNext;
+        $this->colonQuoteRootNext = true;
+        try {
+            $this->parseInlines($parent, $text, 0);
+        } finally {
+            $this->colonQuoteRootNext = $outerRootNext;
+        }
         if ($this->singleQuoteOpen && $this->demoteSingleQuote && $this->singleQuoteOpener !== null) {
             $this->singleQuoteOpener->setContent($this->apostrophe);
         }
@@ -549,6 +579,17 @@ class InlineParser
         $outerWordBoundary = $this->attributeWordBoundary;
         $outerWordBeforeEmpty = $this->attributeWordBeforeEmpty;
         $outerWordBoundaryEnd = $this->attributeWordBoundaryEnd;
+        $outerColonQuoteText = $this->colonQuoteText;
+        $outerColonQuoteLimit = $this->colonQuoteLimit;
+        $outerColonQuoteOpeners = $this->colonQuoteOpeners;
+        // Only a whole paragraph's text in English glyphs: djot.js reads other roots with context this parser lacks.
+        $this->colonQuoteText = $this->colonQuoteRootNext && $parent instanceof Paragraph && $this->customPatterns === []
+            && $this->openDoubleQuote === "\u{201C}" && $this->closeDoubleQuote === "\u{201D}"
+            && $this->openSingleQuote === "\u{2018}" && $this->closeSingleQuote === "\u{2019}"
+            && str_contains($text, ':"') ? $text : null;
+        $this->colonQuoteLimit = -1;
+        $this->colonQuoteOpeners = [];
+        $this->colonQuoteRootNext = false;
         $this->attributeWordBoundary = count($parent->getChildren());
         $this->attributeWordBeforeEmpty = $this->attributeWordBoundary;
         $this->attributeWordBoundaryEnd = -1;
@@ -559,6 +600,9 @@ class InlineParser
             $this->parseInlinesImpl($parent, $text);
         } finally {
             $this->textOrigin = $previousOrigin;
+            $this->colonQuoteText = $outerColonQuoteText;
+            $this->colonQuoteLimit = $outerColonQuoteLimit;
+            $this->colonQuoteOpeners = $outerColonQuoteOpeners;
             $this->bracketText = $outerBracketText;
             $this->bracketEnds = $outerBracketEnds;
             $this->lastBracketCloser = $outerLastCloser;
@@ -1691,7 +1735,8 @@ class InlineParser
     {
         $text = '';
         foreach ($node->getChildren() as $child) {
-            if ($child instanceof Text) {
+            // Escaped characters and code are text in the alt attribute, as in djot.js.
+            if ($child instanceof Text || $child instanceof EscapedText || $child instanceof Code) {
                 $text .= $child->getContent();
             } else {
                 $text .= $this->extractText($child);
@@ -2452,10 +2497,24 @@ class InlineParser
             $glyph = $this->openDoubleQuote;
             $opening = true;
         }
+        $pairs = $quote === '"' && $forced === null && $this->colonQuoteText === $text && $pos < $this->colonQuoteLimit($text);
+        // A double quote right after a colon closes the opener djot.js pairs it with. Only the two glyphs change:
+        // the heuristics keep their own reading of both quotes.
+        $colonOpener = null;
+        if ($pairs && str_ends_with($buffer, ':') && $this->colonQuoteOpeners !== []) {
+            $colonOpener = $this->colonQuoteOpeners[count($this->colonQuoteOpeners) - 1][1];
+            $glyph = $this->closeDoubleQuote;
+        }
         $this->flushText($parent, $buffer, true);
         $buffer = '';
         $node = new Text($glyph);
         $parent->appendChild($node);
+        if ($colonOpener !== null) {
+            $colonOpener->setContent($this->openDoubleQuote);
+        }
+        if ($pairs) {
+            $this->matchColonQuote($text, $pos, $node);
+        }
         if ($quote === '"') {
             if ($forced === true) {
                 $this->explicitDoubleQuoteOpeners[] = $node;
@@ -2506,6 +2565,52 @@ class InlineParser
         $this->lastQuoteEnd = $this->textOrigin + $pos + 1;
         $this->lastQuoteContext = $opening && ($quote === '"' || !$apostrophe)
             ? ($quote === '"' ? '“' : '‘') : ($quote === '"' ? '”' : '’');
+    }
+
+    /**
+     * Where colon quotes stop pairing: at the first markup, single quote or symbol, or after the 17th double quote.
+     */
+    private function colonQuoteLimit(string $text): int
+    {
+        if ($this->colonQuoteLimit < 0) {
+            $length = strlen($text);
+            $limit = $length;
+            if (preg_match('/:[a-zA-Z0-9_+\-]+:/', $text, $match, PREG_OFFSET_CAPTURE) === 1) {
+                $limit = $match[0][1];
+            }
+            $quotes = 0;
+            $at = 0;
+            while (($at += strcspn($text, "\\`$[]<>_*^~{}'\"", $at, $limit - $at)) < $limit) {
+                if ($text[$at] !== '"') {
+                    $limit = $at;
+
+                    break;
+                }
+                if (++$quotes === 17) {
+                    $limit = $at + 1;
+
+                    break;
+                }
+                $at++;
+            }
+            $this->colonQuoteLimit = $limit;
+        }
+
+        return $this->colonQuoteLimit;
+    }
+
+    /**
+     * Follows djot.js's matching of the double quote at $pos in plain text.
+     */
+    private function matchColonQuote(string $text, int $pos, Text $node): void
+    {
+        $space = static fn (string $c): bool => $c === '' || str_contains(" \t\r\n", $c);
+        $top = $this->colonQuoteOpeners === [] ? null : $this->colonQuoteOpeners[count($this->colonQuoteOpeners) - 1];
+        if ($top !== null && $top[0] !== $pos - 1 && !$space($pos > 0 ? $text[$pos - 1] : '')) {
+            array_pop($this->colonQuoteOpeners);
+        } elseif (!$space($text[$pos + 1] ?? '')) {
+            $this->colonQuoteOpeners[] = [$pos, $node];
+        }
     }
 
     /**
