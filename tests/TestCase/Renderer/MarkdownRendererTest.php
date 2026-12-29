@@ -866,7 +866,7 @@ DJOT;
             $this->renderer->render($this->converter->parse("| a | b |\n|---|---|\n| `x|y` |")),
         );
         $this->assertSame(
-            "| a |\n| --- |\n| `x\\|y` | z |\n",
+            "| a |  |\n| --- | --- |\n| `x\\|y` | z |\n",
             $this->renderer->render($this->converter->parse("| a |\n|---|\n| `x|y` | z |")),
         );
     }
@@ -933,5 +933,46 @@ DJOT;
         $this->assertSame("<a>x</a>\n", $this->renderer->render($this->converter->parse('[x][nope]')));
         $this->assertSame("<a>*x*</a>\n", $this->renderer->render($this->converter->parse('[_x_][]')));
         $this->assertSame("[x]()\n", $this->renderer->render($this->converter->parse('[x]()')));
+    }
+
+    public function testTableKeepsBodyCellsWiderThanTheHeader(): void
+    {
+        $this->assertSame(
+            "| Both |  |\n| --- | --- |\n| left | right |\n",
+            $this->renderer->render($this->converter->parse("| Both | < |\n|---|---|\n| left | right |")),
+        );
+    }
+
+    public function testBareUrlsAndAddressesInTextAreNotAutolinked(): void
+    {
+        $result = $this->renderer->render($this->converter->parse('see https://e.x/&copy;y WWW.e.x me@e.x'));
+
+        $this->assertSame("see https\\://e.x/\\&copy;y WWW\\.e.x me\\@e.x\n", $result);
+    }
+
+    public function testListsAroundAnUntitledDivStaySeparate(): void
+    {
+        $this->assertSame("1. a\n\n1) b\n\n3. c\n", $this->renderer->render($this->converter->parse("1. a\n\na. b\n\n::: foo\n\n3) c\n\n:::")));
+        $this->assertSame("1) a\n\n1. x\n", $this->renderer->render($this->converter->parse("::: d\n\n1) a\n\n:::\n\na) x")));
+        $this->assertSame("1) z\n\n**T**\n\n1) a\n\n1. x\n", $this->renderer->render($this->converter->parse("1) z\n\n{title=T}\n::: d\n\n1) a\n\n:::\n\na) x")));
+    }
+
+    public function testAdjacentCodeSpanCheckScalesWithAListenerRegistered(): void
+    {
+        $this->renderer->on('render.heading', function (RenderEvent $event): void {
+        });
+        $time = function (int $count): float {
+            $document = $this->converter->parse(str_repeat('`x` ', $count));
+            $start = microtime(true);
+            $this->renderer->render($document);
+
+            return microtime(true) - $start;
+        };
+        $time(500);
+        $small = $time(2000);
+        $large = $time(8000);
+
+        // Linear work grows about 4x; a sibling scan per code span grows about 16x.
+        $this->assertLessThan(8.0, $large / max($small, 0.0001));
     }
 }

@@ -103,6 +103,13 @@ class MarkdownRenderer implements RendererInterface
      */
     private ?string $renderedListMarker = null;
 
+    /**
+     * Whether the inline output so far ends with a code span, whose closing fence a following one would extend.
+     */
+    private bool $endsWithCode = false;
+
+    private bool $codeFollowsCode = false;
+
     protected int $listDepth = 0;
 
     protected bool $inBlockQuote = false;
@@ -164,15 +171,21 @@ class MarkdownRenderer implements RendererInterface
         $this->dispatchEvent('render.*', $event);
 
         $atLineStart = $this->atLineStart;
+        $precededByCode = $this->endsWithCode;
         if (!$node instanceof Span) {
             $this->atLineStart = false;
+            $this->endsWithCode = false;
         }
 
         if ($event->isDefaultPrevented()) {
-            return $event->getHtml() ?? '';
+            $result = $event->getHtml() ?? '';
+            $this->endsWithCode = $result === '' && $precededByCode;
+
+            return $result;
         }
 
-        return match (true) {
+        $this->codeFollowsCode = $node instanceof Code && $precededByCode;
+        $result = match (true) {
             $node instanceof Document => $this->renderChildren($node),
             $node instanceof Paragraph => $this->renderParagraph($node),
             $node instanceof Heading => $this->renderHeading($node),
@@ -226,6 +239,13 @@ class MarkdownRenderer implements RendererInterface
             $node instanceof RawInline => $this->renderRawInline($node),
             default => $this->renderChildren($node),
         };
+        if ($node instanceof Code) {
+            $this->endsWithCode = true;
+        } elseif (!$node instanceof Span) {
+            $this->endsWithCode = $result === '' && $precededByCode;
+        }
+
+        return $result;
     }
 
     /**
@@ -238,11 +258,12 @@ class MarkdownRenderer implements RendererInterface
     {
         $output = '';
         $pending = 0;
-        $listMarker = null;
+        // An untitled div adds no Markdown of its own, so lists on either side of its edges still meet.
+        $listMarker = $node instanceof Div ? $this->precedingListMarker : null;
         foreach ($node->getChildren() as $child) {
             $this->precedingListMarker = $listMarker;
             $piece = $this->renderNode($child);
-            if ($child instanceof ListBlock) {
+            if ($child instanceof ListBlock || $child instanceof Div) {
                 $listMarker = $this->renderedListMarker;
             } elseif ($piece !== '') {
                 $listMarker = null;
@@ -268,6 +289,9 @@ class MarkdownRenderer implements RendererInterface
             }
             $output .= str_repeat("\n", $separator) . $body;
             $pending = $trailing;
+        }
+        if ($node instanceof Div) {
+            $this->renderedListMarker = $listMarker;
         }
 
         return $output . str_repeat("\n", $pending);
@@ -447,8 +471,11 @@ class MarkdownRenderer implements RendererInterface
         // quoted title (e.g. an admonition title carried as the `title`
         // attribute) would otherwise be lost - preserve it as a leading bold
         // line.
-        $body = $this->renderChildren($node);
         $title = $node->getAttribute('title');
+        if (is_string($title) && $title !== '') {
+            $this->precedingListMarker = null;
+        }
+        $body = $this->renderChildren($node);
         if (is_string($title) && $title !== '') {
             return '**' . $this->escapeText($title) . "**\n\n" . ltrim($body, "\n");
         }
@@ -466,6 +493,7 @@ class MarkdownRenderer implements RendererInterface
         $rows = [];
         $headerRow = null;
         $headerAlignments = [];
+        $width = 0;
         $alignments = [];
 
         foreach ($node->getChildren() as $child) {
@@ -488,8 +516,9 @@ class MarkdownRenderer implements RendererInterface
                     }
                 }
 
+                $width = max($width, count($cells));
                 if ($child->isHeader()) {
-                    $headerRow = '| ' . implode(' | ', $cells) . ' |';
+                    $headerRow = $cells;
                     $headerAlignments = $alignmentsOfRow;
                 } else {
                     $rows[] = '| ' . implode(' | ', $cells) . ' |';
@@ -499,12 +528,12 @@ class MarkdownRenderer implements RendererInterface
 
         $output = '';
         if ($headerRow !== null) {
-            $output .= $headerRow . "\n";
+            // GFM needs one separator cell per header cell and drops body cells past the header width.
+            $output .= '| ' . implode(' | ', array_pad($headerRow, $width, '')) . ' |' . "\n";
 
-            // GFM only reads a table whose separator row has one cell per header cell.
             $separators = [];
-            foreach ($headerAlignments as $index => $headerAlign) {
-                $separators[] = match ($alignments[$index] ?? $headerAlign) {
+            for ($index = 0; $index < $width; $index++) {
+                $separators[] = match ($alignments[$index] ?? $headerAlignments[$index] ?? null) {
                     TableCell::ALIGN_LEFT => ':---',
                     TableCell::ALIGN_CENTER => ':---:',
                     TableCell::ALIGN_RIGHT => '---:',
@@ -790,9 +819,8 @@ class MarkdownRenderer implements RendererInterface
     protected function renderCode(Code $node): string
     {
         $content = $node->getContent();
-        // Only a code span leaves an unescaped backtick next to this one; an empty
-        // comment keeps the two fences from joining into one run.
-        $separator = $this->adjacentSiblingCharacter($node, false) === '`' ? '<!-- -->' : '';
+        // An empty comment keeps the fences of two adjacent code spans from joining into one run.
+        $separator = $this->codeFollowsCode ? '<!-- -->' : '';
 
         $backticks = StringUtil::findSafeCodeFence($content, 1);
 
@@ -988,7 +1016,7 @@ class MarkdownRenderer implements RendererInterface
      */
     protected function escapeLinkText(string $text): string
     {
-        $escaped = $this->escapeText($text);
+        $escaped = $this->escapeCharacters($text);
         if ($escaped === $text) {
             return $text;
         }
@@ -998,8 +1026,18 @@ class MarkdownRenderer implements RendererInterface
 
     protected function escapeText(string $text): string
     {
-        // Escape special Markdown characters in text
-        // But be careful not to over-escape
+        $escaped = $this->escapeCharacters($text);
+
+        // Djot keeps a bare URL or address as text, GFM would autolink it.
+        return preg_replace(
+            ['/(?<=[A-Za-z0-9]):(?=\/\/)/', '/(?<![A-Za-z0-9])(www)\./i', '/(?<=[A-Za-z0-9._+-])@(?=[A-Za-z0-9_-]+\.)/'],
+            ['\\:', '$1\\.', '\\@'],
+            $escaped,
+        ) ?? $escaped;
+    }
+
+    private function escapeCharacters(string $text): string
+    {
         $escaped = preg_replace('/([\\\\`*_\[\]#~]|&(?=[A-Za-z][A-Za-z0-9]*;))/', '\\\\$1', $text) ?? $text;
 
         return preg_replace('/<(?=[A-Za-z\/!?])/', '\\\\<', $escaped) ?? $escaped;

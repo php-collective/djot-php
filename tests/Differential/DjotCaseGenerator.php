@@ -91,6 +91,10 @@ class DjotCaseGenerator
         'a &copy; b' => ['p', 'cell', 'heading'],
         '`a|b`' => ['header only'],
         'a|b' => ['header only'],
+        'see https://e.x/&copy;y' => ['p', 'cell'],
+        'see www.e.x/a' => ['p', 'tight'],
+        'mail me@e.x now' => ['p', 'quote'],
+        'x' => ['list into div', 'div into list'],
     ];
 
     private Randomizer $random;
@@ -146,6 +150,8 @@ class DjotCaseGenerator
             'labels' => $this->labels(),
             'long' => '1234567890. ' . $inline . "\n1234567891. x",
             'header only' => '| ' . $inline . " |\n|" . $align . '|',
+            'list into div' => "1. a\n\na. b\n\n::: d\n\n3) " . $inline . "\n\n:::",
+            'div into list' => "::: d\n\n1) a\n\n:::\n\na) " . $inline,
             default => "- x\n\n  | " . $inline . " |\n  |---|\n  | y |",
         };
     }
