@@ -821,6 +821,15 @@ class BlockParser
     protected function parseBlocks(Node $parent, array $lines, int $indent, ?array $lineMap = null): void
     {
         if ($this->nestingDepth >= self::MAX_NESTING_DEPTH) {
+            $body = $this->definitionBody;
+            // The description's own attribute line still applies to its dd.
+            if (
+                $body !== null && $body['last'] !== null && $body['depth'] === $this->nestingDepth + 1
+                && $lines === $body['lines']
+            ) {
+                $this->definitionBody['trailing'] = true;
+                $lines = array_slice($lines, 0, $body['last']);
+            }
             $text = implode("\n", $lines);
             if (trim($text) !== '') {
                 $paragraph = new Paragraph();
@@ -3946,6 +3955,7 @@ class BlockParser
                     // Braced inline markup (`{+added+}`, `{"quoted"}`) and braces that parse to no attribute are text.
                     $lineAttributes = $blockCount > 0 && preg_match('/^\{([^{}]+)\}\s*$/', $block[$blockCount - 1], $attrMatch)
                         && preg_match('/^([-+=^~*_"\'])(?s:.*)\1$/', $attrMatch[1]) !== 1
+                        && AttributeParser::isValid($attrMatch[1], true)
                         ? AttributeParser::parse($attrMatch[1])
                         : [];
                     // The body parse decides whether the line stays a standalone attribute line.

@@ -530,6 +530,14 @@ class DefinitionBodyIndentTest extends TestCase
                 ": t\n\n  %%%\n  {.a}\n",
                 "<dl>\n<dt>t</dt>\n<dd>\n</dd>\n</dl>\n",
             ],
+            'partly valid brace line on the last line stays text' => [
+                ": t\n\n  intro\n  {a + b}\n",
+                "<dl>\n<dt>t</dt>\n<dd>\n<p>intro\n{a + b}</p>\n</dd>\n</dl>\n",
+            ],
+            'brace line with a non-attribute token stays text' => [
+                ": t\n\n  intro\n  {.x y.z}\n",
+                "<dl>\n<dt>t</dt>\n<dd>\n<p>intro\n{.x y.z}</p>\n</dd>\n</dl>\n",
+            ],
         ];
     }
 
@@ -608,6 +616,16 @@ class DefinitionBodyIndentTest extends TestCase
         $html = (new DjotConverter())->convert(": t\n\n  " . str_repeat('> ', 300) . "q\n  {#d}\n");
 
         $this->assertStringStartsWith("<dl>\n<dt>t</dt>\n<dd id=\"d\">\n<blockquote>", $html);
+    }
+
+    public function testAttributeLineAtTheNestingLimit(): void
+    {
+        $quotes = str_repeat('> ', 199);
+        $html = (new DjotConverter())->convert(
+            $quotes . ": t\n" . $quotes . "\n" . $quotes . "  intro\n" . $quotes . "  {#d}\n",
+        );
+
+        $this->assertStringContainsString("<dd id=\"d\">\n<p>intro</p>\n</dd>", $html);
     }
 
     /**
