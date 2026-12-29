@@ -617,13 +617,13 @@ class InlineParser
             $this->bracedCloserByOpener = $outerBracedCloserByOpener;
             // Keep the measured direction of a lone quote in emphasis (PR #304).
             if (count($this->doubleQuoteOpeners) > $outerDoubleQuoteCount && !($parent instanceof Emphasis && $text === '"')) {
-                array_splice($this->doubleQuoteOpeners, $outerDoubleQuoteCount);
+                self::truncateStack($this->doubleQuoteOpeners, $outerDoubleQuoteCount);
             }
             if (count($this->explicitSingleQuoteDepths) > $outerExplicitSingleCount) {
-                array_splice($this->explicitSingleQuoteDepths, $outerExplicitSingleCount);
+                self::truncateStack($this->explicitSingleQuoteDepths, $outerExplicitSingleCount);
             }
             if (count($this->explicitDoubleQuoteDepths) > $outerExplicitDoubleCount) {
-                array_splice($this->explicitDoubleQuoteDepths, $outerExplicitDoubleCount);
+                self::truncateStack($this->explicitDoubleQuoteDepths, $outerExplicitDoubleCount);
             }
             $this->attributeScanText = $outerAttributeText;
             $this->attributeEnds = $outerAttributeEnds;
@@ -1800,6 +1800,25 @@ class InlineParser
         return null;
     }
 
+    /**
+     * @phpstan-template T of array<mixed>
+     *
+     * @phpstan-param T $stack
+     * @phpstan-param-out T $stack
+     *
+     * @param array<mixed> $stack
+     * @param int $length
+     *
+     * @return void
+     */
+    private static function truncateStack(array &$stack, int $length): void
+    {
+        // Pop rather than splice: a splice copies the whole stack.
+        for ($size = count($stack); $size > $length; $size--) {
+            array_pop($stack);
+        }
+    }
+
     private function quotePairEnd(string $text, int $pos): ?int
     {
         if ($this->quotePairText !== $text) {
@@ -1885,14 +1904,15 @@ class InlineParser
                     } elseif ($explicitClose) {
                         $this->bracedCloserByOpener[$char][$start] = $i;
                     }
+                    // Pop rather than splice: a splice copies the whole stack on every closer.
                     for ($j = count($openerTypes) - 1; $j >= $matching; $j--) {
                         $lastByType[$openerTypes[$j]] = $openerPrevious[$j];
+                        array_pop($openerTypes);
+                        array_pop($openerPositions);
+                        array_pop($openerEnds);
+                        array_pop($openerDelimiters);
+                        array_pop($openerPrevious);
                     }
-                    array_splice($openerTypes, $matching);
-                    array_splice($openerPositions, $matching);
-                    array_splice($openerEnds, $matching);
-                    array_splice($openerDelimiters, $matching);
-                    array_splice($openerPrevious, $matching);
 
                     if ($explicitClose) {
                         $i++;
@@ -2523,7 +2543,7 @@ class InlineParser
                 array_pop($this->explicitDoubleQuoteOpeners);
                 $depth = array_pop($this->explicitDoubleQuoteDepths);
                 if ($depth !== null && count($this->doubleQuoteOpeners) > $depth) {
-                    array_splice($this->doubleQuoteOpeners, $depth);
+                    self::truncateStack($this->doubleQuoteOpeners, $depth);
                 }
             } elseif ($opening) {
                 $this->doubleQuoteOpeners[] = $node;
@@ -2535,7 +2555,7 @@ class InlineParser
         } elseif ($forced === false) {
             $depth = array_pop($this->explicitSingleQuoteDepths);
             if ($depth !== null && count($this->doubleQuoteOpeners) > $depth) {
-                array_splice($this->doubleQuoteOpeners, $depth);
+                self::truncateStack($this->doubleQuoteOpeners, $depth);
             }
             if ($depth === null) {
                 array_pop($this->singleQuoteOpeners);
