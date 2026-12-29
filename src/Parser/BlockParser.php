@@ -2751,31 +2751,61 @@ class BlockParser
         if ($candidates === []) {
             return null;
         }
-        // The probe cannot run custom block callbacks, which may hold state.
-        if ($this->customBlockPatterns !== []) {
-            return false;
-        }
         $lines = array_slice(array_values($lines), 0, max($candidates) + 1);
-        // Probes may parse nested bodies once per level above them; past this budget the
-        // lazy-line tracker decides.
         $this->lazyProbeCache ??= new ArrayObject();
         $key = hash('xxh128', $this->nestingDepth . ':' . implode(',', $candidates) . "\n" . implode("\n", $lines));
         $cached = $this->lazyProbeCache[$key] ?? null;
         if (is_int($cached)) {
             return $cached === -1 ? null : ($cached === -2 ? false : $cached);
         }
+        $continuations = $this->probeContinuationLines($lines);
+        if ($continuations === false) {
+            $this->lazyProbeCache[$key] = -2;
+
+            return false;
+        }
+        $cut = null;
+        foreach ($candidates as $index) {
+            if (!isset($continuations[$index])) {
+                $cut = $index;
+
+                break;
+            }
+        }
+        $this->lazyProbeCache[$key] = $cut ?? -1;
+
+        return $cut;
+    }
+
+    /**
+     * The lines the block parser reads as paragraph, heading or caption continuations, by index,
+     * or false when the probe cannot answer.
+     *
+     * @param list<string> $lines
+     *
+     * @return array<int, true>|false
+     */
+    private function probeContinuationLines(array $lines): array|false
+    {
+        // The probe cannot run custom block callbacks, which may hold state.
+        if ($this->customBlockPatterns !== []) {
+            return false;
+        }
+        // Probes may parse nested bodies once per level above them; past this budget the
+        // lazy-line tracker decides.
+        $this->lazyProbeCache ??= new ArrayObject();
         if ($this->lazyProbe === null) {
             $this->lazyProbe = new self(
                 nestedBlocksInLists: $this->nestedBlocksInLists,
                 blocksInterruptParagraphs: $this->blocksInterruptParagraphs,
                 nestedListsWithoutBlankLine: $this->nestedListsWithoutBlankLine,
             );
-            // Only block structure matters here, so inline text is not parsed, except where it
-            // may be a lone image a caption attaches to.
+            // Only block structure matters here, so inline text is not parsed, except in a
+            // paragraph that may hold the lone image a caption attaches to.
             $this->lazyProbe->inlineParser = new class ($this->lazyProbe) extends InlineParser {
                 public function parse(Node $parent, string $text, mixed ...$options): void
                 {
-                    if ($parent instanceof Paragraph && str_starts_with(ltrim($text), '![')) {
+                    if ($parent instanceof Paragraph && str_contains($text, '![')) {
                         parent::parse($parent, $text, ...$options);
                     }
                 }
@@ -2791,21 +2821,11 @@ class BlockParser
         } catch (UnderflowException) {
             // The probe stopped mid-parse; a fresh one starts clean.
             $this->lazyProbe = null;
-            $this->lazyProbeCache[$key] = -2;
 
             return false;
         }
-        $cut = null;
-        foreach ($candidates as $index) {
-            if (!isset($probe->continuationLines[$index])) {
-                $cut = $index;
 
-                break;
-            }
-        }
-        $this->lazyProbeCache[$key] = $cut ?? -1;
-
-        return $cut;
+        return $probe->continuationLines ?? [];
     }
 
     /**
@@ -4052,10 +4072,8 @@ class BlockParser
                 }
 
                 $termLines = [$termContent];
-                // Whether the term holds an open paragraph a lazy line continues; the block parser
-                // decides, as in the container bodies below.
-                $termParagraphOpen = false;
-                // The term lines as written: an indented line can be text where an unindented one opens a block.
+                // The term lines as written, for the block parser to decide which of them continue
+                // a paragraph: an indented line can be text where an unindented one opens a block.
                 $termRawLines = [$termContent];
                 $termSourceLine = $this->sourceLineFor($lineMap, $i);
                 $termLineMap = [$termSourceLine];
@@ -4078,10 +4096,6 @@ class BlockParser
                     ) {
                         break;
                     }
-                    // Only a lazy line can be a candidate of a probe of the body around this list.
-                    if ($this->continuationLines !== null && !$termParagraphOpen && !in_array($nextLine[0], [' ', "\t"], true)) {
-                        $termParagraphOpen = $this->firstNonLazyLine([...$termRawLines, $nextLine], [count($termRawLines)]) === null;
-                    }
                     $termRawLines[] = $nextLine;
                     if ($termLines === ['']) {
                         $termLines = [];
@@ -4089,10 +4103,17 @@ class BlockParser
                     }
                     $termLines[] = ltrim($nextLine, " \t");
                     $termLineMap[] = $this->sourceLineFor($lineMap, $i);
-                    if ($termParagraphOpen) {
-                        $this->continuationLines[$termLineMap[array_key_last($termLineMap)]] = true;
-                    }
                     $i++;
+                }
+                // A probe of the body around this list asks which term lines continue the term.
+                if ($this->continuationLines !== null && count($termRawLines) > 1) {
+                    $termContinuations = $this->probeContinuationLines($termRawLines);
+                    $firstTermLine = count($termRawLines) - count($termLineMap);
+                    foreach ($termLineMap as $offset => $sourceLine) {
+                        if (isset($termContinuations[$firstTermLine + $offset])) {
+                            $this->continuationLines[$sourceLine] = true;
+                        }
+                    }
                 }
 
                 // Check for term attributes on the next line (standalone attribute block)

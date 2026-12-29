@@ -152,6 +152,14 @@ class LazyLineContainerEndTest extends TestCase
                 ": t\n\n  - ~~~\n  ![p](a)\n  ^ caption\n  | a |\nlazy\n",
                 "<dl>\n<dt>t</dt>\n<dd>\n<ul>\n<li>\n<pre><code></code></pre>\n</li>\n</ul>\n<figure>\n<img alt=\"p\" src=\"a\"><figcaption>caption</figcaption>\n</figure>\n<table>\n<tr>\n<td>a</td>\n</tr>\n</table>\n</dd>\n</dl>\n<p>lazy</p>\n",
             ],
+            'shifted lazy line continues a term in an item' => [
+                "1. a\n\n  : term\nmore\n",
+                "<ol>\n<li>\na\n<dl>\n<dt>term\nmore</dt>\n<dd>\n</dd>\n</dl>\n</li>\n</ol>\n",
+            ],
+            'definition: caption on an image after a comment stays in the body' => [
+                ": t\n\n  {% hi %}![p](a)\n^ caption\n",
+                "<dl>\n<dt>t</dt>\n<dd>\n<figure>\n<img alt=\"p\" src=\"a\"><figcaption>caption</figcaption>\n</figure>\n</dd>\n</dl>\n",
+            ],
             'definition: break interrupts a lazy run' => [
                 ": t\n\n  - first\n\n    ~~~\n  - next\nlazy\n-*-\nend\n",
                 "<dl>\n<dt>t</dt>\n<dd>\n<ul>\n<li>\n<p>first</p>\n<pre><code></code></pre>\n</li>\n<li>\n<p>next\nlazy</p>\n</li>\n</ul>\n</dd>\n</dl>\n<hr>\n<p>end</p>\n",
@@ -197,6 +205,31 @@ class LazyLineContainerEndTest extends TestCase
                 "<ul>\n<li>\nx\n<ul>\n<li>\na\nlazy\n</li>\n</ul>\n</li>\n</ul>\n",
             ],
         ];
+    }
+
+    /**
+     * An open fence under an empty term must not make each later line re-parse the term.
+     */
+    public function testTermWithOpenFenceParsesInLinearTime(): void
+    {
+        $time = function (int $lines): float {
+            $djot = "- a\n\n  :\n    ~~~\n" . str_repeat("  x\n", $lines) . "tail\n";
+            $best = INF;
+            for ($run = 0; $run < 2; $run++) {
+                $start = hrtime(true);
+                (new DjotConverter())->convert($djot);
+                $best = min($best, (hrtime(true) - $start) / 1e9);
+            }
+
+            return $best;
+        };
+        $small = $time(2000);
+        $medium = $time(8000);
+        $large = $time(32000);
+
+        // Linear work grows about 4x per step, quadratic work 16x.
+        $this->assertLessThan(8, $medium / $small, "2k: {$small}s, 8k: {$medium}s");
+        $this->assertLessThan(8, $large / $medium, "8k: {$medium}s, 32k: {$large}s");
     }
 
     #[DataProvider('spentBudgetProvider')]
