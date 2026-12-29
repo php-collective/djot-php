@@ -247,4 +247,13 @@ final class MarkdownImportFidelityTest extends TestCase
         $this->assertSame("`x`\\{=html\n\\} {+example\n^ line\n+}", $djot);
         $this->assertStringContainsString('<ins>', (new DjotConverter())->convert($djot));
     }
+
+    public function testRawSuffixBeforeAnyTrimmedWhitespaceIsNeutralized(): void
+    {
+        foreach ([' ', "\t", "\v", "\f", "\0", " \v \t"] as $space) {
+            $djot = (new MarkdownToDjot())->convert("# `x`{=html \n# } and `y`{=html{$space}\n# }");
+
+            $this->assertStringContainsString('<code>y</code>{=html', (new DjotConverter())->convert($djot));
+        }
+    }
 }
