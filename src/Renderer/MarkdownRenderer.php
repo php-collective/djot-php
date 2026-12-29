@@ -465,11 +465,13 @@ class MarkdownRenderer implements RendererInterface
         }
         $rows = [];
         $headerRow = null;
+        $headerAlignments = [];
         $alignments = [];
 
         foreach ($node->getChildren() as $child) {
             if ($child instanceof TableRow) {
                 $cells = [];
+                $alignmentsOfRow = [];
                 $cellIndex = 0;
 
                 foreach ($child->getChildren() as $cell) {
@@ -477,6 +479,7 @@ class MarkdownRenderer implements RendererInterface
                         $content = trim($this->renderChildren($cell));
                         // GFM splits the row before inline parsing and turns every `\|` back into `|`.
                         $cells[] = $gfmTable ? str_replace('|', '\\|', $content) : $content;
+                        $alignmentsOfRow[] = $cell->getAlignment();
                         // Get alignment from first body row (where it's stored)
                         if (!$child->isHeader() && !isset($alignments[$cellIndex])) {
                             $alignments[$cellIndex] = $cell->getAlignment();
@@ -487,6 +490,7 @@ class MarkdownRenderer implements RendererInterface
 
                 if ($child->isHeader()) {
                     $headerRow = '| ' . implode(' | ', $cells) . ' |';
+                    $headerAlignments = $alignmentsOfRow;
                 } else {
                     $rows[] = '| ' . implode(' | ', $cells) . ' |';
                 }
@@ -497,10 +501,10 @@ class MarkdownRenderer implements RendererInterface
         if ($headerRow !== null) {
             $output .= $headerRow . "\n";
 
-            // Generate separator row with alignments
+            // GFM only reads a table whose separator row has one cell per header cell.
             $separators = [];
-            foreach ($alignments as $align) {
-                $separators[] = match ($align) {
+            foreach ($headerAlignments as $index => $headerAlign) {
+                $separators[] = match ($alignments[$index] ?? $headerAlign) {
                     TableCell::ALIGN_LEFT => ':---',
                     TableCell::ALIGN_CENTER => ':---:',
                     TableCell::ALIGN_RIGHT => '---:',
@@ -624,8 +628,8 @@ class MarkdownRenderer implements RendererInterface
 
         $previous = $this->adjacentSiblingCharacter($node, false);
         $next = $this->adjacentSiblingCharacter($node, true);
-        $first = mb_substr($core, 0, 1);
-        $last = mb_substr($core, -1);
+        $first = $this->firstCharacter($core);
+        $last = $this->lastCharacter($core);
         $parent = $node->getParent();
         $ambiguousSeam = ($previous !== null
                 && !$this->isWhitespaceOrPunctuation($previous)
@@ -663,7 +667,7 @@ class MarkdownRenderer implements RendererInterface
                     $boundaries[spl_object_id($child)] = [$previous, null];
                     $text = $at + 1 < count($children) ? $this->nodeBoundaryText($child, false) : '';
                     if ($text !== '') {
-                        $previous = mb_substr($text, -1);
+                        $previous = $this->lastCharacter($text);
                     }
                 }
                 $next = null;
@@ -673,7 +677,7 @@ class MarkdownRenderer implements RendererInterface
                     $boundaries[spl_object_id($child)] = [$previous, $next];
                     $text = $at > 0 ? $this->nodeBoundaryText($child, true) : '';
                     if ($text !== '') {
-                        $next = mb_substr($text, 0, 1);
+                        $next = $this->firstCharacter($text);
                     }
                 }
                 $this->siblingBoundaries[$parent] = $boundaries;
@@ -699,7 +703,7 @@ class MarkdownRenderer implements RendererInterface
         for ($at = $index + ($after ? 1 : -1); isset($children[$at]); $at += $after ? 1 : -1) {
             $text = $this->nodeBoundaryText($children[$at], $after);
             if ($text !== '') {
-                return $after ? mb_substr($text, 0, 1) : mb_substr($text, -1);
+                return $after ? $this->firstCharacter($text) : $this->lastCharacter($text);
             }
         }
         if ($parent instanceof Span) {
@@ -713,12 +717,16 @@ class MarkdownRenderer implements RendererInterface
     {
         if ($node instanceof Text) {
             $content = $node->getContent();
+            // escapeText() writes a backslash before these, so a neighboring run meets an escaped character.
+            $escaped = strpbrk(substr($content, $after ? 0 : -1), '\\`*_[]#~') !== false;
+            if (!$escaped) {
+                return $content;
+            }
 
-            // escapeText() writes a backslash before these, so that is the character a following run meets.
-            return $after && strpbrk(substr($content, 0, 1), '\\`*_[]#~') !== false ? '\\' . $content : $content;
+            return $after ? '\\' . $content : '\\';
         }
         if ($node instanceof EscapedText) {
-            return '\\' . $node->getContent();
+            return '\\';
         }
         if ($node instanceof Code) {
             return '`';
@@ -756,6 +764,19 @@ class MarkdownRenderer implements RendererInterface
         return '';
     }
 
+    /**
+     * First UTF-8 character without ext-mbstring, which the package does not require.
+     */
+    protected function firstCharacter(string $text): string
+    {
+        return preg_match('/^./su', $text, $match) === 1 ? $match[0] : substr($text, 0, 1);
+    }
+
+    protected function lastCharacter(string $text): string
+    {
+        return preg_match('/.\z/su', $text, $match) === 1 ? $match[0] : substr($text, -1);
+    }
+
     protected function isWhitespaceOrPunctuation(string $character): bool
     {
         return preg_match('/[\s\p{P}\p{S}]/u', $character) === 1;
@@ -769,13 +790,9 @@ class MarkdownRenderer implements RendererInterface
     protected function renderCode(Code $node): string
     {
         $content = $node->getContent();
-        // A backtick right next to the fence would join it into a longer run. The
-        // text between raw tags is still Markdown, so punctuation goes in as entities.
-        if ($this->adjacentSiblingCharacter($node, false) === '`' || $this->adjacentSiblingCharacter($node, true) === '`') {
-            $encoded = preg_replace_callback('/[!-\/:-@\[-`{-~]/', fn (array $m): string => '&#' . ord($m[0]) . ';', $content);
-
-            return '<code>' . ($encoded ?? htmlspecialchars($content, ENT_NOQUOTES, 'UTF-8')) . '</code>';
-        }
+        // Only a code span leaves an unescaped backtick next to this one; an empty
+        // comment keeps the two fences from joining into one run.
+        $separator = $this->adjacentSiblingCharacter($node, false) === '`' ? '<!-- -->' : '';
 
         $backticks = StringUtil::findSafeCodeFence($content, 1);
 
@@ -785,10 +802,10 @@ class MarkdownRenderer implements RendererInterface
             str_starts_with($content, '`') || str_ends_with($content, '`')
             || (str_starts_with($content, ' ') && str_ends_with($content, ' ') && trim($content, ' ') !== '')
         ) {
-            return $backticks . ' ' . $content . ' ' . $backticks;
+            return $separator . $backticks . ' ' . $content . ' ' . $backticks;
         }
 
-        return $backticks . $content . $backticks;
+        return $separator . $backticks . $content . $backticks;
     }
 
     protected function renderLink(Link $node): string
@@ -834,11 +851,16 @@ class MarkdownRenderer implements RendererInterface
         if (preg_match('/[\s()<>\\\\]/', $url) === 1 || ($url === '' && $title !== null)) {
             $url = '<' . str_replace(['\\', '<', '>'], ['\\\\', '\\<', '\\>'], $url) . '>';
         }
+        // CommonMark decodes character references in both, so a literal one keeps its `&` as `&amp;`.
+        $url = preg_replace('/&(?=#?[A-Za-z0-9]+;)/', '&amp;', $url) ?? $url;
         if ($title === null) {
             return $url;
         }
+        $title = str_replace(['\\', '"'], ['\\\\', '\\"'], $title);
+        $title = preg_replace('/&(?=#?[A-Za-z0-9]+;)/', '&amp;', $title) ?? $title;
 
-        return $url . ' "' . str_replace(['\\', '"'], ['\\\\', '\\"'], $title) . '"';
+        // A line break would let the next line start a block, so it goes in as a reference.
+        return $url . ' "' . str_replace("\n", '&#10;', $title) . '"';
     }
 
     protected function renderSuperscript(Superscript $node): string
@@ -978,7 +1000,7 @@ class MarkdownRenderer implements RendererInterface
     {
         // Escape special Markdown characters in text
         // But be careful not to over-escape
-        $escaped = preg_replace('/([\\\\`*_\[\]#~])/', '\\\\$1', $text) ?? $text;
+        $escaped = preg_replace('/([\\\\`*_\[\]#~]|&(?=[A-Za-z][A-Za-z0-9]*;))/', '\\\\$1', $text) ?? $text;
 
         return preg_replace('/<(?=[A-Za-z\/!?])/', '\\\\<', $escaped) ?? $escaped;
     }

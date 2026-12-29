@@ -834,9 +834,41 @@ DJOT;
 
     public function testAdjacentCodeSpansDoNotMerge(): void
     {
-        $result = $this->renderer->render($this->converter->parse('`a`[`b`]{.c}'));
+        $result = $this->renderer->render($this->converter->parse('`a`[`b  c`]{.c}'));
 
-        $this->assertSame("<code>a</code><code>b</code>\n", $result);
+        $this->assertSame("`a`<!-- -->`b  c`\n", $result);
+    }
+
+    public function testCodeSpanAfterAnEscapedBacktickStaysACodeSpan(): void
+    {
+        $this->assertSame("\\``a`\n", $this->renderer->render($this->converter->parse('\\``a`')));
+    }
+
+    public function testLineBreakInATitleStaysInTheTitle(): void
+    {
+        $this->assertSame("[a](/u \"a&#10;- b\")\n", $this->renderer->render($this->converter->parse("[a](/u){title=\"a\n- b\"}")));
+        $this->assertSame("![a](/u \"a&#10;- b\")\n", $this->renderer->render($this->converter->parse("![a](/u){title=\"a\n- b\"}")));
+    }
+
+    public function testCharacterReferencesStayLiteral(): void
+    {
+        $this->assertSame("[a](/u&amp;copy; \"Use &amp;copy;\")\n", $this->renderer->render($this->converter->parse('[a](/u&copy;){title="Use &copy;"}')));
+        $this->assertSame("[a](</u x&amp;amp;>)\n", $this->renderer->render($this->converter->parse('[a](/u x&amp;)')));
+        $this->assertSame("a \\&copy; b & c\n", $this->renderer->render($this->converter->parse('a &copy; b & c')));
+    }
+
+    public function testTableSeparatorHasOneCellPerHeaderCell(): void
+    {
+        $this->assertSame("| `a\\|b` |\n| --- |\n", $this->renderer->render($this->converter->parse("| `a|b` |\n|---|")));
+        $this->assertSame("| `a\\|b` |\n| :---: |\n", $this->renderer->render($this->converter->parse("| `a|b` |\n|:-:|")));
+        $this->assertSame(
+            "| a | b |\n| --- | --- |\n| `x\\|y` |\n",
+            $this->renderer->render($this->converter->parse("| a | b |\n|---|---|\n| `x|y` |")),
+        );
+        $this->assertSame(
+            "| a |\n| --- |\n| `x\\|y` | z |\n",
+            $this->renderer->render($this->converter->parse("| a |\n|---|\n| `x|y` | z |")),
+        );
     }
 
     public function testAdjacentEmphasisDoesNotMergeIntoOneRun(): void

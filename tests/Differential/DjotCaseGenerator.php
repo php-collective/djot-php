@@ -14,7 +14,8 @@ use Random\Randomizer;
  * table cell, list item, quote, footnote), so a failing case points at one defect.
  * The pools hold the shapes that broke GFM fidelity before: pipes in table cells
  * and code spans, footnote labels GFM folds or rejects, backslashes and parens in
- * link destinations, titles, padded code spans and braces.
+ * link destinations, titles, padded code spans and braces. SHAPES adds fixed
+ * cases for defects found in review.
  */
 class DjotCaseGenerator
 {
@@ -73,6 +74,25 @@ class DjotCaseGenerator
         'continued', 'labels', 'listed', 'long',
     ];
 
+    /**
+     * Shapes appended after the random cases, each with the contexts it is checked in.
+     * Appending keeps the ids of the random cases stable.
+     *
+     * @var array<string, list<string>>
+     */
+    private const SHAPES = [
+        '`a`[`b  c`]{.c}' => ['p', 'cell', 'tight'],
+        '\\``a`' => ['p', 'cell', 'quote'],
+        "[a](/u){title=\"a\n- b\"}" => ['p', 'tight', 'quote'],
+        "![a](/u){title=\"a\n> b\"}" => ['p', 'tight', 'quote'],
+        '[a](/u){title="Use &copy;"}' => ['p', 'cell'],
+        '[a](/u&copy;)' => ['p', 'cell'],
+        '[a](/u x&amp;)' => ['p'],
+        'a &copy; b' => ['p', 'cell', 'heading'],
+        '`a|b`' => ['header only'],
+        'a|b' => ['header only'],
+    ];
+
     private Randomizer $random;
 
     public function __construct(private int $seed = 390)
@@ -97,6 +117,12 @@ class DjotCaseGenerator
             $cases[substr(sha1($djot), 0, 12)] = $djot;
             $size = count($cases);
         }
+        foreach (self::SHAPES as $inline => $contexts) {
+            foreach ($contexts as $context) {
+                $djot = $this->context($context, $inline) . "\n";
+                $cases[substr(sha1($djot), 0, 12)] = $djot;
+            }
+        }
 
         return $cases;
     }
@@ -119,6 +145,7 @@ class DjotCaseGenerator
             'continued' => 'x[^n]' . "\n\n[^n]: y\n\n    " . $inline . "\n\n    z",
             'labels' => $this->labels(),
             'long' => '1234567890. ' . $inline . "\n1234567891. x",
+            'header only' => '| ' . $inline . " |\n|" . $align . '|',
             default => "- x\n\n  | " . $inline . " |\n  |---|\n  | y |",
         };
     }
