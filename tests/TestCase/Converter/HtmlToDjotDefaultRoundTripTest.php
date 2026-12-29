@@ -68,10 +68,9 @@ class HtmlToDjotDefaultRoundTripTest extends TestCase
     }
 
     /**
-     * A collapsed reference image keeps its earlier output (its label is the alt;
-     * keeping it a reference with such an alt is a separate problem), except that
-     * an alt with a backtick is escaped and its label written out. An explicit label is separate from
-     * the alt, which is escaped as for inline images.
+     * A collapsed reference image uses its alt as the label, so it is written inline
+     * when the alt needs escaping. An explicit label is separate from the alt, which
+     * is escaped as for inline images.
      *
      * @return array<string, array{string, string}>
      */
@@ -79,17 +78,17 @@ class HtmlToDjotDefaultRoundTripTest extends TestCase
     {
         return [
             'collapsed' => ['<p><img alt="logo" src="/a)b" data-djot-ref=""></p>', "![logo][]\n\n[logo]: /a)b\n"],
-            'collapsed with a title' => ['<p><img alt="a_b" src="/u" title="T" data-djot-ref=""></p>', "![a_b][]\n\n[a_b]: /u\n"],
+            'collapsed with a title' => ['<p><img alt="a_b" src="/u" title="T" data-djot-ref=""></p>', "![a_b][]{title=T}\n\n[a_b]: /u\n"],
             'collapsed with smart punctuation and a symbol' => ['<p><img alt="a...b :smile:" src="/u" data-djot-ref=""></p>', "![a...b :smile:][]\n\n[a...b :smile:]: /u\n"],
-            'unsafe collapsed label' => ['<p><img alt="a]b" src="/a b" title="T" data-djot-ref=""></p>', "![a\\]b](/a b \"T\")\n"],
-            'two labels' => ['<p><img alt="a.b" src="/one" data-djot-ref=""> <img alt="a\\.b" src="/two" data-djot-ref=""></p>', "![a.b][] ![a\\\\.b](/two)\n\n[a.b]: /one\n"],
+            'unsafe collapsed label' => ['<p><img alt="a]b" src="/a b" title="T" data-djot-ref=""></p>', "![a\\]b](/a b){title=T}\n"],
+            'two labels' => ['<p><img alt="a.b" src="/one" data-djot-ref=""> <img alt="a\\.b" src="/two" data-djot-ref=""></p>', "![a.b][] ![a\\\\\\.b](/two)\n\n[a.b]: /one\n"],
             'explicit' => ['<p><img alt="a`b" src="/u" data-djot-ref="x"></p>', "![a\\`b][x]\n\n[x]: /u\n"],
             'unsafe explicit label without a title' => ['<p><img alt="a_b" src="/u" data-djot-ref="x]y"></p>', "![a\\_b](/u)\n"],
-            'unsafe explicit label' => ['<p><img alt="a_b" src="/u)" title="T" data-djot-ref="x]y"></p>', "![a\\_b](/u) \"T\")\n"],
-            'collapsed with a backtick' => ['<p><img alt="a`b" src="/u" title="T" data-djot-ref=""></p>', "![a\\`b][a\\`b]\n\n[a\\`b]: /u\n"],
+            'unsafe explicit label' => ['<p><img alt="a_b" src="/u)" title="T" data-djot-ref="x]y"></p>', "![a\\_b](/u\\)){title=T}\n"],
+            'collapsed with a backtick' => ['<p><img alt="a`b" src="/u" title="T" data-djot-ref=""></p>', "![a\\`b](/u){title=T}\n"],
             'collapsed with a backtick and emphasis' => [
                 '<p><img alt="a`b _x_" src="/a)b" data-djot-ref=""> <img alt="a`b _x_" src="/other" data-djot-ref=""></p>',
-                "![a\\`b \\_x\\_][a\\`b _x_] ![a\\`b \\_x\\_][a\\`b _x_]\n\n[a\\`b _x_]: /a)b\n",
+                "![a\\`b \\_x\\_](/a\\)b) ![a\\`b \\_x\\_](/other)\n",
             ],
         ];
     }
