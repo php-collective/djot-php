@@ -277,7 +277,7 @@ class CodeGroupExtension implements ResettableExtensionInterface
                 continue;
             }
 
-            $renderBlock->setAttribute($name, $value);
+            $renderBlock->setAttribute((string)$name, $value);
         }
 
         return $renderer->renderNodeFragment($renderBlock);
@@ -393,7 +393,7 @@ class CodeGroupExtension implements ResettableExtensionInterface
             if ($name === 'class') {
                 continue;
             }
-            $attrs .= ' ' . StringUtil::escapeHtml($name) . '="' . StringUtil::escapeHtml((string)$value) . '"';
+            $attrs .= ' ' . StringUtil::escapeHtml((string)$name) . '="' . StringUtil::escapeHtml((string)$value) . '"';
         }
 
         return $attrs;

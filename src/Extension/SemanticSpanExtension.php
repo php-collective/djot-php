@@ -140,7 +140,7 @@ class SemanticSpanExtension implements ExtensionInterface
     {
         $html = '';
         foreach ($attrs as $key => $value) {
-            $html .= ' ' . StringUtil::escapeHtml($key)
+            $html .= ' ' . StringUtil::escapeHtml((string)$key)
                 . '="' . StringUtil::escapeHtml((string)$value) . '"';
         }
 

@@ -74,7 +74,7 @@ class DefaultAttributesExtension implements ExtensionInterface
                 $this->mergeClass($node, $value);
             } elseif (!$node->hasAttribute($name)) {
                 // Only set if not already present
-                $node->setAttribute($name, $value);
+                $node->setAttribute((string)$name, $value);
             }
         }
     }

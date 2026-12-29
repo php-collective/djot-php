@@ -506,7 +506,7 @@ class TabsExtension implements ResettableExtensionInterface
             if ($name === 'class') {
                 continue;
             }
-            $attrs .= ' ' . StringUtil::escapeHtml($name) . '="' . StringUtil::escapeHtml((string)$value) . '"';
+            $attrs .= ' ' . StringUtil::escapeHtml((string)$name) . '="' . StringUtil::escapeHtml((string)$value) . '"';
         }
 
         return $attrs;

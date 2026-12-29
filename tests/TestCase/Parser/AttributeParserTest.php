@@ -46,14 +46,15 @@ class AttributeParserTest extends TestCase
         }
     }
 
-    public function testInPlaceMergeKeepsWhitespaceAndNumericKeySemantics(): void
+    public function testInPlaceMergeKeepsWhitespaceAndNumericNames(): void
     {
         $existing = ['class' => ' a ', 0 => 'old'];
         AttributeParser::parseAndMergeInto($existing, 'class=" b " 7=x');
-        self::assertSame(['class' => 'a   b', 0 => 'old', 1 => 'x'], $existing);
+        self::assertSame(['class' => 'a   b', 0 => 'old', 7 => 'x'], $existing);
         AttributeParser::parseAndMergeInto($existing, 'class=""');
         self::assertSame('a   b', $existing['class']);
-        self::assertSame([0 => 'old', 'class' => 'b'], AttributeParser::parseAndMerge([9 => 'old'], '.b'));
+        self::assertSame([9 => 'old', 'class' => 'b'], AttributeParser::parseAndMerge([9 => 'old'], '.b'));
+        self::assertSame([1 => 'new'], AttributeParser::parseAndMerge([1 => 'old'], '1=new'));
     }
 
     public function testDotInDoubleQuotedValueDoesNotCreateClass(): void

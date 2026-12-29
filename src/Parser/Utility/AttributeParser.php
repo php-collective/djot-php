@@ -244,7 +244,8 @@ class AttributeParser
             $parsed['class'] = trim($existing['class'] . ' ' . $parsed['class']);
         }
 
-        return array_merge($existing, $parsed);
+        // array_replace() keeps numeric names, which array_merge() would renumber.
+        return array_replace($existing, $parsed);
     }
 
     /**
@@ -275,8 +276,6 @@ class AttributeParser
                         $existing['class'] .= ' ' . $value;
                     }
                 }
-            } elseif (is_int($key)) {
-                $existing[] = $value;
             } else {
                 $existing[$key] = $value;
             }
