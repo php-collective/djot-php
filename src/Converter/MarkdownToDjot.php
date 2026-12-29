@@ -4,6 +4,12 @@ declare(strict_types=1);
 
 namespace Djot\Converter;
 
+use Djot\DjotConverter;
+use Djot\Node\Block\RawBlock;
+use Djot\Node\Block\Table;
+use Djot\Node\Inline\RawInline;
+use Djot\Node\Node;
+use LogicException;
 use RuntimeException;
 
 /**
@@ -37,6 +43,15 @@ class MarkdownToDjot
      */
     protected array $referenceLabels = [];
 
+    /**
+     * Raw HTML spans minted by the importer itself (trusted mode only).
+     *
+     * @var array<string, string>
+     */
+    protected array $rawHtml = [];
+
+    protected string $rawHtmlKey = '';
+
     public function __construct(protected bool $trustedRawHtml = false)
     {
     }
@@ -47,6 +62,10 @@ class MarkdownToDjot
     public function convert(string $markdown): string
     {
         $this->collectReferenceLabels($markdown);
+        $this->rawHtml = [];
+        do {
+            $this->rawHtmlKey = "\x00RAWHTML" . bin2hex(random_bytes(6)) . 'x';
+        } while (str_contains($markdown, $this->rawHtmlKey));
         $lines = explode("\n", $markdown);
         $result = [];
         $inCodeBlock = false;
@@ -249,7 +268,116 @@ class MarkdownToDjot
         // Clean up excessive blank lines (more than 2 consecutive)
         $output = preg_replace('/\n{3,}/', "\n\n", $output) ?? $output;
 
-        return $output;
+        return strtr($this->neutralizeRawSyntax($output), $this->rawHtml);
+    }
+
+    /**
+     * Turn every Djot raw block or raw inline in the converted text into inert
+     * code, except the importer's own trusted spans (still placeholders here).
+     *
+     * Markdown has no raw-format syntax, so any `=format` fence or `{=format}`
+     * the Djot parser would honor came from Markdown text and must stay text.
+     * Which candidates are live is decided by the real parser, not by
+     * re-scanning Markdown containers: each candidate's format is swapped for a
+     * unique tag, and the tags that come back as raw nodes are the live ones.
+     */
+    protected function neutralizeRawSyntax(string $djot): string
+    {
+        // Superset of the parser's raw block opener and raw inline suffix.
+        // A newline (and container prefix) may sit between format and brace, and
+        // the parser trims whitespace before that newline in headings.
+        $pattern = '/(?|(`{3,}[ \t]*=)(\w+)(?=[ \t]*(?:[\r\n]|$))|(`\{=)([a-zA-Z0-9-]+)(?=\}|[\s\x00]*[\r\n]))/';
+        if (preg_match_all($pattern, $djot, $matches, PREG_SET_ORDER | PREG_OFFSET_CAPTURE) === 0) {
+            return $djot;
+        }
+
+        $nonce = 'mdsec' . bin2hex(random_bytes(6)) . 'x';
+        $tagged = '';
+        $offset = 0;
+        foreach ($matches as $index => $match) {
+            $tagged .= substr($djot, $offset, $match[2][1] - $offset) . $nonce . $index;
+            $offset = $match[2][1] + strlen($match[2][0]);
+        }
+        $tagged .= substr($djot, $offset);
+
+        // Consumers may parse with any mix of the options that change block
+        // structure, and a candidate live in any of them is neutralized.
+        $live = [];
+        for ($mode = 0; $mode < 8; $mode++) {
+            if ($mode === 5 || $mode === 7) {
+                // nestedBlocksInLists already overrides nestedListsWithoutBlankLine.
+                continue;
+            }
+            $parser = new DjotConverter(
+                nestedBlocksInLists: ($mode & 1) !== 0,
+                blocksInterruptParagraphs: ($mode & 2) !== 0,
+                nestedListsWithoutBlankLine: ($mode & 4) !== 0,
+            );
+            $this->collectRawFormats($parser->parse($tagged), $nonce, count($matches), $live);
+            if (count($live) === count($matches)) {
+                break;
+            }
+        }
+
+        $result = '';
+        $offset = 0;
+        foreach ($matches as $index => $match) {
+            [$prefix, $format] = [$match[1][0], $match[2][0]];
+            $result .= substr($djot, $offset, $match[1][1] - $offset);
+            if (!isset($live[$nonce . $index])) {
+                $result .= $prefix . $format;
+            } elseif ($prefix !== '`{=') {
+                // ```=html -> ``` html: an escaped code block keeping the language.
+                $result .= rtrim($prefix, " \t=") . ' ' . $format;
+            } else {
+                // `x`{=html} -> `x`\{=html}: Markdown's code span plus literal
+                // text; hyphens escaped so `--` or `-}` stay literal too, and
+                // an adjacent closing brace so paragraph brace depth balances.
+                $result .= '`\\{=' . str_replace('-', '\\-', $format);
+                $end = $match[2][1] + strlen($format);
+                if (preg_match('/\G((?:[ \t\v\f\x00]*\r?\n[ \t>#]*)?)\}/', $djot, $closer, 0, $end) === 1) {
+                    $result .= $closer[1] . '\\}';
+                    $offset = $end + strlen($closer[0]);
+
+                    continue;
+                }
+            }
+            $offset = $match[2][1] + strlen($format);
+        }
+
+        return $result . substr($djot, $offset);
+    }
+
+    /**
+     * Collect the tagged formats of raw nodes; an untagged one means the
+     * candidate scan missed a raw spelling, so refuse rather than emit it.
+     *
+     * @param \Djot\Node\Node $node
+     * @param string $nonce
+     * @param int $tags
+     * @param array<string, true> $formats
+     *
+     * @throws \LogicException
+     */
+    protected function collectRawFormats(Node $node, string $nonce, int $tags, array &$formats): void
+    {
+        if ($node instanceof RawBlock || $node instanceof RawInline) {
+            // The parser keeps a newline that sits before the closing brace.
+            $format = rtrim($node->getFormat(), "\n");
+            $index = substr($format, strlen($nonce));
+            if (!str_starts_with($format, $nonce) || !ctype_digit($index) || (int)$index >= $tags) {
+                throw new LogicException('Markdown import produced an unexpected raw node.');
+            }
+            $formats[$format] = true;
+        }
+        $children = $node->getChildren();
+        // A table caption lives outside the child list.
+        if ($node instanceof Table && $node->getCaption() !== null) {
+            $children[] = $node->getCaption();
+        }
+        foreach ($children as $child) {
+            $this->collectRawFormats($child, $nonce, $tags, $formats);
+        }
     }
 
     /**
@@ -634,8 +762,11 @@ class MarkdownToDjot
             $width = max($width, strlen($run) + 1);
         }
         $fence = str_repeat('`', $width);
+        // Restored after neutralizeRawSyntax(), which must not see trusted spans.
+        $placeholder = $this->rawHtmlKey . count($this->rawHtml) . "\x00";
+        $this->rawHtml[$placeholder] = $fence . $html . $fence . '{=html}';
 
-        return $fence . $html . $fence . '{=html}';
+        return $placeholder;
     }
 
     protected function quoteMarkdownTitle(string $title): string
