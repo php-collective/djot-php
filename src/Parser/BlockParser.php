@@ -6104,15 +6104,15 @@ class BlockParser
         if (($this->tableCellFrame['id'] ?? null) !== $frameId || !isset($this->tableCellFrame['starts'][$sourceLine])) {
             return $this->sourceWarningColumn($sourceLine, $marker, $fallback);
         }
-        $key = $fallback . ':' . $marker;
+        // Position and length tell markers apart without keeping a copy of their text.
+        $key = $fallback . ':' . strlen($marker);
         if (isset($this->tableCellFrame['columns'][$sourceLine][$key])) {
             return $this->tableCellFrame['columns'][$sourceLine][$key];
         }
         $offset = $this->tableCellSourceOffset($sourceLine, $fallback - 1);
-        $authored = isset($this->tableCellFrame['searched'][$sourceLine])
-            ? null
-            : $this->authoredMarker($this->sourceLines[$sourceLine] ?? '', $offset, $lineMarker ?? $marker);
-        if ($authored === null) {
+        $verified = !isset($this->tableCellFrame['searched'][$sourceLine])
+            && $this->markerAt($this->sourceLines[$sourceLine] ?? '', $offset, $lineMarker ?? $marker);
+        if (!$verified) {
             // Never move the cursor back; the rest of the line keeps the search, within this cell.
             $this->tableCellFrame['searched'][$sourceLine] = true;
             [$start, , $end] = $this->tableCellFrame['starts'][$sourceLine];
@@ -6131,27 +6131,37 @@ class BlockParser
     }
 
     /**
-     * The source bytes at the offset that spell the marker, where an escaped pipe stands for `|`, or null.
+     * Whether the source spells the marker at the offset, where an escaped pipe stands for `|`.
      *
      * @param string $source
      * @param int $offset
      * @param string $marker
      */
-    private function authoredMarker(string $source, int $offset, string $marker): ?string
+    private function markerAt(string $source, int $offset, string $marker): bool
     {
-        $position = $offset;
         $length = strlen($marker);
+        // An escaped pipe only makes the source longer than the marker.
+        if ($offset < 0 || $offset + $length > strlen($source)) {
+            return false;
+        }
+        if (substr_compare($source, $marker, $offset, $length) === 0) {
+            return true;
+        }
+        if (!str_contains($marker, '|')) {
+            return false;
+        }
+        $position = $offset;
         for ($index = 0; $index < $length; $index++) {
             if (($source[$position] ?? '') === $marker[$index]) {
                 $position++;
-            } elseif ($marker[$index] === '|' && substr($source, $position, 2) === '\\|') {
+            } elseif ($marker[$index] === '|' && substr_compare($source, '\\|', $position, 2) === 0) {
                 $position += 2;
             } else {
-                return null;
+                return false;
             }
         }
 
-        return substr($source, $offset, $position - $offset);
+        return true;
     }
 
     public function sourceWarningColumn(int $sourceLine, string $marker, int $fallback): int

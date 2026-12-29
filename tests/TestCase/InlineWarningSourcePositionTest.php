@@ -775,6 +775,36 @@ final class InlineWarningSourcePositionTest extends TestCase
         $this->assertSame([6, 6], array_map(static fn ($warning): int => $warning->getColumn(), $parser->getWarnings()));
     }
 
+    public function testNestedReferencesInACellCostAboutTheSameWithWarnings(): void
+    {
+        $group = str_repeat('[', 50) . str_repeat('x', 20000) . str_repeat('][r]', 50);
+        $source = '| ' . implode(' ', array_fill(0, 10, $group)) . " |\n";
+        (new DjotConverter(warnings: true))->convert("| [a][r] |\n");
+        $times = [];
+        $peaks = [];
+        foreach ([false, true] as $warnings) {
+            $best = INF;
+            for ($run = 0; $run < 3; $run++) {
+                memory_reset_peak_usage();
+                $base = memory_get_usage();
+                $converter = new DjotConverter(warnings: $warnings);
+                $start = hrtime(true);
+                $converter->convert($source);
+                $best = min($best, hrtime(true) - $start);
+                $peak = memory_get_peak_usage() - $base;
+                if ($warnings) {
+                    $this->assertCount(500, $converter->getWarnings());
+                }
+                unset($converter);
+            }
+            $times[] = $best;
+            $peaks[] = $peak;
+        }
+
+        $this->assertLessThan(2, $peaks[1] / $peaks[0]);
+        $this->assertLessThan(3, $times[1] / $times[0]);
+    }
+
     public function testRepeatedTableCellTextUsesEachCellsColumn(): void
     {
         $converter = new DjotConverter(warnings: true);
