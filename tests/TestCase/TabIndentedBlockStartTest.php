@@ -146,6 +146,8 @@ class TabIndentedBlockStartTest extends TestCase
             'after a bare marker and a paragraph' => ["x\n\n# H\n#\n  [^m]\n", 5, 3],
             'later definition term' => [": a\n\n  x\n: b [^m]\n", 4, 5],
             'later tab-indented definition term' => ["\t: a\n\n\t  x\n\t: b [^m]\n", 4, 6],
+            'tab-indented caption' => ["| a |\n\n\t^ cap [^m]\n", 3, 8],
+            'space-indented caption' => ["| a |\n\n ^ cap [^m]\n", 3, 8],
         ];
     }
 
@@ -293,6 +295,8 @@ class TabIndentedBlockStartTest extends TestCase
             'table then definition list' => ["\t| a |\n\t: a\n"],
             'attribute line then table' => ["\t{.c}\n\t| a |\n"],
             'caption then table' => ["\t^ cap\n\t| a |\n"],
+            'div fences' => ["\t::: foo\n\t:::\n"],
+            'definition list then div' => ["\t: a\n\t::: foo\n\t:::\n"],
         ];
     }
 

@@ -90,12 +90,24 @@ class BlockParser
      */
     private const MAX_NESTING_DEPTH = 200;
 
+    /**
+     * A list item attribute line. `{+x+}`, `{_x_}` and the like are braced inline markup, not attributes.
+     *
+     * @var string
+     */
+    private const LIST_ITEM_ATTRIBUTE_LINE = '/^\{(?![_*=+\-~^])([^{}]+)\}\s*$/';
+
     private int $nestingDepth = 0;
 
     /**
      * Line index of row 0 while tryParseTable() parses a dedented slice of its rows.
      */
     private int $tableLineOffset = 0;
+
+    /**
+     * Index of a caption's first line in the enclosing lines, when the caption is parsed on a copy that starts at 0.
+     */
+    private int $captionLineOffset = 0;
 
     /**
      * Source line map of the lines parseBlocksImpl() is parsing, for block parsers that take none.
@@ -936,12 +948,13 @@ class BlockParser
                 continue;
             }
 
-            if ($tabLead > 0 && str_contains('|:^', $marker)) {
+            // A `:::` div fence is no definition marker, so it takes no copy.
+            if ($tabLead > 0 && str_contains('|:^', $marker) && ($marker !== ':' || $this->isDefinitionMarker(substr($line, $tabLead)))) {
                 [$region, $regionMap] = $this->tabIndentedRegion($lines, $i, $tabLead, $marker, $lineMap);
                 $consumed = match ($marker) {
                     '|' => $this->tryParseTableAt($parent, $region, $i),
                     ':' => $this->tryParseList($parent, $region, 0, $regionMap),
-                    default => $this->tryParseCaption($parent, $region, 0),
+                    default => $this->tryParseCaptionAt($parent, $region, $i),
                 };
                 if ($consumed !== null) {
                     $this->stampSourceLine($parent, $childrenBefore, $sourceLine);
@@ -1059,8 +1072,8 @@ class BlockParser
                     '{' => $indent === 0,
                     '^' => $blank || $shifted[0] === '|' || ($this->startsNewBlock($shifted) && !str_starts_with($shifted, '^ ')),
                     // A definition list ends at a line not indented past its marker after a blank one, or at a block start there.
-                    default => !$blank && $indent <= $lead && ($line[$indent] ?? '') !== ':'
-                        && ($afterBlank || $this->opensBlock($shifted) || ($shifted[0] ?? '') === '|'),
+                    default => !$blank && $indent <= $lead && !$this->isDefinitionMarker(substr($line, $indent))
+                        && ($afterBlank || $this->opensBlock($shifted) || ($shifted[0] ?? '') === '|' || str_starts_with($shifted, ':::')),
                 };
                 if ($ends) {
                     break;
@@ -1075,6 +1088,11 @@ class BlockParser
         }
 
         return [$region, $map];
+    }
+
+    private function isDefinitionMarker(string $text): bool
+    {
+        return preg_match('/^:(?:[ \t]|$)/', $text) === 1;
     }
 
     /**
@@ -2998,6 +3016,7 @@ class BlockParser
                 $nextTrimmed = ltrim($nextLine);
                 if ($bareBody && $nextIndent > $baseIndent) {
                     $bodyIndent = min($contentIndent, $nextIndent);
+                    $bodyContentIndent = $bodyIndent;
                     $bareBody = false;
                 }
                 // An unindented line is lazy text only when it opens no block.
@@ -3031,7 +3050,7 @@ class BlockParser
                 if (
                     !$itemState['inFence'] && !$itemState['inComment']
                     && $nextIndent >= $contentIndent
-                    && preg_match('/^\{([^{}]+)\}\s*$/', $nextTrimmed, $attrMatch)
+                    && preg_match(self::LIST_ITEM_ATTRIBUTE_LINE, $nextTrimmed, $attrMatch)
                     && !$attributeInsideCode
                 ) {
                     // This is a list item attribute line - don't add to content
@@ -3220,7 +3239,7 @@ class BlockParser
                 $potentialAttrLine = $lines[$i];
                 $trimmedAttrLine = ltrim($potentialAttrLine);
                 if (
-                    preg_match('/^\{([^{}]+)\}\s*$/', $trimmedAttrLine, $attrMatch)
+                    preg_match(self::LIST_ITEM_ATTRIBUTE_LINE, $trimmedAttrLine, $attrMatch)
                     && IndentationHelper::getLeadingSpaces($potentialAttrLine) >= $contentIndent
                 ) {
                     // Peek ahead: is there more item content at content indent
@@ -3240,7 +3259,7 @@ class BlockParser
                     // markers as continuation text here. nestedBlocksInLists
                     // handles the natural nested-item/block-attribute case.
                     $peekLineIsAttribute = $hasMoreItemContent
-                        && preg_match('/^\{([^{}]+)\}\s*$/', ltrim($lines[$i + 1]), $peekAttrMatch);
+                        && preg_match(self::LIST_ITEM_ATTRIBUTE_LINE, ltrim($lines[$i + 1]), $peekAttrMatch);
 
                     if ($peekLineIsAttribute) {
                         AttributeParser::parseAndMergeInto($itemAttributes, $attrMatch[1]);
@@ -3257,7 +3276,7 @@ class BlockParser
                                 break;
                             }
                             $contTrimmed = ltrim($contLine);
-                            if (!preg_match('/^\{([^{}]+)\}\s*$/', $contTrimmed, $contAttrMatch)) {
+                            if (!preg_match(self::LIST_ITEM_ATTRIBUTE_LINE, $contTrimmed, $contAttrMatch)) {
                                 break;
                             }
                             AttributeParser::parseAndMergeInto($itemAttributes, $contAttrMatch[1]);
@@ -5501,8 +5520,9 @@ class BlockParser
         }
 
         $captionText = implode("\n", $captionLines);
-        $captionLineMap = $this->blockInlineLineMap(range($start, $i - 1));
-        $captionLine = $captionLineMap[0] ?? $start;
+        $first = $start + $this->captionLineOffset;
+        $captionLineMap = $this->blockInlineLineMap(range($first, $i - 1 + $this->captionLineOffset));
+        $captionLine = $captionLineMap[0] ?? $first;
 
         // Get the last child to attach the caption to
         $children = $parent->getChildren();
@@ -5520,7 +5540,7 @@ class BlockParser
             $caption = new Caption();
             $this->inlineParser->parse($caption, $captionText, $captionLine, $captionLineMap);
             $lastChild->setCaption($caption);
-            $this->markAttachedCaption($parent, $start);
+            $this->markAttachedCaption($parent, $first);
 
             return $linesConsumed;
         }
@@ -5545,7 +5565,7 @@ class BlockParser
 
             // Replace blockquote with figure in parent
             $parent->replaceChild(count($children) - 1, $figure);
-            $this->markAttachedCaption($parent, $start);
+            $this->markAttachedCaption($parent, $first);
 
             return $linesConsumed;
         }
@@ -5576,7 +5596,7 @@ class BlockParser
 
                 // Replace paragraph with figure in parent
                 $parent->replaceChild(count($children) - 1, $figure);
-                $this->markAttachedCaption($parent, $start);
+                $this->markAttachedCaption($parent, $first);
 
                 return $linesConsumed;
             }
@@ -5584,6 +5604,23 @@ class BlockParser
 
         // No valid preceding block for caption - treat as regular paragraph
         return null;
+    }
+
+    /**
+     * Parse a caption from $lines, the lines from $line on, keeping $line as their source line.
+     *
+     * @param \Djot\Node\Node $parent
+     * @param array<string> $lines
+     * @param int $line
+     */
+    private function tryParseCaptionAt(Node $parent, array $lines, int $line): ?int
+    {
+        $this->captionLineOffset = $line;
+        try {
+            return $this->tryParseCaption($parent, $lines, 0);
+        } finally {
+            $this->captionLineOffset = 0;
+        }
     }
 
     private function markAttachedCaption(Node $parent, int $start): void

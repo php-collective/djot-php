@@ -354,6 +354,18 @@ class TabIndentationTest extends TestCase
                 "-\n\t- a\n\t\t- b\n",
                 "<ul>\n<li>\n<ul>\n<li>\na\n- b\n</li>\n</ul>\n</li>\n</ul>\n",
             ],
+            'bare marker over a tab-indented sublist after a blank line' => [
+                "-\n\t- a\n\n\t\t- b\n",
+                "<ul>\n<li>\n<ul>\n<li>\na\n<ul>\n<li>\nb\n</li>\n</ul>\n</li>\n</ul>\n</li>\n</ul>\n",
+            ],
+            'braced insert under a marker-line sublist' => [
+                "- - a\n\t\t{+added+}\n",
+                "<ul>\n<li>\n<ul>\n<li>\na\n<ins>added</ins>\n</li>\n</ul>\n</li>\n</ul>\n",
+            ],
+            'braced insert under an item' => [
+                "- a\n  {+added+}\n",
+                "<ul>\n<li>\na\n<ins>added</ins>\n</li>\n</ul>\n",
+            ],
             'bare marker over a space-indented sublist' => [
                 "-\n - a\n  - b\n",
                 "<ul>\n<li>\n<ul>\n<li>\na\n- b\n</li>\n</ul>\n</li>\n</ul>\n",
