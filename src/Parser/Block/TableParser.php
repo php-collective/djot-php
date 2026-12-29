@@ -176,6 +176,18 @@ class TableParser
      */
     public function parseTableCells(string $line): array
     {
+        return $this->splitTableCells($line)['cells'];
+    }
+
+    /**
+     * Split a row into cells, with the byte offset in the row where each cell starts.
+     *
+     * @param string $line The table row line
+     *
+     * @return array{cells: list<string>, offsets: list<int>}
+     */
+    public function splitTableCells(string $line): array
+    {
         // Strip row attributes first
         $line = $this->stripRowAttributes($line);
 
@@ -186,11 +198,20 @@ class TableParser
         $line = substr($line, 1, -1);
 
         if (!str_contains($line, '`') && !str_contains($line, '\\')) {
-            return explode('|', $line);
+            $cells = explode('|', $line);
+            $offsets = [];
+            $offset = 1;
+            foreach ($cells as $cell) {
+                $offsets[] = $offset;
+                $offset += strlen($cell) + 1;
+            }
+
+            return ['cells' => $cells, 'offsets' => $offsets];
         }
 
         // Split by | but not \| and not | inside code spans
         $cells = [];
+        $offsets = [1];
         $currentCell = '';
         $inCode = false;
         $codeDelimLength = 0;
@@ -240,6 +261,7 @@ class TableParser
             // Cell delimiter (unescaped | outside code span)
             if ($char === '|' && !$inCode) {
                 $cells[] = $currentCell;
+                $offsets[] = $i + 2;
                 $currentCell = '';
 
                 continue;
@@ -251,7 +273,7 @@ class TableParser
         // Add the last cell
         $cells[] = $currentCell;
 
-        return $cells;
+        return ['cells' => $cells, 'offsets' => $offsets];
     }
 
     /**
@@ -260,14 +282,15 @@ class TableParser
      *
      * @param string $line The table row line
      *
-     * @return array<array{content: string, attributes: array<string, string>}> Array of cell data
+     * @return array<array{content: string, attributes: array<string, string>, offset: int}> Array of cell data;
+     *     offset is the byte offset in the row where the content after the attributes starts
      */
     public function parseTableCellsWithAttributes(string $line): array
     {
-        $cells = $this->parseTableCells($line);
+        $split = $this->splitTableCells($line);
         $result = [];
 
-        foreach ($cells as $cellContent) {
+        foreach ($split['cells'] as $index => $cellContent) {
             $attributes = [];
             $content = $cellContent;
 
@@ -290,6 +313,7 @@ class TableParser
             $result[] = [
                 'content' => $content,
                 'attributes' => $attributes,
+                'offset' => $split['offsets'][$index] + strlen($cellContent) - strlen($content),
             ];
         }
 

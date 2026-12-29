@@ -419,6 +419,7 @@ class InlineParser
      * @param int|null $sourceColumn Authored column where the first line starts
      * @param bool $endsLine False when the text ends before a delimiter on the same line (table cell)
      * @param list<int>|null $segmentBreaks Offsets of the joining spaces that stand for line breaks (table continuation rows)
+     * @param list<int|null>|null $sourceColumns Authored column of each line, where known (table cells)
      */
     public function parse(
         Node $parent,
@@ -428,6 +429,7 @@ class InlineParser
         ?int $sourceColumn = null,
         bool $endsLine = true,
         ?array $segmentBreaks = null,
+        ?array $sourceColumns = null,
     ): void {
         $this->textEndsLine = $endsLine;
         $this->abbreviationSegments = new WeakMap();
@@ -477,9 +479,9 @@ class InlineParser
             $this->sourceLineMap = $sourceLineMap ?? range($mappedStart, $mappedStart + count($this->sourceTextLines) - 1);
             $this->sourceColumnMap = [];
             foreach ($this->sourceTextLines as $index => $line) {
-                $this->sourceColumnMap[] = $index === 0 && $sourceColumn !== null
+                $this->sourceColumnMap[] = $sourceColumns[$index] ?? ($index === 0 && $sourceColumn !== null
                     ? $sourceColumn
-                    : $this->blockParser->sourceColumn($this->sourceLineMap[$index] ?? $mappedStart, $line, 1);
+                    : $this->blockParser->sourceColumn($this->sourceLineMap[$index] ?? $mappedStart, $line, 1));
             }
         }
         $this->parseInlines($parent, $text, 0);

@@ -4273,28 +4273,50 @@ class BlockParser
             $mergedCells = array_map(fn ($c) => $c['content'], $cellsWithAttrs);
             $cellAttributes = array_map(fn ($c) => $c['attributes'], $cellsWithAttrs);
             $baseLineForRow = $this->tableLineOffset + $i;
-            // Per merged cell: the row line of each joined segment and the offset of each joining space.
-            /** @var array<int, array{lines: list<int>, breaks: list<int>}> $cellSources */
+            // Per merged cell: the row line, the authored column of each joined segment and the offset of each joining space.
+            /** @var array<int, array{lines: list<int>, breaks: list<int>, columns: list<int|null>}> $cellSources */
             $cellSources = [];
+            $cellColumns = $this->collectWarnings
+                ? $this->tableCellColumns($baseLineForRow, $currentLine, $cellsWithAttrs)
+                : [];
 
             $i++;
 
             // Check for continuation rows (lines starting with +)
             while ($i < $count && $this->tableParser->isContinuationRow($lines[$i])) {
                 $continuationCells = $this->tableParser->parseContinuationCells($lines[$i]);
+                $continuationColumns = [];
+                if ($this->collectWarnings) {
+                    $continuationLine = ltrim($lines[$i]);
+                    $split = $this->tableParser->splitTableCells('|' . substr($continuationLine, 1));
+                    $continuationColumns = $this->tableCellColumns(
+                        $this->tableLineOffset + $i,
+                        $continuationLine,
+                        array_map(
+                            static fn (string $content, int $offset): array => ['content' => $content, 'offset' => $offset],
+                            $split['cells'],
+                            $split['offsets'],
+                        ),
+                    );
+                }
                 foreach ($this->collectWarnings ? $continuationCells : [] as $idx => $continuation) {
                     if (trim($continuation) === '') {
                         continue;
                     }
                     $base = trim($mergedCells[$idx] ?? '');
                     if ($base === '') {
-                        $cellSources[$idx] = ['lines' => [$this->tableLineOffset + $i], 'breaks' => []];
+                        $cellSources[$idx] = [
+                            'lines' => [$this->tableLineOffset + $i],
+                            'breaks' => [],
+                            'columns' => [$continuationColumns[$idx] ?? null],
+                        ];
 
                         continue;
                     }
-                    $cellSources[$idx] ??= ['lines' => [$baseLineForRow], 'breaks' => []];
+                    $cellSources[$idx] ??= ['lines' => [$baseLineForRow], 'breaks' => [], 'columns' => [$cellColumns[$idx] ?? null]];
                     $cellSources[$idx]['lines'][] = $this->tableLineOffset + $i;
                     $cellSources[$idx]['breaks'][] = strlen($base);
+                    $cellSources[$idx]['columns'][] = $continuationColumns[$idx] ?? null;
                 }
                 $mergedCells = $this->tableParser->mergeCellContents($mergedCells, $continuationCells);
                 $i++;
@@ -4307,6 +4329,7 @@ class BlockParser
                     'content' => $content,
                     'attributes' => $cellAttributes[$idx] ?? [],
                     'source' => $cellSources[$idx] ?? null,
+                    'column' => $cellColumns[$idx] ?? null,
                 ];
             }
 
@@ -4455,6 +4478,7 @@ class BlockParser
                             $cellLineMap,
                             endsLine: false,
                             segmentBreaks: $source['breaks'] ?? null,
+                            sourceColumns: $source['columns'] ?? [$cellData['column'] ?? null],
                         );
                     }
                     if (!$indexedSpans) {
@@ -5889,6 +5913,34 @@ class BlockParser
             return;
         }
         $this->addWarning('Ignoring unattached attribute', $line, $column, false, 'attribute');
+    }
+
+    /**
+     * Authored column of each cell's first content character, null where the row is not the tail of its source line.
+     *
+     * Recording the column while splitting the row keeps marker text in an earlier
+     * cell from claiming a later cell's position, and avoids searching the row per cell.
+     *
+     * @param int $localLine
+     * @param string $row
+     * @param array<array{content: string, offset: int}> $cells
+     *
+     * @return array<int, int|null>
+     */
+    private function tableCellColumns(int $localLine, string $row, array $cells): array
+    {
+        $sourceLine = $this->blockInlineLineMap([$localLine])[0] ?? $localLine + $this->lineOffset;
+        $source = $this->sourceLines[$sourceLine] ?? '';
+        $rowStart = strlen($source) - strlen($row);
+        if ($rowStart < 0 || substr_compare($source, $row, $rowStart) !== 0) {
+            return array_fill(0, count($cells), null);
+        }
+        $columns = [];
+        foreach ($cells as $cell) {
+            $columns[] = $rowStart + $cell['offset'] + strspn($cell['content'], " \t") + 1;
+        }
+
+        return $columns;
     }
 
     /**

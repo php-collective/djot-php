@@ -114,6 +114,59 @@ final class InlineWarningSourcePositionTest extends TestCase
         $this->assertSame($positions, $actual);
     }
 
+    /**
+     * @return array<string, array{string, list<array{int, int}>}>
+     */
+    public static function tableCellColumnProvider(): array
+    {
+        return [
+            'marker text in an earlier code span' => ["| `q [^m]` | q [^m] |\n", [[1, 16]]],
+            'marker text in an earlier cell of the issue' => ["| a | `[^x]` | [^x] |\n", [[1, 16]]],
+            'cell attribute' => ["| `[^m]` |{.c} [^m] |\n", [[1, 16]]],
+            'escaped pipe in an earlier cell' => ["| a \\| b | [^m] |\n", [[1, 12]]],
+            'indented table' => ["  | `[^m]` | [^m] |\n", [[1, 14]]],
+            'table in a block quote' => ["> | `[^m]` | [^m] |\n", [[1, 14]]],
+            'continuation row' => ["| a | b |\n+ `[^m]` | [^m] |\n", [[2, 12]]],
+            'continuation of an empty cell' => ["| a | |\n+ `[^m]` | [^m] |\n", [[2, 12]]],
+        ];
+    }
+
+    /**
+     * @param string $source
+     * @param list<array{int, int}> $positions
+     */
+    #[DataProvider('tableCellColumnProvider')]
+    public function testTableCellWarningUsesItsOwnCellColumn(string $source, array $positions): void
+    {
+        $converter = new DjotConverter(warnings: true);
+        $converter->convert($source);
+
+        $actual = array_map(
+            static fn ($warning): array => [$warning->getLine(), $warning->getColumn()],
+            $converter->getWarnings(),
+        );
+        $this->assertSame($positions, $actual);
+    }
+
+    public function testWideTableRowWithWarningsStaysLinear(): void
+    {
+        $cells = '';
+        for ($k = 0; $k < 24000; $k++) {
+            $cells .= " _c{$k}_ |";
+        }
+        $converter = new DjotConverter(warnings: true);
+
+        $start = hrtime(true);
+        $converter->convert('|' . $cells . " [^m] |\n");
+        $elapsed = (hrtime(true) - $start) / 1e9;
+
+        $this->assertSame([[1, strlen($cells) + 3]], array_map(
+            static fn ($warning): array => [$warning->getLine(), $warning->getColumn()],
+            $converter->getWarnings(),
+        ));
+        $this->assertLessThan(3.0, $elapsed, "24000-cell row took {$elapsed}s (expected well under a second; quadratic regression?)");
+    }
+
     public function testRepeatedTableCellTextUsesEachCellsColumn(): void
     {
         $converter = new DjotConverter(warnings: true);
