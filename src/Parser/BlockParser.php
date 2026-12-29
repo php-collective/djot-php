@@ -3642,6 +3642,16 @@ class BlockParser
     }
 
     /**
+     * The attribute text of a line that holds only a valid attribute block for a term, or null.
+     */
+    private function termAttributeLine(string $line): ?string
+    {
+        return preg_match('/^\{([^{}]+)\}\s*$/', $line, $match) === 1 && AttributeParser::isValid($match[1], true)
+            ? $match[1]
+            : null;
+    }
+
+    /**
      * Parse djot-style definition list (: term with indented definition)
      *
      * @param \Djot\Node\Node $parent
@@ -3747,7 +3757,10 @@ class BlockParser
                     }
                     if (
                         !in_array($nextLine[0], [' ', "\t"], true)
-                        && ($nextLine[0] === '{' || $this->isBlockElementStart($nextLine) || $this->opensBlock($nextLine))
+                        && (
+                            ($nextLine[0] === '{' && ($this->termAttributeLine($nextLine) !== null || preg_match('/^\{[^{}]+\}\s*$/', $nextLine) !== 1))
+                            || $this->isBlockElementStart($nextLine) || $this->opensBlock($nextLine)
+                        )
                     ) {
                         break;
                     }
@@ -3764,11 +3777,9 @@ class BlockParser
                 if ($i < $count) {
                     $potentialAttrLine = $lines[$i];
                     // A line the enclosing description takes as its attributes is no term attribute.
-                    if (
-                        preg_match('/^\{([^{}]+)\}\s*$/', $potentialAttrLine, $attrMatch)
-                        && !$this->isDefinitionAttributeLine($lines, $i)
-                    ) {
-                        $termAttributes = AttributeParser::parse($attrMatch[1]);
+                    $termAttributeText = $this->termAttributeLine($potentialAttrLine);
+                    if ($termAttributeText !== null && !$this->isDefinitionAttributeLine($lines, $i)) {
+                        $termAttributes = AttributeParser::parse($termAttributeText);
                         $i++;
                     }
                 }
