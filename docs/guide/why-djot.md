@@ -126,7 +126,7 @@ Djot allows attributes on code blocks for syntax highlighting configuration, lin
 |---------|----------|------|
 | Basic link | `[text](url)` | `[text](url)` |
 | Basic image | `![alt](url)` | `![alt](url)` |
-| Link with title | `[text](url "title")` | `[text](url "title")` |
+| Link with title | `[text](url "title")` | `[text](url){title="title"}` |
 | Link with attributes | Not supported | `[text](url){target=_blank}` |
 | Image with size | Not standard | `![alt](url){width=300}` |
 
