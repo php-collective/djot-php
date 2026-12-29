@@ -1732,6 +1732,10 @@ class BlockParser
 
         $heading = new Heading($level);
         $inlineLineMap = $this->blockInlineLineMap($contentLines);
+        if ($inlineLineMap === null && $this->blockLineMap === null && $this->collectWarnings && $contentLines !== []) {
+            // Bare marker lines add no content, so the content lines need not be consecutive.
+            $inlineLineMap = array_map(fn (int $line): int => $line + $this->lineOffset, $contentLines);
+        }
         $this->inlineParser->parse($heading, trim($content), $inlineLineMap[0] ?? $start, $inlineLineMap);
         $this->applyPendingAttributes($heading);
         $parent->appendChild($heading);
