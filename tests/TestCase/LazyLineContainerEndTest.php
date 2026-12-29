@@ -160,6 +160,10 @@ class LazyLineContainerEndTest extends TestCase
                 ": t\n\n  {% hi %}![p](a)\n^ caption\n",
                 "<dl>\n<dt>t</dt>\n<dd>\n<figure>\n<img alt=\"p\" src=\"a\"><figcaption>caption</figcaption>\n</figure>\n</dd>\n</dl>\n",
             ],
+            'definition: caption line inside a lazy run ends the body' => [
+                ": t\n\n  - ~~~\n  - next\nlazy\n^ cap\n",
+                "<dl>\n<dt>t</dt>\n<dd>\n<ul>\n<li>\n<pre><code></code></pre>\n</li>\n<li>\nnext\nlazy\n</li>\n</ul>\n</dd>\n</dl>\n<p>^ cap</p>\n",
+            ],
             'definition: break interrupts a lazy run' => [
                 ": t\n\n  - first\n\n    ~~~\n  - next\nlazy\n-*-\nend\n",
                 "<dl>\n<dt>t</dt>\n<dd>\n<ul>\n<li>\n<p>first</p>\n<pre><code></code></pre>\n</li>\n<li>\n<p>next\nlazy</p>\n</li>\n</ul>\n</dd>\n</dl>\n<hr>\n<p>end</p>\n",
@@ -230,6 +234,28 @@ class LazyLineContainerEndTest extends TestCase
         // Linear work grows about 4x per step, quadratic work 16x.
         $this->assertLessThan(8, $medium / $small, "2k: {$small}s, 8k: {$medium}s");
         $this->assertLessThan(8, $large / $medium, "8k: {$medium}s, 32k: {$large}s");
+    }
+
+    /**
+     * A term probe that spends the budget hands the decision to the tracker, as other probes do.
+     */
+    public function testTermProbeOutOfBudgetKeepsTrackerAnswer(): void
+    {
+        $expected = "<ul>\n<li>\nx\n<dl>\n<dt>term\nlazy</dt>\n<dd>\n</dd>\n</dl>\n</li>\n</ul>\n";
+        foreach ([0, 5] as $budget) {
+            $parser = new class ($budget) extends BlockParser {
+                public function __construct(private int $budget)
+                {
+                    parent::__construct();
+                }
+
+                protected function lazyProbeBudget(int $lineCount): int
+                {
+                    return $this->budget;
+                }
+            };
+            $this->assertSame($expected, (new DjotConverter(parser: $parser))->convert("- x\n\n  : term\nlazy\n"), "budget $budget");
+        }
     }
 
     #[DataProvider('spentBudgetProvider')]

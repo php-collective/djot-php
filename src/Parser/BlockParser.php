@@ -2935,10 +2935,10 @@ class BlockParser
                     $subIndent = $currentIndent;
                     $sawBlankLine = false;
                     $brokeForParentContent = false;
-                    // The first lines of lazy-looking runs not yet probed, by index into $subLines, with
-                    // their index into $lines. A run continues its first line's paragraph, so only that
-                    // line is probed; probing again only once the body doubles keeps probes linear,
-                    // and every probe of nested items then sees the same lines.
+                    // Lazy-looking lines not yet probed, by index into $subLines, with their index into
+                    // $lines. One probe answers for all of them, since a line such as `^ ` can end a
+                    // paragraph its run opened; probing again only once the body doubles keeps probes
+                    // linear, and every probe of nested items then sees the same lines.
                     $lazyCandidates = [];
                     $probedLines = 0;
                     $lazyCut = null;
@@ -3014,11 +3014,8 @@ class BlockParser
                             if ($this->opensBlock($trimmedLine) || preg_match('/^:(?: |$)/', $trimmedLine) === 1) {
                                 break;
                             }
-                            // Only an open paragraph takes a lazy line; the item's body parse decides.
-                            $runStart = $subRaw === [] || $subRaw[array_key_last($subRaw)] !== null;
-                            if ($runStart) {
-                                $lazyCandidates[count($subLines)] = $i;
-                            }
+                            // Only an open paragraph takes a lazy line; the item's body parse decides for each.
+                            $lazyCandidates[count($subLines)] = $i;
                             if ($this->containersLeaveParagraphOpen($subLines, $subTrackedLines, $subState, $subContainers) === false) {
                                 $trackerCuts[count($subLines)] = $i;
                             }
@@ -3990,6 +3987,8 @@ class BlockParser
      * @param array<string> $lines
      * @param int $start
      * @param array<int>|null $lineMap
+     *
+     * @throws \UnderflowException When a lazy-line probe spends its budget.
      */
     protected function tryParseDjotDefinitionList(Node $parent, array $lines, int $start, ?array $lineMap = null): ?int
     {
@@ -4108,6 +4107,10 @@ class BlockParser
                 // A probe of the body around this list asks which term lines continue the term.
                 if ($this->continuationLines !== null && count($termRawLines) > 1) {
                     $termContinuations = $this->probeContinuationLines($termRawLines);
+                    if ($termContinuations === false) {
+                        // Without an answer here the probe around this term has none either.
+                        throw new UnderflowException('Lazy-line probe budget spent');
+                    }
                     $firstTermLine = count($termRawLines) - count($termLineMap);
                     foreach ($termLineMap as $offset => $sourceLine) {
                         if (isset($termContinuations[$firstTermLine + $offset])) {
@@ -4202,7 +4205,7 @@ class BlockParser
             }
             $divFences = [];
             $quoteDepth = 0;
-            /** @var array<int, int> $lazyCandidates Unprobed first lines of unindented runs by index into $defLines, with their index into $lines. */
+            /** @var array<int, int> $lazyCandidates Unprobed unindented lines by index into $defLines, with their index into $lines. */
             $lazyCandidates = [];
             /** @var array<int, int> $trackerCuts Lazy lines the lazy-line tracker saw no open paragraph for, indexed alike. */
             $trackerCuts = [];
@@ -4316,12 +4319,9 @@ class BlockParser
 
                         continue;
                     }
-                    // Only an open paragraph takes a lazy line; the body parse decides.
-                    $runStart = !$lazyRun;
+                    // Only an open paragraph takes a lazy line; the body parse decides for each.
                     $lazyRun = true;
-                    if ($runStart) {
-                        $lazyCandidates[count($defLines)] = $i;
-                    }
+                    $lazyCandidates[count($defLines)] = $i;
                     if (!$lazyState['paragraphOpen']) {
                         $trackerCuts[count($defLines)] = $i;
                     }
