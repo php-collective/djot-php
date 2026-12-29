@@ -15,7 +15,8 @@ use DOMXPath;
  * carry, so the two outputs of the same document compare equal.
  *
  * Dropped by design: attributes other than href, src, alt, title, start and table
- * alignment (an empty alt and start="1" count as absent); span, div and section wrappers; list tightness. A footnote reference
+ * alignment (an empty alt and start="1" count as absent); span, div, label and
+ * section wrappers; list tightness. Whitespace in code is kept. A footnote reference
  * is replaced by the canonical content of the note it points to, so a reference
  * that resolves to the wrong note shows up as a difference.
  */
@@ -33,7 +34,14 @@ class HtmlCanonicalizer
     /**
      * @var array
      */
-    private const UNWRAP = ['html', 'body', 'span', 'div', 'section', 'thead', 'tbody', 'figure'];
+    private const UNWRAP = ['html', 'body', 'span', 'div', 'section', 'thead', 'tbody', 'figure', 'label'];
+
+    /**
+     * Stand-ins for spaces and newlines in code, so whitespace collapsing skips them.
+     *
+     * @var array<string, string>
+     */
+    private const VERBATIM = [' ' => "\u{E000}", "\n" => "\u{E001}"];
 
     /**
      * @var array
@@ -83,7 +91,9 @@ class HtmlCanonicalizer
 
         $body = $document->getElementsByTagName('body')->item(0);
 
-        return $body === null ? '' : $this->tidy($this->children($body));
+        $html = $body === null ? '' : $this->tidy($this->children($body));
+
+        return strtr($html, array_flip(self::VERBATIM));
     }
 
     private function children(DOMNode $node): string
@@ -116,7 +126,14 @@ class HtmlCanonicalizer
             return $this->children($node);
         }
         if ($tag === 'pre') {
-            return '<pre>' . htmlspecialchars($node->textContent, ENT_NOQUOTES) . '</pre>';
+            return '<pre>' . $this->verbatim($node->textContent) . '</pre>';
+        }
+        if ($tag === 'code') {
+            // CommonMark turns a line ending in a code span into a space.
+            return '<code>' . $this->verbatim(str_replace("\n", ' ', $node->textContent)) . '</code>';
+        }
+        if ($tag === 'input' && $node->getAttribute('type') === 'checkbox') {
+            return $node->hasAttribute('checked') ? '[x] ' : '[ ] ';
         }
         if ($tag === 'br') {
             return '<br>';
@@ -124,7 +141,7 @@ class HtmlCanonicalizer
         if ($tag === 'hr' || $tag === 'img') {
             return '<' . $tag . $this->attributes($node, $tag) . '>';
         }
-        if ($tag === 'p' && $node->parentNode instanceof DOMElement && strtolower($node->parentNode->tagName) === 'li') {
+        if ($tag === 'p' && $this->isOnlyParagraphOfItem($node)) {
             return ' ' . $this->children($node) . ' ';
         }
 
@@ -132,6 +149,30 @@ class HtmlCanonicalizer
         $inner = $this->children($node);
 
         return $open . $inner . '</' . $tag . '>';
+    }
+
+    private function verbatim(string $text): string
+    {
+        return strtr(htmlspecialchars($text, ENT_NOQUOTES), self::VERBATIM);
+    }
+
+    /**
+     * Tight and loose items compare equal; an item with several paragraphs keeps them.
+     */
+    private function isOnlyParagraphOfItem(DOMElement $node): bool
+    {
+        $parent = $node->parentNode;
+        if (!$parent instanceof DOMElement || strtolower($parent->tagName) !== 'li') {
+            return false;
+        }
+        $paragraphs = 0;
+        foreach ($parent->childNodes as $child) {
+            if ($child instanceof DOMElement && strtolower($child->tagName) === 'p') {
+                $paragraphs++;
+            }
+        }
+
+        return $paragraphs === 1;
     }
 
     private function attributes(DOMElement $node, string $tag): string

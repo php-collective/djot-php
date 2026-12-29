@@ -10,7 +10,8 @@ declare(strict_types=1);
  *
  * A case that fails now but is not in the baseline is a regression: the script
  * stops and lists it instead of adding it. Pass --accept-new only when a case is
- * known to be unfixable and the reason is in the pull request.
+ * known to be unfixable and the reason is in the pull request (or to record the
+ * first baseline).
  */
 
 use Djot\Test\Differential\Fixtures;
@@ -35,7 +36,7 @@ if ($targets === [] || array_diff($targets, ['markdown', 'html']) !== []) {
 $writeBaseline = function (string $name, array $failures, array $rows) use ($acceptNew): void {
     $baseline = Fixtures::read($name);
     $new = array_diff_key($failures, $baseline);
-    if ($new && $baseline && !$acceptNew) {
+    if ($new && !$acceptNew) {
         fwrite(STDERR, count($new) . " new failures in {$name}, baseline not written:\n");
         foreach (array_slice($new, 0, 20, true) as $id => $failure) {
             fwrite(STDERR, "\n{$id}\n  expected: {$failure['expected']}\n  actual:   {$failure['actual']}\n");

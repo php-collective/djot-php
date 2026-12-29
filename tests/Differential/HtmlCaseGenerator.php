@@ -133,7 +133,7 @@ class HtmlCaseGenerator
             // Djot has no single loose item holding one paragraph; a second one keeps it loose.
             'single' => '<ul' . $attributes . ">\n<li" . $item . ">\n<p>" . $inline . "</p>\n<p>x</p>\n</li>\n</ul>",
             'nested' => "<ul>\n<li>\nx\n<ul" . $attributes . ">\n<li" . $item . ">\n" . $inline . "\n</li>\n</ul>\n</li>\n</ul>",
-            'ordered' => '<ol' . $attributes . ' start="3">' . "\n<li>\n" . $inline . "\n</li>\n</ol>",
+            'ordered' => '<ol start="3"' . $attributes . '>' . "\n<li>\n" . $inline . "\n</li>\n</ol>",
             'cell' => '<table' . $attributes . ">\n<tr>\n<td>" . $inline . "</td>\n<td>x</td>\n</tr>\n</table>",
             'header' => '<table' . $attributes . ">\n<tr>\n<th>" . $inline . "</th>\n</tr>\n<tr>\n<td>x</td>\n</tr>\n</table>",
             'term' => '<dl' . $attributes . ">\n<dt>" . $inline . "</dt>\n<dd>\n<p>x</p>\n</dd>\n</dl>",
@@ -141,7 +141,7 @@ class HtmlCaseGenerator
             'quote' => "<blockquote>\n<p" . $attributes . '>' . $inline . "</p>\n</blockquote>",
             'div' => '<div class="' . $this->attribute($this->pick(self::CLASSES)) . '"'
                 . ($attributes === '' ? '' : ' id="' . $this->attribute($this->pick(self::IDS)) . '"') . ">\n<p>" . $inline . "</p>\n</div>",
-            'paren' => '<ol' . $attributes . ' start="2">' . "\n<li>\n<p>" . $inline . "</p>\n<p>x</p>\n</li>\n</ol>",
+            'paren' => '<ol start="2"' . $attributes . '>' . "\n<li>\n<p>" . $inline . "</p>\n<p>x</p>\n</li>\n</ol>",
             'note-list' => '<p>x' . $this->noteRef("<ul>\n<li>\n" . $inline . "\n</li>\n</ul>", false) . '</p>',
             default => '<p>x' . $this->noteRef($inline) . '</p>',
         };
