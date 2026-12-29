@@ -79,6 +79,41 @@ final class InlineWarningSourcePositionTest extends TestCase
         $this->assertSame([$line, $column], [$warning->getLine(), $warning->getColumn()]);
     }
 
+    /**
+     * @return array<string, array{string, list<array{int, int}>}>
+     */
+    public static function tableContinuationRowProvider(): array
+    {
+        return [
+            'second line of a cell' => ["| a |\n+ [^missing] |\n", [[2, 3]]],
+            'second column of a continuation row' => ["| a | b |\n+ c | dd [^missing] |\n", [[2, 10]]],
+            'third line after a filled continuation' => ["| a |\n+ b |\n+   [^missing] |\n", [[3, 5]]],
+            'third line after an empty continuation' => ["| a |\n+ |\n+ [^missing] |\n", [[3, 3]]],
+            'continuation of an empty cell' => ["| |\n+ [^missing] |\n", [[2, 3]]],
+            'first and second line' => ["p\n\n| a [^missing] |\n+ b [^missing] |\n", [[3, 5], [4, 5]]],
+            'first line before a continuation' => ["| [^missing] |\n+ x |\n", [[1, 3]]],
+            'continuation in a block quote' => ["> | a |\n> + [^missing] |\n", [[2, 5]]],
+            'continuation in a list item' => ["- | a |\n  + [^missing] |\n", [[2, 5]]],
+        ];
+    }
+
+    /**
+     * @param string $source
+     * @param list<array{int, int}> $positions
+     */
+    #[DataProvider('tableContinuationRowProvider')]
+    public function testTableContinuationRowUsesItsOwnLine(string $source, array $positions): void
+    {
+        $converter = new DjotConverter(warnings: true);
+        $converter->convert($source);
+
+        $actual = array_map(
+            static fn ($warning): array => [$warning->getLine(), $warning->getColumn()],
+            $converter->getWarnings(),
+        );
+        $this->assertSame($positions, $actual);
+    }
+
     public function testRepeatedTableCellTextUsesEachCellsColumn(): void
     {
         $converter = new DjotConverter(warnings: true);
