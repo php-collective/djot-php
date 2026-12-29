@@ -68,8 +68,8 @@ class MarkdownToDjot
             $isLiteral = $i <= $frontmatterEnd || $literalEnd !== null;
             if ($literalEnd !== null) {
                 $literalEnd = preg_match($literalEnd, $line) === 1 ? null : $literalEnd;
-            } elseif (!$isLiteral) {
-                $literalEnd = $this->literalBlockEnd($line);
+            } elseif (!$isLiteral && !$inHtmlBlock) {
+                $literalEnd = $this->literalBlockEnd($line, $inList);
                 $isLiteral = $literalEnd !== null;
                 if ($literalEnd !== null && str_contains($line, '<') && preg_match($literalEnd, $line) === 1) {
                     $literalEnd = null;
@@ -166,7 +166,9 @@ class MarkdownToDjot
 
                 continue;
             }
-            $inHtmlBlock = $inHtmlBlock || $this->startsHtmlBlock($line);
+            $inHtmlBlock = $inHtmlBlock
+                || preg_match(self::HTML_BLOCK, $line) === 1
+                || (!$inParagraph && $this->startsHtmlBlock($line));
             $inParagraph = $inHtmlBlock || (
                 !$isLiteral
                 && !$isHeading
@@ -279,13 +281,21 @@ class MarkdownToDjot
     /**
      * Pattern of the line that ends the code fence or raw HTML block opened by this line, else null.
      */
-    protected function literalBlockEnd(string $line): ?string
+    protected function literalBlockEnd(string $line, bool $inList = true): ?string
     {
         // A fence may sit behind list and block quote markers
-        if (preg_match('/^((?:[\s>*+-]|\d{1,9}[.)])*)(`{3,}(?=[^`]*$)|~{3,})/', $line, $match) === 1) {
+        if (
+            preg_match('/^((?:[\s>*+-]|\d{1,9}[.)])*)(`{3,}(?=[^`]*$)|~{3,})/', $line, $match) === 1
+            && ($inList || preg_match('/^(?: {4}| {0,3}\t)\s*$/', $match[1]) !== 1)
+        ) {
             $prefix = preg_match('/^ {0,3}$/', $match[1]) === 1 ? ' {0,3}' : '[\s>]*';
 
-            return '/^' . $prefix . $match[2][0] . '{' . strlen($match[2]) . ',}\s*$/';
+            // PCRE allows at most 65535 per quantifier
+            $char = $match[2][0];
+            $length = strlen($match[2]);
+            $run = str_repeat($char . '{60000}', intdiv($length, 60000)) . $char . '{' . $length % 60000 . ',}';
+
+            return '/^' . $prefix . $run . '\s*$/';
         }
 
         return match (1) {
@@ -304,7 +314,7 @@ class MarkdownToDjot
     protected function startsHtmlBlock(string $line): bool
     {
         return preg_match(self::HTML_BLOCK, $line) === 1
-            || preg_match('/^ {0,3}<(?:[A-Za-z][A-Za-z0-9-]*(?:\s[^<>]*)?\/?|\/[A-Za-z][A-Za-z0-9-]*\s*)>\s*$/', $line) === 1;
+            || preg_match('/^ {0,3}<(?:[A-Za-z][A-Za-z0-9-]*(?:\s(?:[^<>"\']|"[^"]*"|\'[^\']*\')*+)?\/?|\/[A-Za-z][A-Za-z0-9-]*\s*)>\s*$/', $line) === 1;
     }
 
     /**
@@ -314,12 +324,12 @@ class MarkdownToDjot
      */
     protected function frontmatterEnd(array $lines): int
     {
-        if (preg_match('/^-{3,}\s*\w*\s*$/', $lines[0]) !== 1) {
+        if (preg_match('/^---\s*\w*\s*$/', $lines[0]) !== 1) {
             return -1;
         }
         $lineCount = count($lines);
         for ($i = 1; $i < $lineCount; $i++) {
-            if (preg_match('/^(?:-{3,}|\.{3})\s*$/', $lines[$i]) === 1) {
+            if (preg_match('/^---\s*$/', $lines[$i]) === 1) {
                 return $i;
             }
         }

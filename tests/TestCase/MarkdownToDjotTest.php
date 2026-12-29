@@ -840,6 +840,11 @@ DJOT;
             'after a closed code fence' => ["```\na\n```\nHeading\n===\n", "```\na\n```\n\n# Heading\n"],
             'after indented code' => ["    code\nHeading\n===\n", "    code\n\n# Heading\n"],
             'after an indented code fence' => ["  ~~~\na\n  ~~~\nHeading\n===\n", "  ~~~\na\n  ~~~\n\n# Heading\n"],
+            'after indented code that looks like a fence' => ["    ~~~\n\nHeading\n===\n", "    ~~~\n\n# Heading\n"],
+            'after an HTML block that holds a fence' => [
+                "<div>\n  ~~~\n</div>\n\nHeading\n---\n",
+                "<div>\n  ~~~\n</div>\n\n## Heading\n",
+            ],
             'inline HTML' => ["<em>Heading</em>\n===\n", "# _Heading_\n"],
             'autolink' => ["<https://example.com>\n---\n", "## <https://example.com>\n"],
             'after a list and a blank line' => ["- a\n\nHeading\n---\n", "- a\n\n## Heading\n"],
@@ -880,6 +885,11 @@ DJOT;
             'list item with a parenthesis marker' => ["1) a\n\n   Heading\n   ---\n"],
             'metadata block with a format' => ["---yaml\ntitle: One\n---\n"],
             'metadata block with a blank line' => ["---\n\ntitle: One\n---\n"],
+            'metadata block with a longer dash run' => ["---\na: \"One\n----\ntwo\"\n---\n"],
+            'HTML tag with an angle bracket in an attribute' => ["<span title=\"a > b\">\nText\n---\n</span>\n"],
+            'very long indented code fence' => [
+                '  ' . str_repeat('~', 65536) . "\n\nkey\n---\n\n  " . str_repeat('~', 65536) . "\n",
+            ],
             'Djot div' => ["::: note\nText\n---\n:::\n"],
             'Djot table without a header' => ["| a | b |\n---\n"],
             'Djot attribute line' => ["{.note}\nText\n---\n"],
