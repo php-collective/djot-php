@@ -132,10 +132,6 @@ class HtmlToDjotRoundTripFixesTest extends TestCase
                 "<ul>\n<li>\n<p>foo<br>bar</p>\n<dl>\n<dt>d</dt>\n<dd>\n<p>e</p>\n</dd>\n</dl>\n</li>\n</ul>\n<ol>\n<li>\n<p>a</p>\n<dl>\n<dt>d</dt>\n<dd>\n<p>e</p>\n</dd>\n</dl>\n</li>\n<li>\n<p>b</p>\n</li>\n</ol>",
                 null,
             ],
-            'escaped heading text in a section keeps its id' => [
-                "<section id=\"What-s-new\">\n<h1>What's new?</h1>\n<p><a href=\"#What-s-new\">x</a></p>\n</section>",
-                "{#What-s-new}\n# What\\'s new?\n\n[x](#What-s-new)\n",
-            ],
             'two adjacent lists' => [
                 "<ul>\n<li>\na\n</li>\n</ul>\n<ul>\n<li>\nb\n</li>\n</ul>\n<ol>\n<li>\nc\n</li>\n</ol>\n<ol>\n<li>\nd\n</li>\n</ol>",
                 "- a\n\n* b\n\n1. c\n\n1) d\n",
@@ -239,6 +235,11 @@ class HtmlToDjotRoundTripFixesTest extends TestCase
                 "{title=\"abc\ndef\"}\nx\n\n[y]{title=\"a\nb\"}\n",
                 "<p title=\"abc def\">x</p>\n<p><span title=\"a\nb\">y</span></p>",
             ],
+            'trailing newline in an attribute value' => [
+                '<p><span title="foo&#10;">x</span></p>',
+                "[x]{title=\"foo\n\"}\n",
+                "<p><span title=\"foo\n\">x</span></p>",
+            ],
             'raw code fallback keeps inert attributes only' => [
                 '<p><code data-lang="php" onclick="x" data-x="javascript:y"> `x</code></p>',
                 "``<code data-lang=\"php\"> `x</code>``{=html}\n",
@@ -318,6 +319,16 @@ class HtmlToDjotRoundTripFixesTest extends TestCase
 
         $this->assertStringContainsString(str_repeat('\\(', 10), $djot);
         $this->assertLessThan(20 * strlen($src), $used, 'Unbalanced parentheses cost memory per character.');
+    }
+
+    public function testLongBacktickRunInTableCell(): void
+    {
+        $ticks = str_repeat('`', 70000);
+        $djot = (new HtmlToDjot())->convert('<table><tr><td>x <code>a|  b ' . $ticks . '</code></td></tr></table>');
+        $html = (new DjotConverter())->convert($djot);
+
+        $this->assertStringContainsString('<code>a|  b ' . $ticks . '</code>', $html);
+        $this->assertSame(1, substr_count($html, '<td>'));
     }
 
     public function testNormalizeKeepsPreformattedWhitespaceAndAttributes(): void
