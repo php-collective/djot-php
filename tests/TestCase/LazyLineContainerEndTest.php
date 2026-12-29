@@ -5,6 +5,8 @@ declare(strict_types=1);
 namespace Djot\Test\TestCase;
 
 use Djot\DjotConverter;
+use Djot\Extension\LineBlockDivExtension;
+use Djot\Parser\BlockParser;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 
@@ -102,6 +104,55 @@ class LazyLineContainerEndTest extends TestCase
                 "  > - a\n\n     text\n  ---\nlazy\n",
                 "<blockquote>\n<ul>\n<li>\na\n</li>\n</ul>\n</blockquote>\n<p>text\n—\nlazy</p>\n",
             ],
+            'empty term in an item does not take the lazy line' => [
+                "- x\n\n :\nafter\n",
+                "<ul>\n<li>\nx\n<dl>\n<dt></dt>\n<dd>\n</dd>\n</dl>\n</li>\n</ul>\n<p>after</p>\n",
+            ],
         ];
+    }
+
+    public function testCustomBlockPatternKeepsTrackerAnswer(): void
+    {
+        $converter = new DjotConverter();
+        $converter->addExtension(new LineBlockDivExtension());
+
+        $this->assertSame(
+            "<ul>\n<li>\n<p>x</p>\n<div class=\"line-block\">\n<p>verse</p>\n<p>- item<br>\n—<br>\nlazy</p>\n</div>\n</li>\n</ul>\n",
+            $converter->convert("- x\n\n  ::: |\n  verse\n\n  - item\n  ---\nlazy\n  :::\n"),
+        );
+    }
+
+    /**
+     * @return array<string, array{string, string}>
+     */
+    public static function spentBudgetProvider(): array
+    {
+        return [
+            'definition fence' => [
+                ": t\n\n  ~~~\n  code\nafter\n",
+                "<dl>\n<dt>t</dt>\n<dd>\n<pre><code>code\n</code></pre>\n</dd>\n</dl>\n<p>after</p>\n",
+            ],
+            'list item fence' => [
+                "- x\n\n  ~~~\n  a\nafter\n",
+                "<ul>\n<li>\n<p>x</p>\n<pre><code>a\n</code></pre>\n</li>\n</ul>\n<p>after</p>\n",
+            ],
+            'list item paragraph' => [
+                "- x\n\n  - a\nlazy\n",
+                "<ul>\n<li>\nx\n<ul>\n<li>\na\nlazy\n</li>\n</ul>\n</li>\n</ul>\n",
+            ],
+        ];
+    }
+
+    #[DataProvider('spentBudgetProvider')]
+    public function testSpentProbeBudgetKeepsTrackerAnswer(string $djot, string $expected): void
+    {
+        $parser = new class extends BlockParser {
+            protected function lazyProbeBudget(int $lineCount): int
+            {
+                return 0;
+            }
+        };
+
+        $this->assertSame($expected, (new DjotConverter(parser: $parser))->convert($djot));
     }
 }
