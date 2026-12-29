@@ -98,6 +98,9 @@ class DjotCaseGenerator
         '_x!_foo#' => ['p', 'cell'],
         '[me@e.x][missing]' => ['p', 'cell'],
         '[see https://e.x/a][missing]' => ['p'],
+        "[\n_a_][missing] more _word_" => ['p', 'quote'],
+        '[www.e.x/&copy;](/u)' => ['p', 'cell'],
+        'a&copy;b' => ['abbreviation'],
     ];
 
     private Randomizer $random;
@@ -154,6 +157,7 @@ class DjotCaseGenerator
             'long' => '1234567890. ' . $inline . "\n1234567891. x",
             'header only' => '| ' . $inline . " |\n|" . $align . '|',
             'list into div' => "1. a\n\na. b\n\n::: d\n\n3) " . $inline . "\n\n:::",
+            'abbreviation' => $inline . "\n\n*[" . $inline . ']: T',
             'div into list' => "::: d\n\n1) a\n\n:::\n\na) " . $inline,
             default => "- x\n\n  | " . $inline . " |\n  |---|\n  | y |",
         };

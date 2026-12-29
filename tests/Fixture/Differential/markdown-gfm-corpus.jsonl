@@ -2034,3 +2034,8 @@
 {"id":"52826117c681","djot":"[me@e.x][missing]\n","markdown":"<a>me\\@e.x</a>\n","gfm":"<p><a>me@e.x</a></p>"}
 {"id":"2275b7f0db4e","djot":"| h | i |\n|---|---|\n| [me@e.x][missing] | x |\n","markdown":"| h | i |\n| --- | --- |\n| <a>me\\@e.x</a> | x |\n","gfm":"<table><tr><th>h</th><th>i</th></tr><tr><td><a>me@e.x</a></td><td>x</td></tr></table>"}
 {"id":"dd633350f755","djot":"[see https://e.x/a][missing]\n","markdown":"<a>see https\\://e.x/a</a>\n","gfm":"<p><a>see https://e.x/a</a></p>"}
+{"id":"d7fd2c1f553a","djot":"[\n_a_][missing] more _word_\n","markdown":"<a><!-- -->\n*a*</a> more *word*\n","gfm":"<p><a> <em>a</em></a> more <em>word</em></p>"}
+{"id":"879333f6166a","djot":"> [\n_a_][missing] more _word_\n","markdown":"> <a><!-- -->\n> *a*</a> more *word*\n","gfm":"<blockquote><p><a> <em>a</em></a> more <em>word</em></p></blockquote>"}
+{"id":"ce269c40e7c1","djot":"[www.e.x/&copy;](/u)\n","markdown":"[www\\.e.x/\\&copy;](/u)\n","gfm":"<p><a href=\"/u\">www.e.x/&amp;copy;</a></p>"}
+{"id":"72b9bedd8ef1","djot":"| h | i |\n|---|---|\n| [www.e.x/&copy;](/u) | x |\n","markdown":"| h | i |\n| --- | --- |\n| [www\\.e.x/\\&copy;](/u) | x |\n","gfm":"<table><tr><th>h</th><th>i</th></tr><tr><td><a href=\"/u\">www.e.x/&amp;copy;</a></td><td>x</td></tr></table>"}
+{"id":"e58f6c00eb9e","djot":"a&copy;b\n\n*[a&copy;b]: T\n","markdown":"<abbr title=\"T\">a&amp;copy;b</abbr>\n","gfm":"<p><abbr>a&amp;copy;b</abbr></p>"}

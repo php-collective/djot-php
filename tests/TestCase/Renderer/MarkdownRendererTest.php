@@ -990,10 +990,40 @@ DJOT;
             "| A |  | C |\n| --- | --- | --- |\n| x | y | z |\n",
             $this->renderer->render($this->converter->parse("| A | < | C |\n|---|---|---|\n| x | y | z |")),
         );
-        $this->assertSame(
-            "| h | i |\n| --- | --- |\n| a | b |\n|  | c |\n",
-            $this->renderer->render($this->converter->parse("| h | i |\n|---|---|\n| a | b |\n| ^ | c |")),
-        );
+    }
+
+    public function testSpannedTableOutputStaysLinear(): void
+    {
+        $djot = "| h | i |\n|---|---|\n| a |" . str_repeat(' < |', 240) . "\n" . str_repeat("| ^ |\n", 240);
+
+        $this->assertLessThan(4 * strlen($djot), strlen($this->renderer->render($this->converter->parse($djot))));
+    }
+
+    public function testColspanInTheFirstBodyRowKeepsTheHeaderAlignments(): void
+    {
+        $result = $this->renderer->render($this->converter->parse("| x | y | z |\n|:--|:--:|--:|\n| a | < | c |\n| d | e | f |"));
+
+        $this->assertSame("| x | y | z |\n| :--- | :---: | ---: |\n| a |  | c |\n| d | e | f |\n", $result);
+    }
+
+    public function testUnresolvedReferenceStartingWithALineBreakIsNoHtmlBlock(): void
+    {
+        $result = $this->renderer->render($this->converter->parse("[\n_a_][missing] more _word_"));
+
+        $this->assertSame("<a><!-- -->\n*a*</a> more *word*\n", $result);
+    }
+
+    public function testEscapedLinkTextStartingWithWwwIsNotAutolinked(): void
+    {
+        $this->assertSame("[www\\.e.x/\\&copy;](/u)\n", $this->renderer->render($this->converter->parse('[www.e.x/&copy;](/u)')));
+        $this->assertSame("[www.e.x](/u)\n", $this->renderer->render($this->converter->parse('[www.e.x](/u)')));
+    }
+
+    public function testAbbreviationTextKeepsACharacterReferenceLiteral(): void
+    {
+        $result = $this->renderer->render($this->converter->parse("a&copy;b\n\n*[a&copy;b]: Title"));
+
+        $this->assertSame("<abbr title=\"Title\">a&amp;copy;b</abbr>\n", $result);
     }
 
     public function testUnresolvedReferenceTextIsNotAutolinked(): void

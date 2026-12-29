@@ -110,6 +110,11 @@ class MarkdownRenderer implements RendererInterface
 
     private bool $codeFollowsCode = false;
 
+    /**
+     * Inside raw HTML text, which gets HTML escaping, so `&` needs no Markdown escape.
+     */
+    private bool $inRawHtml = false;
+
     protected int $listDepth = 0;
 
     protected bool $inBlockQuote = false;
@@ -144,7 +149,7 @@ class MarkdownRenderer implements RendererInterface
         $outer = [
             $this->siblingBoundaries, $this->footnoteLabels, $this->linkDepth, $this->atLineStart,
             $this->precedingListMarker, $this->renderedListMarker, $this->endsWithCode,
-            $this->codeFollowsCode, $this->listDepth, $this->inBlockQuote,
+            $this->codeFollowsCode, $this->listDepth, $this->inBlockQuote, $this->inRawHtml,
         ];
         $this->siblingBoundaries = new WeakMap();
         $this->footnoteLabels = $this->mapFootnoteLabels($document);
@@ -156,6 +161,7 @@ class MarkdownRenderer implements RendererInterface
         $this->codeFollowsCode = false;
         $this->listDepth = 0;
         $this->inBlockQuote = false;
+        $this->inRawHtml = false;
 
         try {
             $markdown = StringUtil::stripControlCharacters($this->renderChildren($document));
@@ -163,7 +169,7 @@ class MarkdownRenderer implements RendererInterface
             [
                 $this->siblingBoundaries, $this->footnoteLabels, $this->linkDepth, $this->atLineStart,
                 $this->precedingListMarker, $this->renderedListMarker, $this->endsWithCode,
-                $this->codeFollowsCode, $this->listDepth, $this->inBlockQuote,
+                $this->codeFollowsCode, $this->listDepth, $this->inBlockQuote, $this->inRawHtml,
             ] = $outer;
         }
 
@@ -513,39 +519,35 @@ class MarkdownRenderer implements RendererInterface
         $width = 0;
         $alignments = [];
 
-        // Columns a rowspan from an earlier row still covers, with the rows left.
-        $covered = [];
         foreach ($node->getChildren() as $child) {
             if ($child instanceof TableRow) {
                 $cells = [];
                 $alignmentsOfRow = [];
+                // The parser gives a cell the alignment of its cell index, which is not its column after a colspan.
+                $shifted = false;
 
                 foreach ($child->getChildren() as $cell) {
                     if ($cell instanceof TableCell) {
-                        // GFM has no spans: a spanned column becomes an empty cell, so later cells keep their column.
-                        $this->fillCoveredColumns($cells, $covered);
                         $this->endsWithCode = false;
                         $content = trim($this->renderChildren($cell));
                         $this->endsWithCode = false;
                         $column = count($cells);
                         // GFM splits the row before inline parsing and turns every `\|` back into `|`.
                         $cells[] = $gfmTable ? str_replace('|', '\\|', $content) : $content;
-                        $alignmentsOfRow[$column] = $cell->getAlignment();
-                        // Get alignment from first body row (where it's stored)
-                        if (!$child->isHeader() && !isset($alignments[$column])) {
-                            $alignments[$column] = $cell->getAlignment();
+                        if (!$shifted) {
+                            $alignmentsOfRow[$column] = $cell->getAlignment();
+                            // Get alignment from first body row (where it's stored)
+                            if (!$child->isHeader() && !isset($alignments[$column])) {
+                                $alignments[$column] = $cell->getAlignment();
+                            }
                         }
-                        for ($span = 0; $span < max(1, $cell->getColspan()); $span++) {
-                            if ($cell->getRowspan() > 1) {
-                                $covered[$column + $span] = $cell->getRowspan() - 1;
-                            }
-                            if ($span > 0) {
-                                $cells[] = '';
-                            }
+                        // GFM has no spans: a spanned column becomes an empty cell, so later cells keep their column.
+                        for ($span = 1; $span < $cell->getColspan(); $span++) {
+                            $cells[] = '';
+                            $shifted = true;
                         }
                     }
                 }
-                $this->fillCoveredColumns($cells, $covered);
 
                 $width = max($width, count($cells));
                 if ($child->isHeader()) {
@@ -577,20 +579,6 @@ class MarkdownRenderer implements RendererInterface
         $output .= implode("\n", $rows) . "\n\n";
 
         return $output;
-    }
-
-    /**
-     * @param list<string> $cells
-     * @param array<int, int> $covered Column => rows a rowspan above still covers
-     */
-    private function fillCoveredColumns(array &$cells, array &$covered): void
-    {
-        $column = count($cells);
-        while (($covered[$column] ?? 0) > 0) {
-            $covered[$column]--;
-            $cells[] = '';
-            $column++;
-        }
     }
 
     protected function renderLineBlock(LineBlock $node): string
@@ -886,7 +874,11 @@ class MarkdownRenderer implements RendererInterface
         // An undefined reference has no href, which only raw HTML can express. Its
         // text is not link text in Markdown, so it gets the ordinary text escaping.
         if ($node->getDestination() === null && !$node instanceof Mention) {
-            return '<a>' . $this->renderChildren($node) . '</a>';
+            $text = $this->renderChildren($node);
+            // `<a>` alone on its line would open an HTML block; the empty comment keeps it inline.
+            $opener = preg_match('/^[ \t]*\n/', $text) === 1 ? '<a><!-- -->' : '<a>';
+
+            return $opener . $text . '</a>';
         }
         $this->linkDepth++;
         try {
@@ -1049,7 +1041,13 @@ class MarkdownRenderer implements RendererInterface
         // and the text (element content) need HTML escaping, NOT Markdown text
         // escaping: a `"` in the title or a `<` in the text would otherwise
         // break the tag / be misparsed as markup downstream.
-        $text = htmlspecialchars($this->renderChildren($node), ENT_QUOTES, 'UTF-8');
+        $outerRawHtml = $this->inRawHtml;
+        $this->inRawHtml = true;
+        try {
+            $text = htmlspecialchars($this->renderChildren($node), ENT_QUOTES, 'UTF-8');
+        } finally {
+            $this->inRawHtml = $outerRawHtml;
+        }
         $title = htmlspecialchars($node->getTitle(), ENT_QUOTES, 'UTF-8');
 
         return '<abbr title="' . $title . '">' . $text . '</abbr>';
@@ -1067,7 +1065,7 @@ class MarkdownRenderer implements RendererInterface
             return $text;
         }
 
-        return preg_replace('/(?<=[A-Za-z0-9]):(?=\/\/)/', '\\:', $escaped) ?? $escaped;
+        return preg_replace(['/(?<=[A-Za-z0-9]):(?=\/\/)/', '/(?<![A-Za-z0-9])(www)\./i'], ['\\:', '$1\\.'], $escaped) ?? $escaped;
     }
 
     protected function escapeText(string $text): string
@@ -1084,7 +1082,8 @@ class MarkdownRenderer implements RendererInterface
 
     private function escapeCharacters(string $text): string
     {
-        $escaped = preg_replace('/([\\\\`*_\[\]#~]|&(?=[A-Za-z][A-Za-z0-9]*;))/', '\\\\$1', $text) ?? $text;
+        $pattern = $this->inRawHtml ? '/([\\\\`*_\[\]#~])/' : '/([\\\\`*_\[\]#~]|&(?=[A-Za-z][A-Za-z0-9]*;))/';
+        $escaped = preg_replace($pattern, '\\\\$1', $text) ?? $text;
 
         return preg_replace('/<(?=[A-Za-z\/!?])/', '\\\\<', $escaped) ?? $escaped;
     }
