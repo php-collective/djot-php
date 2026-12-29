@@ -661,7 +661,7 @@ class BlockParser
 
         $lines = $this->splitLines($input);
         $this->sourceLines = $lines;
-        $this->lazyProbeBudget = 32 * count($lines) + 10000;
+        $this->lazyProbeBudget = $this->lazyProbeBudget(count($lines));
         $this->warningColumnCursors = [];
         $this->tableCellFrame = null;
 
@@ -888,6 +888,14 @@ class BlockParser
             $this->pendingAttributes = [];
             $this->pendingAttributeSourceLines = [];
         }
+    }
+
+    /**
+     * Lines lazy-line probes may parse in a document of this many lines.
+     */
+    protected function lazyProbeBudget(int $lineCount): int
+    {
+        return 32 * $lineCount + 10000;
     }
 
     /**
@@ -2684,6 +2692,8 @@ class BlockParser
      * @param array<string> $subLines
      * @param array<string|null> $subRaw
      * @param array<int, int> $candidates Indexes into $subLines.
+     *
+     * @return int|false|null False when the lazy-line tracker decides.
      */
     private function firstNonLazyItemLine(
         array $bodyLines,
@@ -2692,7 +2702,7 @@ class BlockParser
         array $subLines,
         array $subRaw,
         array $candidates,
-    ): ?int {
+    ): int|false|null {
         $lines = [...$bodyLines, ''];
         $raw = [...$bodyRaw, false];
         foreach ($subLines as $subIndex => $subContent) {
@@ -2717,7 +2727,7 @@ class BlockParser
             array_map(static fn (int $index): int => $index + $offset, array_keys($candidates)),
         );
 
-        return $cut === null ? null : $cut - $offset;
+        return is_int($cut) ? $cut - $offset : $cut;
     }
 
     /**
@@ -2731,22 +2741,28 @@ class BlockParser
      *
      * @param array<int, string> $lines The body as its own parse will see it.
      * @param array<int, int> $candidates Indexes into $lines, ascending.
+     *
+     * @return int|false|null False when the probe cannot answer and the lazy-line tracker decides.
      */
-    private function firstNonLazyLine(array $lines, array $candidates): ?int
+    private function firstNonLazyLine(array $lines, array $candidates): int|false|null
     {
         // A line's place depends only on the lines before it; parsing no further keeps probes
         // of nested bodies that end at different lines identical, so the cache serves them.
         if ($candidates === []) {
             return null;
         }
+        // The probe cannot run custom block callbacks, which may hold state.
+        if ($this->customBlockPatterns !== []) {
+            return false;
+        }
         $lines = array_slice(array_values($lines), 0, max($candidates) + 1);
-        // Probes may parse nested bodies once per level above them; past this budget a parse
-        // keeps every lazy-looking line, as a lazy line usually continues a paragraph.
+        // Probes may parse nested bodies once per level above them; past this budget the
+        // lazy-line tracker decides.
         $this->lazyProbeCache ??= new ArrayObject();
         $key = hash('xxh128', $this->nestingDepth . ':' . implode(',', $candidates) . "\n" . implode("\n", $lines));
         $cached = $this->lazyProbeCache[$key] ?? null;
         if (is_int($cached)) {
-            return $cached < 0 ? null : $cached;
+            return $cached === -1 ? null : ($cached === -2 ? false : $cached);
         }
         if ($this->lazyProbe === null) {
             $this->lazyProbe = new self(
@@ -2771,9 +2787,9 @@ class BlockParser
         } catch (UnderflowException) {
             // The probe stopped mid-parse; a fresh one starts clean.
             $this->lazyProbe = null;
-            $this->lazyProbeCache[$key] = -1;
+            $this->lazyProbeCache[$key] = -2;
 
-            return null;
+            return false;
         }
         $cut = null;
         foreach ($candidates as $index) {
@@ -2902,6 +2918,20 @@ class BlockParser
                     $lazyCandidates = [];
                     $probedLines = 0;
                     $lazyCut = null;
+                    // The lazy-line tracker's answer, for when the probe cannot give one: lazy lines it
+                    // saw no open paragraph for, by index into $subLines, with their index into $lines.
+                    $trackerCuts = [];
+                    $subState = [
+                        'inFence' => false,
+                        'fenceChar' => '',
+                        'fenceLength' => 0,
+                        'inComment' => false,
+                        'commentLength' => 0,
+                        'paragraphOpen' => false,
+                        'headingOpen' => false,
+                    ];
+                    $subContainers = [];
+                    $subTrackedLines = 0;
                     while ($i < $count) {
                         $subLine = $lines[$i];
                         // Probe a lazy run once it ends in a line the item takes anyway, so no
@@ -2912,6 +2942,9 @@ class BlockParser
                             && (IndentationHelper::isBlankLine($subLine) || IndentationHelper::getLeadingSpaces($subLine) > $baseIndent)
                         ) {
                             $lazyCut = $this->firstNonLazyItemLine($bodyLines, $bodyRaw, $bodyContentIndent, $subLines, $subRaw, $lazyCandidates);
+                            if ($lazyCut === false) {
+                                $lazyCut = self::trackerLazyCut($lazyCandidates, $trackerCuts);
+                            }
                             if ($lazyCut !== null) {
                                 break;
                             }
@@ -2962,6 +2995,9 @@ class BlockParser
                             if ($runStart) {
                                 $lazyCandidates[count($subLines)] = $i;
                             }
+                            if ($this->containersLeaveParagraphOpen($subLines, $subTrackedLines, $subState, $subContainers) === false) {
+                                $trackerCuts[count($subLines)] = $i;
+                            }
                             $subLines[] = $trimmedLine;
                             $subLineMap[] = $this->sourceLineFor($lineMap, $i);
                             $subRaw[] = null;
@@ -2971,9 +3007,12 @@ class BlockParser
                     }
                     if ($lazyCut === null && $lazyCandidates !== []) {
                         $lazyCut = $this->firstNonLazyItemLine($bodyLines, $bodyRaw, $bodyContentIndent, $subLines, $subRaw, $lazyCandidates);
+                        if ($lazyCut === false) {
+                            $lazyCut = self::trackerLazyCut($lazyCandidates, $trackerCuts);
+                        }
                     }
                     if ($lazyCut !== null) {
-                        $i = $lazyCandidates[$lazyCut];
+                        $i = $lazyCandidates[$lazyCut] ?? $trackerCuts[$lazyCut];
                         array_splice($subLines, $lazyCut);
                         array_splice($subLineMap, $lazyCut);
                         array_splice($subRaw, $lazyCut);
@@ -3882,20 +3921,42 @@ class BlockParser
      * @param array<int, string> $defLines
      * @param array<int, int> $defLineMap
      * @param array<int, int> $candidates Unindented lines by index into $defLines, with their index into the lines.
+     * @param array<int, int> $trackerCuts Lazy lines the lazy-line tracker saw no open paragraph for, indexed alike.
      */
-    private function cutDefinitionLazyLines(array &$defLines, array &$defLineMap, array $candidates): ?int
+    private function cutDefinitionLazyLines(array &$defLines, array &$defLineMap, array $candidates, array $trackerCuts): ?int
     {
         if ($candidates === []) {
             return null;
         }
         $cut = $this->firstNonLazyLine(array_map($this->stripDefinitionIndent(...), $defLines), array_keys($candidates));
+        if ($cut === false) {
+            $cut = self::trackerLazyCut($candidates, $trackerCuts);
+        }
         if ($cut === null) {
             return null;
         }
         array_splice($defLines, $cut);
         array_splice($defLineMap, $cut);
 
-        return $candidates[$cut];
+        return $candidates[$cut] ?? $trackerCuts[$cut];
+    }
+
+    /**
+     * The first lazy line, from the first candidate on, that the lazy-line tracker saw no open paragraph for.
+     *
+     * @param non-empty-array<int, int> $candidates
+     * @param array<int, int> $trackerCuts
+     */
+    private static function trackerLazyCut(array $candidates, array $trackerCuts): ?int
+    {
+        $from = array_key_first($candidates);
+        foreach (array_keys($trackerCuts) as $index) {
+            if ($index >= $from) {
+                return $index;
+            }
+        }
+
+        return null;
     }
 
     /**
@@ -4008,13 +4069,15 @@ class BlockParser
                     ) {
                         break;
                     }
-                    if ($termLines === ['']) {
+                    // Text that fills an empty term starts it rather than continuing it.
+                    $continuesTerm = $termLines !== [''];
+                    if (!$continuesTerm) {
                         $termLines = [];
                         $termLineMap = [];
                     }
                     $termLines[] = ltrim($nextLine, " \t");
                     $termLineMap[] = $this->sourceLineFor($lineMap, $i);
-                    if ($this->continuationLines !== null) {
+                    if ($continuesTerm && $this->continuationLines !== null) {
                         $this->continuationLines[$termLineMap[array_key_last($termLineMap)]] = true;
                     }
                     $i++;
@@ -4108,6 +4171,8 @@ class BlockParser
             $quoteDepth = 0;
             /** @var array<int, int> $lazyCandidates Unprobed first lines of unindented runs by index into $defLines, with their index into $lines. */
             $lazyCandidates = [];
+            /** @var array<int, int> $trackerCuts Lazy lines the lazy-line tracker saw no open paragraph for, indexed alike. */
+            $trackerCuts = [];
             // Lines in $defLines when the probe last ran; see the list item loop.
             $probedLines = 0;
             $lazyRun = false;
@@ -4129,7 +4194,7 @@ class BlockParser
                     $lazyRun && $lazyCandidates !== [] && count($defLines) >= 2 * $probedLines
                     && (IndentationHelper::isBlankLine($defLine) || $defLine[0] === ' ' || $defLine[0] === "\t")
                 ) {
-                    $lazyEnd = $this->cutDefinitionLazyLines($defLines, $defLineMap, $lazyCandidates);
+                    $lazyEnd = $this->cutDefinitionLazyLines($defLines, $defLineMap, $lazyCandidates, $trackerCuts);
                     $lazyCandidates = [];
                     $probedLines = count($defLines);
                     if ($lazyEnd !== null) {
@@ -4153,9 +4218,10 @@ class BlockParser
                 // Check for continuation marker `: +` - creates new dd for same term.
                 // Must match the term loop's check, which accepts any number of spaces.
                 if (preg_match('/^:[ \t]+\+$/', $defLine)) {
-                    $lazyEnd = $this->cutDefinitionLazyLines($defLines, $defLineMap, $lazyCandidates);
+                    $lazyEnd = $this->cutDefinitionLazyLines($defLines, $defLineMap, $lazyCandidates, $trackerCuts);
                     $lazyCandidates = [];
                     $probedLines = 0;
+                    $trackerCuts = [];
                     if ($defLines !== []) {
                         $allDefBlocks[] = ['lines' => $defLines, 'map' => $defLineMap, 'openFence' => $lazyState['inFence']];
                         $defLines = [];
@@ -4219,6 +4285,9 @@ class BlockParser
                     if ($runStart) {
                         $lazyCandidates[count($defLines)] = $i;
                     }
+                    if (!$lazyState['paragraphOpen']) {
+                        $trackerCuts[count($defLines)] = $i;
+                    }
                     $defLines[] = $defLine;
                     $defLineMap[] = $this->sourceLineFor($lineMap, $i);
                     $i++;
@@ -4229,7 +4298,7 @@ class BlockParser
 
             // Add final block
             if ($lazyEnd === null) {
-                $lazyEnd = $this->cutDefinitionLazyLines($defLines, $defLineMap, $lazyCandidates);
+                $lazyEnd = $this->cutDefinitionLazyLines($defLines, $defLineMap, $lazyCandidates, $trackerCuts);
                 if ($lazyEnd !== null) {
                     $i = $lazyEnd;
                 }
