@@ -1,0 +1,87 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Djot\Test\TestCase;
+
+use Djot\DjotConverter;
+use Djot\Parser\BlockParser;
+use PHPUnit\Framework\TestCase;
+
+class NestedListAndCaptionScalingTest extends TestCase
+{
+    public function testNestedListCostDoesNotGrowWithIndentWidth(): void
+    {
+        $document = static function (int $width): string {
+            $source = '';
+            for ($i = 0; $i < 80; $i++) {
+                $source .= str_repeat(' ', $i * $width) . "- item $i\n\n";
+            }
+
+            return $source . "lazy\n";
+        };
+        $converter = new DjotConverter();
+        $converter->convert($document(4));
+
+        $narrow = $this->bestCpuTime(static fn () => $converter->convert($document(4)));
+        $wide = $this->bestCpuTime(static fn () => $converter->convert($document(128)));
+
+        // Every nesting level reads each line's indentation; that read must not loop per space.
+        $this->assertLessThan(12.0, $wide / max($narrow, 0.0005));
+    }
+
+    public function testNestedListOutputIsUnchanged(): void
+    {
+        $html = (new DjotConverter())->convert("- a\n\n  - b\n\n\t- c\n\n    - d\nlazy\n");
+        $this->assertSame(
+            "<ul>\n<li>\na\n<ul>\n<li>\n<p>b</p>\n</li>\n<li>\n<p>c</p>\n<ul>\n<li>\nd\nlazy\n</li>\n</ul>\n</li>\n</ul>\n</li>\n</ul>\n",
+            $html,
+        );
+    }
+
+    public function testUnattachedCaptionsDoNotRescanLaterLines(): void
+    {
+        $counts = [];
+        foreach ([200, 800] as $n) {
+            $parser = new class extends BlockParser {
+                public int $calls = 0;
+
+                protected function startsNewBlock(string $line, ?array $lines = null, int $index = -1): bool
+                {
+                    $this->calls++;
+
+                    return parent::startsNewBlock($line, $lines, $index);
+                }
+            };
+            $source = ": t\n\n  paragraph\none\ntwo\nthree\nfour\n\n  ---\n" . str_repeat("  ^ cap\nmore\n", $n);
+            (new DjotConverter(parser: $parser))->convert($source);
+            $counts[$n] = $parser->calls;
+        }
+
+        $this->assertLessThan(8 * $counts[200], $counts[800]);
+    }
+
+    public function testCaptionStillAttachesAfterContinuationLines(): void
+    {
+        $html = (new DjotConverter())->convert("> quote\n^ cap\nmore\n\n---\n^ loose\n");
+        $this->assertStringContainsString("<figcaption>cap\nmore</figcaption>", $html);
+        $this->assertStringContainsString('<p>^ loose</p>', $html);
+    }
+
+    private function bestCpuTime(callable $run): float
+    {
+        $best = INF;
+        for ($round = 0; $round < 3; $round++) {
+            $before = getrusage();
+            $run();
+            $after = getrusage();
+            $best = min(
+                $best,
+                $after['ru_utime.tv_sec'] - $before['ru_utime.tv_sec']
+                + ($after['ru_utime.tv_usec'] - $before['ru_utime.tv_usec']) / 1e6,
+            );
+        }
+
+        return $best;
+    }
+}
