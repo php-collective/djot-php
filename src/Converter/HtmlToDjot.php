@@ -2019,9 +2019,7 @@ class HtmlToDjot
                 $tag = strtolower($child->tagName);
                 if ($tag === 'dt') {
                     // Term: `: term` format
-                    $term = $this->escapeBlockStart(trim($this->processChildren($child)));
-                    // Indent continuation lines so the term (and the dd after it) stays in the list.
-                    $output .= ': ' . str_replace("\n", "\n  ", $term) . "\n";
+                    $output .= ': ' . $this->escapeBlockStart(trim($this->processChildren($child))) . "\n";
                     // dt attributes on next line
                     $dtAttrs = $this->getElementAttributes($child);
                     if ($dtAttrs !== '') {

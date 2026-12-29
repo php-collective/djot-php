@@ -176,4 +176,66 @@ class ListAndQuoteContinuationTest extends TestCase
             ],
         ];
     }
+
+    /**
+     * A fence right after a heading in a quote opens, so an unquoted line after it ends the quote.
+     */
+    #[DataProvider('fenceAfterQuotedHeadingProvider')]
+    public function testFenceAfterQuotedHeading(string $djot, string $expected): void
+    {
+        $this->assertSame($expected, (new DjotConverter())->convert($djot));
+    }
+
+    /**
+     * @return array<string, array{string, string}>
+     */
+    public static function fenceAfterQuotedHeadingProvider(): array
+    {
+        return [
+            'unclosed fence after a heading' => [
+                "> # h\n> ~~~\noutside\n",
+                "<blockquote>\n<h1 id=\"h\">h</h1>\n<pre><code></code></pre>\n</blockquote>\n<p>outside</p>\n",
+            ],
+            'indented quote' => [
+                "  > # h\n  > ~~~\noutside\n",
+                "<blockquote>\n<h1 id=\"h\">h</h1>\n<pre><code></code></pre>\n</blockquote>\n<p>outside</p>\n",
+            ],
+            'fence after a heading continuation' => [
+                "> # h\n> more\n> ~~~\noutside\n",
+                "<blockquote>\n<h1 id=\"h-more\">h\nmore</h1>\n<pre><code></code></pre>\n</blockquote>\n<p>outside</p>\n",
+            ],
+            'closed fence after a heading' => [
+                "> # h\n> ~~~\n> x\n> ~~~\noutside\n",
+                "<blockquote>\n<h1 id=\"h\">h</h1>\n<pre><code>x\n</code></pre>\n</blockquote>\n<p>outside</p>\n",
+            ],
+            'attribute line between heading and fence' => [
+                "> # h\n> {.c}\n> ~~~\noutside\n",
+                "<blockquote>\n<h1 id=\"h\">h</h1>\n<pre class=\"c\"><code></code></pre>\n</blockquote>\n<p>outside</p>\n",
+            ],
+            'lazy heading line' => [
+                "> # h\nlazy\n",
+                "<blockquote>\n<h1 id=\"h-lazy\">h\nlazy</h1>\n</blockquote>\n",
+            ],
+            'heading in a quoted list item' => [
+                "> - a\n>\n>   # h\n>   ~~~\n> - b\nlazy\n",
+                "<blockquote>\n<ul>\n<li>\n<p>a</p>\n<h1 id=\"h\">h</h1>\n<pre><code></code></pre>\n</li>\n<li>\n<p>b\nlazy</p>\n</li>\n</ul>\n</blockquote>\n",
+            ],
+            'attribute line in a quoted list item' => [
+                "> - a\n>\n>   {.c}\n>   ~~~\n> - b\nlazy\n",
+                "<blockquote>\n<ul>\n<li>\n<p>a</p>\n<pre class=\"c\"><code></code></pre>\n</li>\n<li>\n<p>b\nlazy</p>\n</li>\n</ul>\n</blockquote>\n",
+            ],
+            'thematic break after a closed fence' => [
+                "> # h\n> ~~~\n> x\n>\n> ~~~\n> ---\noutside\n",
+                "<blockquote>\n<h1 id=\"h\">h</h1>\n<pre><code>x\n\n</code></pre>\n<hr>\n</blockquote>\n<p>outside</p>\n",
+            ],
+            'indented heading after a closed fence' => [
+                "> # h\n> ~~~\n> x\n>\n> ~~~\n>  # h2\n> ~~~\noutside\n",
+                "<blockquote>\n<h1 id=\"h\">h</h1>\n<pre><code>x\n\n</code></pre>\n<h1 id=\"h2\">h2</h1>\n<pre><code></code></pre>\n</blockquote>\n<p>outside</p>\n",
+            ],
+            'fence after a paragraph stays text' => [
+                "> p\n> ~~~\noutside\n",
+                "<blockquote>\n<p>p\n~~~\noutside</p>\n</blockquote>\n",
+            ],
+        ];
+    }
 }

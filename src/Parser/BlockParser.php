@@ -2041,6 +2041,15 @@ class BlockParser
         if ($this->closeBlockQuoteDiv($rest, $state, $containers, count($containers) - 1)) {
             return true;
         }
+        if ($state['headingOpen']) {
+            // Plain lines continue the heading; a line the heading parser lets interrupt it,
+            // a fence included, ends the heading and starts over.
+            if (!$this->startsHeadingBlock($rest)) {
+                return true;
+            }
+            $state['headingOpen'] = false;
+            $state['paragraphOpen'] = false;
+        }
         if ($state['paragraphOpen']) {
             return !$this->startsNewBlock($rest);
         }
@@ -2091,9 +2100,16 @@ class BlockParser
         }
 
         $rest = substr($line, $pos);
-        // Blocks end a heading where they would not end a paragraph; leave it to the flat tracker.
         if (preg_match('/^#{1,6}(?:[ \t]|$)/', $rest)) {
-            return false;
+            // A heading in a list item ends where only the block parsers can tell; leave it to the flat tracker.
+            if (in_array('item', array_column($containers, 'type'), true)) {
+                return false;
+            }
+            // A heading takes lazy lines like a paragraph, but a fence right after it opens.
+            $state['paragraphOpen'] = true;
+            $state['headingOpen'] = true;
+
+            return true;
         }
         $this->trackBlockQuoteLazyState($rest, $state);
 
