@@ -104,8 +104,16 @@ class HtmlToDjotRoundTripFixesTest extends TestCase
                 "| `a|  b` |\n",
             ],
             'brace span after a hard break in a list item' => [
-                "<ul>\n<li>\nfoo<br>\n<mark>bar</mark>\n</li>\n</ul>\n<ol>\n<li>\na<br>\n<ins>b</ins>\n</li>\n</ol>",
-                "- foo\\\n  {}{=bar=}\n\n1. a\\\n   {}{+b+}\n",
+                "<ul>\n<li>\n<p>m</p>\n</li>\n<li id=\"t\">\n<p>foo<br><mark>bar</mark></p>\n</li>\n</ul>",
+                "- m\n\n- \n  {#t}\n\n  foo\\\n  {=bar=}\n",
+            ],
+            'brace line in a multiline attribute value in a list item' => [
+                "<ul>\n<li>\n<p><span title=\"a\n{visible}\nb\">x</span></p>\n</li>\n</ul>",
+                "- \n\n  [x]{title=\"a\n  {visible}\n  b\"}\n",
+            ],
+            'item attributes with a definition list' => [
+                "<ul>\n<li>\n<p>m</p>\n</li>\n<li id=\"t\">\n<p>x</p>\n<dl>\n<dt>d</dt>\n<dd>\n<p>e</p>\n</dd>\n</dl>\n</li>\n</ul>",
+                null,
             ],
             'div with a dotted class inside a div' => [
                 "<div class=\"outer\">\n<div class=\"a.b\">\n<p>x</p>\n</div>\n<p>z</p>\n</div>",
@@ -212,6 +220,11 @@ class HtmlToDjotRoundTripFixesTest extends TestCase
                 "| {=foo\\ bar=} *first*\\ _second_ |\n",
                 "<table>\n<tr>\n<td><mark>foo&nbsp;bar</mark> <strong>first</strong>&nbsp;<em>second</em></td>\n</tr>\n</table>",
             ],
+            'newlines in a raw code fallback attribute' => [
+                "<p><code data-x=\"a\n\nb\"> `x</code></p>",
+                "``<code data-x=\"a&#10;&#10;b\"> `x</code>``{=html}\n",
+                '<p><code data-x="a&#10;&#10;b"> `x</code></p>',
+            ],
             'raw code fallback keeps inert attributes only' => [
                 '<p><code data-lang="php" onclick="x" data-x="javascript:y"> `x</code></p>',
                 "``<code data-lang=\"php\"> `x</code>``{=html}\n",
@@ -282,6 +295,15 @@ class HtmlToDjotRoundTripFixesTest extends TestCase
 
         $this->assertStringContainsString($src, $djot);
         $this->assertLessThan(20 * strlen($src), $used, 'A long destination costs memory per character.');
+
+        $src = '/' . str_repeat('(', 2000000);
+        memory_reset_peak_usage();
+        $before = memory_get_usage();
+        $djot = (new HtmlToDjot())->convert('<p><a href="' . $src . '">x</a></p>');
+        $used = memory_get_peak_usage() - $before;
+
+        $this->assertStringContainsString(str_repeat('\\(', 10), $djot);
+        $this->assertLessThan(20 * strlen($src), $used, 'Unbalanced parentheses cost memory per character.');
     }
 
     public function testNormalizeKeepsPreformattedWhitespaceAndAttributes(): void

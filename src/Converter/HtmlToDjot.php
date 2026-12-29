@@ -1132,7 +1132,9 @@ class HtmlToDjot
                 $inert = in_array($name, ['id', 'class', 'title', 'lang', 'dir'], true)
                     || (preg_match('/^data-[a-z0-9_.-]+$/', $name) === 1 && !str_starts_with($name, 'data-djot-'));
                 if ($inert && preg_match('/^\s*(?:javascript|vbscript|data):/i', $attr->value) !== 1) {
-                    $safeAttrs .= ' ' . $name . '="' . htmlspecialchars($attr->value, ENT_QUOTES | ENT_HTML5) . '"';
+                    // A newline would end the raw span's line, and a blank line the paragraph.
+                    $value = strtr(htmlspecialchars($attr->value, ENT_QUOTES | ENT_HTML5), ["\r" => '&#13;', "\n" => '&#10;']);
+                    $safeAttrs .= ' ' . $name . '="' . $value . '"';
                 }
             }
             $html = '<code' . $safeAttrs . '>' . htmlspecialchars($content, ENT_QUOTES | ENT_HTML5) . '</code>';
@@ -1404,33 +1406,21 @@ class HtmlToDjot
     protected function formatLinkDestination(string $url): string
     {
         $url = str_replace("\n", '', $url);
-        // Byte offsets of the parentheses that do not pair up; all delimiters are ASCII.
-        $open = [];
-        $unbalanced = [];
-        $offset = 0;
-        while (preg_match('/[()]/', $url, $match, PREG_OFFSET_CAPTURE, $offset) === 1) {
-            $offset = $match[0][1];
-            if ($match[0][0] === '(') {
-                $open[] = $offset;
-            } elseif ($open === []) {
-                $unbalanced[$offset] = true;
-            } else {
-                array_pop($open);
+        // Balanced parentheses stay as they are; otherwise all are escaped, which
+        // needs no per-paren bookkeeping on long destinations.
+        $depth = 0;
+        $length = strlen($url);
+        for ($i = strcspn($url, '()'); $i < $length; $i += 1 + strcspn($url, '()', $i + 1)) {
+            $depth += $url[$i] === '(' ? 1 : -1;
+            if ($depth < 0) {
+                break;
             }
-            $offset++;
         }
-        foreach ($open as $position) {
-            $unbalanced[$position] = true;
+        $map = ['\\' => '\\\\', '`' => '\\`'];
+        if ($depth !== 0) {
+            $map += ['(' => '\\(', ')' => '\\)'];
         }
-
-        $out = (string)preg_replace_callback(
-            '/[\\\\`()]/',
-            static fn (array $char): string => $char[0][0] === '\\' || $char[0][0] === '`' || isset($unbalanced[$char[0][1]])
-                ? '\\' . $char[0][0]
-                : $char[0][0],
-            $url,
-            flags: PREG_OFFSET_CAPTURE,
-        );
+        $out = strtr($url, $map);
 
         return '(' . $out . ')';
     }
@@ -1716,9 +1706,16 @@ class HtmlToDjot
                     $firstPart = array_shift($contentParts);
                     $firstPartLines = preg_split('/\R/', $firstPart) ?: [''];
                     $firstLine = array_shift($firstPartLines);
+                    // A continuation line that is one brace span would read as item
+                    // attributes after a paragraph on the marker line, as on master.
+                    $offMarker = $offMarker || preg_grep('/^\s*\{[^{}]+\}\s*$/', $firstPartLines) !== [];
 
                     // Inline content with hard breaks stays a paragraph on the marker line.
-                    if ($offMarker || (!$firstIsInline && $this->isListItemBlockPart($firstPart))) {
+                    if ($offMarker && $liAttrs !== '') {
+                        // Right under the bare marker the attributes still belong to the item.
+                        $output .= $indent . $prefix . "\n" . $continuation . '{' . $liAttrs . "}\n\n";
+                        $output .= $this->indentListItemPart($firstPart, $continuation) . "\n";
+                    } elseif ($offMarker || (!$firstIsInline && $this->isListItemBlockPart($firstPart))) {
                         $output .= $indent . $prefix . "\n\n";
                         if ($liAttrs !== '') {
                             $output .= $continuation . '{' . $liAttrs . "}\n";
@@ -1733,11 +1730,6 @@ class HtmlToDjot
                         $output .= $indent . $prefix . $firstLine . "\n";
                         foreach ($firstPartLines as $line) {
                             if (trim($line) !== '') {
-                                // A line that is one brace span reads as item attributes;
-                                // an empty attribute set in front keeps it inline.
-                                if (preg_match('/^\{[^{}]+\}\s*$/', ltrim($line)) === 1) {
-                                    $line = '{}' . ltrim($line);
-                                }
                                 $output .= $continuation . $line . "\n";
                             }
                         }
