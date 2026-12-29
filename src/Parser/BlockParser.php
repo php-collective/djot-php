@@ -2672,6 +2672,17 @@ class BlockParser
     }
 
     /**
+     * Whether a probe view of at least these lines and bytes still fits the container's budget.
+     */
+    private function lazyProbeFits(int $lines, int $bytes): bool
+    {
+        $root = $this->lazyProbeRoot ?? $this;
+
+        return $root->lazyProbeLines + $lines <= static::LAZY_PROBE_MAX_LINES
+            && $root->lazyProbeBytes + $bytes <= static::LAZY_PROBE_MAX_BYTES;
+    }
+
+    /**
      * Charge a container body the probe kept lines past a tracker cut in, since parsing it may
      * cost more than the body the tracker leaves; false sends the body back to the tracker's cut.
      *
@@ -2973,10 +2984,6 @@ class BlockParser
     {
         // Only an outermost container outside a probe gets probes, and a budget per item.
         $outermost = !$nested && $this->continuationLines === null;
-        // A probe answers for one nested list level; deeper lists leave the container to the tracker.
-        if ($this->continuationLines !== null && $this->probeListDepth > 1) {
-            $this->probeUnsure = true;
-        }
         $line = $lines[$start];
 
         // Try to match the list item marker. The marker may carry leading
@@ -3011,6 +3018,10 @@ class BlockParser
         // by looking at subsequent items
         if (!empty($listInfo['ambiguous'])) {
             $listInfo = $this->listParser->disambiguateListStyle($listInfo, $lines, $start);
+        }
+        // A probe answers for one nested list level; deeper lists leave the container to the tracker.
+        if ($this->continuationLines !== null && $this->probeListDepth > 1) {
+            $this->probeUnsure = true;
         }
 
         // Get the base indentation of this list
@@ -3106,6 +3117,8 @@ class BlockParser
                     ];
                     $subContainers = [];
                     $subTrackedLines = 0;
+                    // Bytes of the body and nested lines so far, the least a probe view of them costs.
+                    $viewBytes = array_sum(array_map(strlen(...), $bodyLines)) + count($bodyLines) + 1;
                     while ($i < $count) {
                         $subLine = $lines[$i];
                         // Probe a lazy run once it ends in a line the item takes anyway, so no
@@ -3124,6 +3137,7 @@ class BlockParser
                             $subLines[] = '';
                             $subLineMap[] = $this->sourceLineFor($lineMap, $i);
                             $subRaw[] = $subLine;
+                            $viewBytes++;
                             $sawBlankLine = true;
                             $i++;
 
@@ -3134,6 +3148,7 @@ class BlockParser
                         // Any line indented past the marker belongs to the item.
                         if ($lineIndent > $baseIndent) {
                             $subLines[] = IndentationHelper::stripLeadingIndent($subLine, $subIndent);
+                            $viewBytes += strlen($subLine) + 1;
                             $subLineMap[] = $this->sourceLineFor($lineMap, $i);
                             $subRaw[] = $subLine;
                             $sawBlankLine = false;
@@ -3170,6 +3185,16 @@ class BlockParser
                             $subRaw[] = null;
                             $sawBlankLine = false;
                             $i++;
+                            $viewBytes += strlen($trimmedLine) + 1;
+                            // A run the tracker cut that no probe can take back ends now, unbuffered.
+                            if (
+                                $trackerCuts !== [] && array_key_last($trackerCuts) >= array_key_first($lazyCandidates)
+                                && (!$outermost || !$this->lazyProbeFits(count($bodyLines) + 1 + count($subLines), $viewBytes))
+                            ) {
+                                $lazyCut = $this->itemLazyCut($bodyLines, $bodyRaw, $bodyContentIndent, $subLines, $subRaw, $lazyCandidates, $trackerCuts, false);
+
+                                break;
+                            }
                         }
                     }
                     if ($lazyCut === null && $lazyCandidates !== []) {
@@ -4424,6 +4449,8 @@ class BlockParser
             if ($blockStartLine !== null) {
                 $this->trackDefinitionLazyState(substr($blockStartLine, 2), $lazyState, $divFences, $quoteDepth);
             }
+            // Bytes of $defLines, the least a probe view of them costs.
+            $viewBytes = array_sum(array_map(strlen(...), $defLines)) + count($defLines);
 
             while ($i < $count) {
                 $defLine = $lines[$i];
@@ -4447,6 +4474,7 @@ class BlockParser
                     $lazyState['headingOpen'] = false;
                     // Spaces past the body indent are part of a code block.
                     $defLines[] = $lazyState['inFence'] ? $defLine : '';
+                    $viewBytes += strlen($defLines[array_key_last($defLines)]) + 1;
                     $defLineMap[] = $this->sourceLineFor($lineMap, $i);
                     $i++;
 
@@ -4469,6 +4497,7 @@ class BlockParser
                         $allDefBlocks[] = ['lines' => $defLines, 'map' => $defLineMap, 'openFence' => $lazyState['inFence']];
                         $defLines = [];
                         $defLineMap = [];
+                        $viewBytes = 0;
                     }
                     if ($lazyEnd !== null) {
                         $i = $lazyEnd;
@@ -4501,6 +4530,7 @@ class BlockParser
                     $deeperLine = $deeperLine || $lead > 1;
                     $this->trackDefinitionLazyState($this->stripDefinitionIndent($defLine), $lazyState, $divFences, $quoteDepth);
                     $defLines[] = $defLine;
+                    $viewBytes += strlen($defLine) + 1;
                     $defLineMap[] = $this->sourceLineFor($lineMap, $i);
                     $i++;
                 } elseif (
@@ -4518,6 +4548,7 @@ class BlockParser
                             break;
                         }
                         $defLines[] = $defLine;
+                        $viewBytes += strlen($defLine) + 1;
                         $defLineMap[] = $this->sourceLineFor($lineMap, $i);
                         $i++;
 
@@ -4533,6 +4564,19 @@ class BlockParser
                     $defLines[] = $defLine;
                     $defLineMap[] = $this->sourceLineFor($lineMap, $i);
                     $i++;
+                    $viewBytes += strlen($defLine) + 1;
+                    // A run the tracker cut that no probe can take back ends now, unbuffered.
+                    if (
+                        $trackerCuts !== [] && array_key_last($trackerCuts) >= array_key_first($lazyCandidates)
+                        && (!$outermost || !$this->lazyProbeFits(count($defLines), $viewBytes))
+                    ) {
+                        $lazyEnd = $this->cutDefinitionLazyLines($defLines, $defLineMap, $lazyCandidates, $trackerCuts, false);
+                        if ($lazyEnd !== null) {
+                            $i = $lazyEnd;
+                        }
+
+                        break;
+                    }
                 } else {
                     break;
                 }

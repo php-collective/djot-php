@@ -77,6 +77,10 @@ class LazyLineContainerEndTest extends TestCase
                 "- x\n\n  # h\nlazy\n",
                 "<ul>\n<li>\n<p>x</p>\n<h1 id=\"h-lazy\">h\nlazy</h1>\n</li>\n</ul>\n",
             ],
+            'definition: inline markup after a list marker is no nested list' => [
+                ": t\n\n  - *bold*\n  ---\noutside\n",
+                "<dl>\n<dt>t</dt>\n<dd>\n<ul>\n<li>\n<strong>bold</strong>\n</li>\n</ul>\n<hr>\n</dd>\n</dl>\n<p>outside</p>\n",
+            ],
             'later attribute line leaves an earlier lazy run decided' => [
                 "- x\n\n  paragraph\none\ntwo\nthree\nfour\n\n  - item\n  ---\noutside\n\n  {#x}\n  p\ntail\n",
                 "<ul>\n<li>\n<p>x</p>\n<p>paragraph\none\ntwo\nthree\nfour</p>\n<ul>\n<li>\nitem\n</li>\n</ul>\n<hr>\n</li>\n</ul>\n<p>outside</p>\n<p id=\"x\">p\ntail</p>\n",
@@ -276,6 +280,66 @@ class LazyLineContainerEndTest extends TestCase
         }
     }
 
+    /**
+     * Best of three process CPU times per run, each sampled over at least 20 ms.
+     *
+     * @param \Closure(): mixed $run
+     */
+    private static function cpuSeconds(Closure $run): float
+    {
+        $cpu = static function (): float {
+            $usage = getrusage();
+
+            return $usage['ru_utime.tv_sec'] + $usage['ru_utime.tv_usec'] / 1e6;
+        };
+        $best = INF;
+        for ($sample = 0; $sample < 3; $sample++) {
+            $runs = 0;
+            $start = $cpu();
+            do {
+                $run();
+                $runs++;
+                $spent = $cpu() - $start;
+            } while ($spent < 0.02);
+            $best = min($best, $spent / $runs);
+        }
+
+        return $best;
+    }
+
+    /**
+     * A lazy run the tracker cuts and no probe can take back is not buffered: it costs about
+     * what the same lines cost after a blank line.
+     *
+     * @return array<string, array{string}>
+     */
+    public static function unprobedRunProvider(): array
+    {
+        return [
+            'list item' => ["- x\n\n  ---\n"],
+            'definition' => [": t\n\n  ---\n"],
+        ];
+    }
+
+    #[DataProvider('unprobedRunProvider')]
+    public function testUnprobedLazyRunIsNotBuffered(string $container): void
+    {
+        $memory = function (string $input): int {
+            gc_collect_cycles();
+            memory_reset_peak_usage();
+            $before = memory_get_usage();
+            (new DjotConverter())->convert($input);
+
+            return memory_get_peak_usage() - $before;
+        };
+        $run = '`' . str_repeat("a\n", 100000) . "`\n";
+        $memory($container . $run);
+        $separate = $memory($container . "\n" . $run);
+        $lazy = $memory($container . $run);
+
+        $this->assertLessThan(1.5, $lazy / $separate, "after a blank line: {$separate} bytes, lazy: {$lazy}");
+    }
+
     #[DataProvider('followingLinesProvider')]
     public function testLazyLineEndIgnoresFollowingLines(string $container, string $following, string $expected): void
     {
@@ -315,14 +379,8 @@ class LazyLineContainerEndTest extends TestCase
     {
         $time = function (int $lines): float {
             $djot = "- a\n\n  :\n    ~~~\n" . str_repeat("  x\n", $lines) . "tail\n";
-            $best = INF;
-            for ($run = 0; $run < 2; $run++) {
-                $start = hrtime(true);
-                (new DjotConverter())->convert($djot);
-                $best = min($best, (hrtime(true) - $start) / 1e9);
-            }
 
-            return $best;
+            return self::cpuSeconds(static fn () => (new DjotConverter())->convert($djot));
         };
         $small = $time(2000);
         $medium = $time(8000);
@@ -340,14 +398,8 @@ class LazyLineContainerEndTest extends TestCase
     {
         $time = function (int $fragments): float {
             $djot = ": t\n\n  ![p](a) " . str_repeat('[x]{a ', $fragments) . str_repeat('}', $fragments) . "\nlazy\n";
-            $best = INF;
-            for ($run = 0; $run < 2; $run++) {
-                $start = hrtime(true);
-                (new DjotConverter())->convert($djot);
-                $best = min($best, (hrtime(true) - $start) / 1e9);
-            }
 
-            return $best;
+            return self::cpuSeconds(static fn () => (new DjotConverter())->convert($djot));
         };
         $small = $time(1024);
         $large = $time(4096);
@@ -687,14 +739,8 @@ class LazyLineContainerEndTest extends TestCase
     {
         $time = function (int $lines): float {
             $djot = "- x\n\n  :\n" . str_repeat("    > ^ cap ^\n", $lines) . "lazy\n";
-            $best = INF;
-            for ($run = 0; $run < 2; $run++) {
-                $start = hrtime(true);
-                (new DjotConverter())->convert($djot);
-                $best = min($best, (hrtime(true) - $start) / 1e9);
-            }
 
-            return $best;
+            return self::cpuSeconds(static fn () => (new DjotConverter())->convert($djot));
         };
         $time(100);
         $small = $time(500);
