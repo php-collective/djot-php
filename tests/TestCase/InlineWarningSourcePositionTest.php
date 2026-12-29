@@ -413,8 +413,7 @@ final class InlineWarningSourcePositionTest extends TestCase
         $parser = new class (collectWarnings: true) extends BlockParser {
             public function mapInCell(int $start, int $column): int
             {
-                $this->tableCellFrame ??= ['id' => 1, 'text' => '', 'starts' => [], 'walk' => [], 'claimed' => true, 'searched' => []];
-                $this->tableCellFrame['starts'][0] = [$start, 2];
+                $this->tableCellFrame = ['id' => 1, 'text' => '', 'starts' => [0 => [$start, 2, 15]], 'walk' => $this->tableCellFrame['walk'] ?? [], 'claimed' => true, 'searched' => [], 'columns' => []];
                 $this->warningColumnCursors = [];
 
                 return $this->tableCellWarningColumn(1, 0, '', $column);
@@ -705,6 +704,33 @@ final class InlineWarningSourcePositionTest extends TestCase
         $parser->parse("| @inner [^m] | `a \\|b [^m]` |\n");
 
         $this->assertSame([10], array_map(static fn ($warning): int => $warning->getColumn(), $parser->getWarnings()));
+    }
+
+    public function testRevisitedMarkerKeepsItsColumnAndTheSearchInItsCell(): void
+    {
+        $converter = new DjotConverter(warnings: true);
+        $converter->convert("| `[^m]` | ![x \\| [^m]]{.foo} | [^q] | `[^m] [^q]` |\n");
+
+        $columns = [];
+        foreach ($converter->getWarnings() as $warning) {
+            $columns[$warning->getMessage()] = [$warning->getLine(), $warning->getColumn()];
+        }
+        $this->assertSame([1, 33], $columns["Undefined footnote 'q'"] ?? null);
+    }
+
+    public function testRewrittenTextUsesTheRowSearchColumns(): void
+    {
+        $parser = new BlockParser(collectWarnings: true);
+        $inline = new class ($parser) extends InlineParser {
+            protected function parseInlines(Node $parent, string $text, int $origin = 0): void
+            {
+                parent::parseInlines($parent, str_replace(':x:', 'expanded!', $text), $origin);
+            }
+        };
+        (new ReflectionProperty(BlockParser::class, 'inlineParser'))->setValue($parser, $inline);
+        $parser->parse("| a \\| :x: [^m] [^m] |\n");
+
+        $this->assertSame([12, 17], array_map(static fn ($warning): int => $warning->getColumn(), $parser->getWarnings()));
     }
 
     public function testRepeatedTableCellTextUsesEachCellsColumn(): void

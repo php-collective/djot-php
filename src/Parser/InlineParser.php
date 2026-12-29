@@ -696,6 +696,10 @@ class InlineParser
             // A subclass that rewrites the text before parsing keeps the marker search.
             if ($text !== $this->tableCellText) {
                 $this->tableCellFrame = null;
+                $this->sourceColumnMap = [];
+                foreach ($this->sourceTextLines as $index => $line) {
+                    $this->sourceColumnMap[] = $this->blockParser->sourceColumn($this->sourceLineMap[$index] ?? $this->currentLine, $line, 1);
+                }
             }
             $this->tableCellText = null;
         }
