@@ -1134,12 +1134,8 @@ class BlockParser
     {
         if (!isset($cache[$lead])) {
             // A probe keeps a copy per indent width; past its byte budget the lazy-line tracker decides.
-            if ($this->continuationLines !== null) {
-                $root = $this->lazyProbeRoot ?? $this;
-                $root->lazyProbeByteBudget -= array_sum(array_map('strlen', $lines));
-                if ($root->lazyProbeByteBudget < 0) {
-                    throw new UnderflowException('Lazy-line probe budget spent');
-                }
+            if ($this->continuationLines !== null && !$this->spendLazyProbeBytes(array_sum(array_map('strlen', $lines)))) {
+                throw new UnderflowException('Lazy-line probe budget spent');
             }
             $cache[$lead] = array_map(
                 static fn (string $l): string => substr($l, min($lead, strspn($l, ' '))),
@@ -2724,6 +2720,65 @@ class BlockParser
     }
 
     /**
+     * Take bytes from the document's probe byte budget, which every probe and every body a probe
+     * lengthens share; false once it is spent, and the lazy-line tracker decides from then on.
+     */
+    private function spendLazyProbeBytes(int $bytes): bool
+    {
+        $root = $this->lazyProbeRoot ?? $this;
+        $root->lazyProbeByteBudget -= $bytes;
+
+        return $root->lazyProbeByteBudget >= 0;
+    }
+
+    /**
+     * Where a list item ends: the probe's answer, or the lazy-line tracker's first cut in the
+     * item where the probe cannot answer. Lines the probe keeps past the tracker's first cut
+     * in the item lengthen the body, which pads them to its content column; they come out of the
+     * probe byte budget, and once it is spent the item ends where the tracker first ended it.
+     *
+     * @param array<string> $bodyLines
+     * @param array<bool> $bodyRaw
+     * @param int $contentIndent
+     * @param array<string> $subLines
+     * @param array<string|null> $subRaw
+     * @param array<int, int> $candidates
+     * @param array<int, int> $trackerCuts
+     * @param int $charged Lines of $subLines already paid for.
+     */
+    private function itemLazyCut(
+        array $bodyLines,
+        array $bodyRaw,
+        int $contentIndent,
+        array $subLines,
+        array $subRaw,
+        array $candidates,
+        array $trackerCuts,
+        int &$charged,
+    ): ?int {
+        // A tracker cut before these candidates is one an earlier probe overrode; without a probe
+        // answer now, the whole item goes back to the tracker's answer.
+        $firstTrackerCut = $trackerCuts === [] ? null : min(array_keys($trackerCuts));
+        $cut = $this->firstNonLazyItemLine($bodyLines, $bodyRaw, $contentIndent, $subLines, $subRaw, $candidates);
+        if ($cut === false) {
+            return $firstTrackerCut;
+        }
+        if ($firstTrackerCut !== null) {
+            $from = max($firstTrackerCut, $charged);
+            $end = $cut ?? count($subLines);
+            if ($end > $from) {
+                $kept = array_slice($subLines, $from, $end - $from);
+                $charged = $end;
+                if (!$this->spendLazyProbeBytes(count($kept) * $contentIndent + array_sum(array_map('strlen', $kept)))) {
+                    return $firstTrackerCut;
+                }
+            }
+        }
+
+        return $cut;
+    }
+
+    /**
      * The first lazy-looking line of an item's nested lines that the item's body parse does not
      * continue a paragraph with, as an index into $subLines. The body is shifted the way
      * parseListItemBody() shifts it, blocks before the nested lines included.
@@ -2757,15 +2812,13 @@ class BlockParser
                 $strip = min($strip, IndentationHelper::getLeadingSpaces($line));
             }
         }
-        // Padding every lazy line to a wide marker's content column would cost memory quadratic
-        // in the input; the lazy-line tracker decides there.
+        // Padding lazy lines to a wide marker's content column can cost memory quadratic in the
+        // input; it comes out of the probe byte budget.
         $padded = 0;
-        $bytes = 0;
         foreach ($lines as $index => $line) {
             $padded += $raw[$index] || $line === '' ? 0 : 1;
-            $bytes += strlen($line);
         }
-        if (($contentIndent - $strip) * $padded > max(65536, 4 * $bytes)) {
+        if (!$this->spendLazyProbeBytes(($contentIndent - $strip) * $padded)) {
             return false;
         }
         $shift = str_repeat(' ', $contentIndent - $strip);
@@ -2803,6 +2856,10 @@ class BlockParser
         // of nested bodies that end at different lines identical, so the cache serves them.
         if ($candidates === []) {
             return null;
+        }
+        // Once the probe byte budget is spent, no probe overrides the tracker again.
+        if (($this->lazyProbeRoot ?? $this)->lazyProbeByteBudget < 0) {
+            return false;
         }
         $lines = array_slice(array_values($lines), 0, max($candidates) + 1);
         $this->lazyProbeCache ??= new ArrayObject();
@@ -3018,6 +3075,8 @@ class BlockParser
                     // The lazy-line tracker's answer, for when the probe cannot give one: lazy lines it
                     // saw no open paragraph for, by index into $subLines, with their index into $lines.
                     $trackerCuts = [];
+                    // Lines of $subLines the probe kept past a tracker cut that the budget paid for.
+                    $lazyCharged = 0;
                     $subState = [
                         'inFence' => false,
                         'fenceChar' => '',
@@ -3038,10 +3097,7 @@ class BlockParser
                             && count($subLines) >= 2 * $probedLines
                             && (IndentationHelper::isBlankLine($subLine) || IndentationHelper::getLeadingSpaces($subLine) > $baseIndent)
                         ) {
-                            $lazyCut = $this->firstNonLazyItemLine($bodyLines, $bodyRaw, $bodyContentIndent, $subLines, $subRaw, $lazyCandidates);
-                            if ($lazyCut === false) {
-                                $lazyCut = self::trackerLazyCut($lazyCandidates, $trackerCuts);
-                            }
+                            $lazyCut = $this->itemLazyCut($bodyLines, $bodyRaw, $bodyContentIndent, $subLines, $subRaw, $lazyCandidates, $trackerCuts, $lazyCharged);
                             if ($lazyCut !== null) {
                                 break;
                             }
@@ -3100,10 +3156,7 @@ class BlockParser
                         }
                     }
                     if ($lazyCut === null && $lazyCandidates !== []) {
-                        $lazyCut = $this->firstNonLazyItemLine($bodyLines, $bodyRaw, $bodyContentIndent, $subLines, $subRaw, $lazyCandidates);
-                        if ($lazyCut === false) {
-                            $lazyCut = self::trackerLazyCut($lazyCandidates, $trackerCuts);
-                        }
+                        $lazyCut = $this->itemLazyCut($bodyLines, $bodyRaw, $bodyContentIndent, $subLines, $subRaw, $lazyCandidates, $trackerCuts, $lazyCharged);
                     }
                     if ($lazyCut !== null) {
                         $i = $lazyCandidates[$lazyCut] ?? $trackerCuts[$lazyCut];
@@ -4178,7 +4231,9 @@ class BlockParser
                     }
                     if (
                         !in_array($nextLine[0], [' ', "\t"], true)
-                        && ($nextLine[0] === '{' || $this->isBlockElementStart($nextLine) || $this->opensBlock($nextLine))
+                        && ($nextLine[0] === '{' || $this->opensBlock($nextLine)
+                            // A `>` opens a quote only before a space, a tab or the line end; `>5` is text.
+                            || ($this->isBlockElementStart($nextLine) && ($nextLine[0] !== '>' || $this->isQuotePrefixAt($nextLine, 0))))
                     ) {
                         break;
                     }
@@ -4398,7 +4453,8 @@ class BlockParser
                         $lazyState['headingOpen'] = false;
                     }
                     if ($oneSpaceLine && $deeperLine) {
-                        if (!$lazyState['paragraphOpen']) {
+                        // The tracker decides here, and it ends the body at `>` text as it always has.
+                        if (!$lazyState['paragraphOpen'] || $defLine[0] === '>') {
                             break;
                         }
                         $defLines[] = $defLine;

@@ -195,6 +195,14 @@ class LazyLineContainerEndTest extends TestCase
                 "- x\n\n  : t\n\n    definition\n>5 units\n- y\n",
                 "<ul>\n<li>\nx\n<dl>\n<dt>t</dt>\n<dd>\n<p>definition\n&gt;5 units</p>\n</dd>\n</dl>\n</li>\n<li>\ny\n</li>\n</ul>\n",
             ],
+            'definition: quote-like prose after a mixed-indent fence leaves the body' => [
+                ": t\n\n  - x\n ~~~\n>5 text\n",
+                "<dl>\n<dt>t</dt>\n<dd>\n<ul>\n<li>\nx\n</li>\n</ul>\n<pre><code></code></pre>\n</dd>\n</dl>\n<p>&gt;5 text</p>\n",
+            ],
+            'quote-like prose continues a term and keeps the next item' => [
+                "- x\n\n  : term\n>5 text\n- y\n",
+                "<ul>\n<li>\nx\n<dl>\n<dt>term\n&gt;5 text</dt>\n<dd>\n</dd>\n</dl>\n</li>\n<li>\ny\n</li>\n</ul>\n",
+            ],
             'definition: break interrupts a lazy run' => [
                 ": t\n\n  - first\n\n    ~~~\n  - next\nlazy\n-*-\nend\n",
                 "<dl>\n<dt>t</dt>\n<dd>\n<ul>\n<li>\n<p>first</p>\n<pre><code></code></pre>\n</li>\n<li>\n<p>next\nlazy</p>\n</li>\n</ul>\n</dd>\n</dl>\n<hr>\n<p>end</p>\n",
@@ -357,6 +365,35 @@ class LazyLineContainerEndTest extends TestCase
             $without = $memory($rows, false);
             $with = $memory($rows, true);
             $this->assertLessThan(2, $with / $without, "$rows rows: {$without} bytes without the lazy line, {$with} with it");
+        }
+    }
+
+    /**
+     * Lines a probe keeps in an item whose marker puts its content far right are padded to that
+     * column; past the byte budget the item ends where the tracker ends it.
+     */
+    public function testWideMarkerItemKeptByProbeUsesBoundedMemory(): void
+    {
+        $memory = function (int $lines, BlockParser $parser): int {
+            $djot = '1.' . str_repeat(' ', $lines) . "x\n\n  [r]: url\n    - z\noutside\n  foo\n" . str_repeat("y\n", $lines);
+            gc_collect_cycles();
+            memory_reset_peak_usage();
+            $before = memory_get_usage();
+            (new DjotConverter(parser: $parser))->convert($djot);
+
+            return memory_get_peak_usage() - $before;
+        };
+        $trackerOnly = fn (): BlockParser => new class extends BlockParser {
+            protected function lazyProbeBudget(int $lineCount): int
+            {
+                return 0;
+            }
+        };
+        $memory(10, new BlockParser());
+        foreach ([1000, 2000, 4000] as $lines) {
+            $tracker = $memory($lines, $trackerOnly());
+            $probed = $memory($lines, new BlockParser());
+            $this->assertLessThan(2, $probed / $tracker, "$lines lines: {$tracker} bytes with the tracker only, {$probed} with the probe");
         }
     }
 
