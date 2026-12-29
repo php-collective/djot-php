@@ -131,13 +131,13 @@ class HtmlToDjotTest extends TestCase
     public function testLinkWithTitle(): void
     {
         $result = $this->converter->convert('<a href="https://example.com" title="Example Site">Example</a>');
-        $this->assertSame("[Example](https://example.com \"Example Site\")\n", $result);
+        $this->assertSame("[Example](https://example.com){title=\"Example Site\"}\n", $result);
     }
 
     public function testLinkWithQuotedTitleEscapesDjotTitle(): void
     {
         $result = $this->converter->convert('<a href="https://example.com" title="a &quot;quote&quot; here">Example</a>');
-        $this->assertSame("[Example](https://example.com \"a \\\"quote\\\" here\")\n", $result);
+        $this->assertSame("[Example](https://example.com){title=\"a \\\"quote\\\" here\"}\n", $result);
     }
 
     public function testLinkEscapesClosingBracketInLabel(): void
@@ -186,13 +186,13 @@ class HtmlToDjotTest extends TestCase
     public function testImageWithTitle(): void
     {
         $result = $this->converter->convert('<img src="image.jpg" alt="Alt" title="Title">');
-        $this->assertSame("![Alt](image.jpg \"Title\")\n", $result);
+        $this->assertSame("![Alt](image.jpg){title=Title}\n", $result);
     }
 
     public function testImageWithQuotedTitleEscapesDjotTitle(): void
     {
         $result = $this->converter->convert('<img src="image.jpg" alt="Alt" title="a &quot;quote&quot; here">');
-        $this->assertSame("![Alt](image.jpg \"a \\\"quote\\\" here\")\n", $result);
+        $this->assertSame("![Alt](image.jpg){title=\"a \\\"quote\\\" here\"}\n", $result);
     }
 
     public function testImageWithBracketInAltFallsBackToRawHtml(): void

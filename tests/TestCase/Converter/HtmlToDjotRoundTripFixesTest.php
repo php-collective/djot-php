@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Djot\Test\TestCase\Converter;
 
+use Djot\Converter\HtmlToDjot;
+use Djot\DjotConverter;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 
@@ -24,6 +26,131 @@ class HtmlToDjotRoundTripFixesTest extends TestCase
             ],
             'two line breaks in a term' => ['<dl><dt>a<br>b<br>c</dt><dd><p>d</p></dd></dl>', null],
             'line break in a term with an id' => ['<dl><dt id="t">a<br>b</dt><dd><p>d</p></dd></dl>', null],
+            'unbalanced parenthesis in a destination (#384)' => [
+                '<p><a href="https://example.com/a)b">x</a></p>',
+                "[x](https://example.com/a\\)b)\n",
+            ],
+            'backslash and backtick in a destination' => [
+                '<p><a href="/a\\`b(c">x</a></p>',
+                "[x](/a\\\\\\`b\\(c)\n",
+            ],
+            'lone loose item starting with a pipe (#385)' => [
+                "<ul>\n<li>\n<p>|x</p>\n</li>\n</ul>",
+                "- \\|x\n\n  {}\n",
+            ],
+            'lone loose item with attributes' => [
+                "<ol start=\"2\">\n<li class=\"c\">\n<p>x</p>\n</li>\n</ol>",
+                "2. x\n   {.c}\n\n   {}\n",
+            ],
+            'lone loose item with a nested list' => [
+                "<ul>\n<li>\n<p>x</p>\n<ul>\n<li>\ny\n</li>\n</ul>\n</li>\n</ul>",
+                "- x\n\n  {}\n\n  - y\n",
+            ],
+            'brackets in an attribute inside a link' => [
+                '<p><a href="/abc"><strong title="[foo]">x</strong></a></p>',
+                "[*x*{title=\"\\[foo\\]\"}](/abc)\n",
+            ],
+            'code span before a hard break in a table cell' => [
+                "<table>\n<tr>\n<td><code>x</code><br>\ny</td>\n</tr>\n</table>",
+                "| `x`{}`<br>`{=html} y |\n",
+            ],
+            'backslash before a pipe in code in a table cell' => [
+                "<table>\n<tr>\n<td><code>a\\|b</code></td>\n</tr>\n</table>",
+                "| `a\\\\|b` |\n",
+            ],
+            'dollar before a hard break in a table cell' => [
+                "<table>\n<tr>\n<td>5\$<br>\nnext</td>\n</tr>\n</table>",
+                "| 5\${}`<br>`{=html} next |\n",
+            ],
+            'dollar before a code span' => ['<p>5$<code>x</code></p>', "5\${}`x`\n"],
+            'lone loose item in a footnote' => [
+                "<p>x<a id=\"fnref1\" href=\"#fn1\" role=\"doc-noteref\"><sup>1</sup></a></p>\n<section role=\"doc-endnotes\">\n<hr>\n<ol>\n<li id=\"fn1\">\n<ul>\n<li>\n<p>y</p>\n</li>\n</ul>\n<p><a href=\"#fnref1\" role=\"doc-backlink\">↩︎</a></p>\n</li>\n</ol>\n</section>",
+                "x[^1]\n\n[^1]:\n  - y\n\n    {}\n",
+            ],
+            'blank line in a code span (#393)' => [
+                "<p>x <code>a\n\nb</code> y</p>",
+                "x `a  b` y\n",
+            ],
+            'link title (#398)' => [
+                '<p><a href="/a" title="t">x</a></p>',
+                "[x](/a){title=t}\n",
+            ],
+            'image title with a bracket inside a link' => [
+                '<p><a href="/u"><img alt="i" src="/s" title="a]b"></a></p>',
+                "[![i](/s){title=\"a\\]b\"}](/u)\n",
+            ],
+            'dotted id and class (#399)' => [
+                '<p id="a.b" class="p-1.5">x</p>',
+                "{id=\"a.b\" class=\"p-1.5\"}\nx\n",
+            ],
+            'div with a dotted class' => [
+                "<div class=\"a.b c\" id=\"d\">\n<p>x</p>\n</div>",
+                "{class=\"a.b c\" #d}\n:::\nx\n:::\n",
+            ],
+            'list attributes before the list' => [
+                "<ul id=\"a\">\n<li>\nx\n</li>\n</ul>",
+                "{#a}\n- x\n",
+            ],
+            'table attributes before the table' => [
+                "<table class=\"c\">\n<tr>\n<td>x</td>\n</tr>\n</table>",
+                "{.c}\n| x |\n",
+            ],
+            'block marker at the start of a list item' => [
+                "<ul>\n<li>\n- x\n</li>\n<li>\n: x\n</li>\n<li>\n+\n</li>\n</ul>",
+                "- \\- x\n- \\: x\n- \\+\n",
+            ],
+            'straight quotes' => [
+                "<p>\"q\" and 's'</p>",
+                "\\\"q\\\" and \\'s\\'\n",
+            ],
+            'fence closer after a hard break in a div' => [
+                "<div class=\"c\">\n<p>foo<br>\n:::</p>\n</div>",
+                "::: c\nfoo\\\n\\:::\n:::\n",
+            ],
+            'hard break in a table cell' => [
+                "<table>\n<tr>\n<td>a<br>\nb</td>\n</tr>\n</table>",
+                "| a`<br>`{=html} b |\n",
+            ],
+            'code span with a pipe and spaces in a table cell' => [
+                "<table>\n<tr>\n<td><code>a|  b</code></td>\n</tr>\n</table>",
+                "| `a|  b` |\n",
+            ],
+            'two adjacent lists' => [
+                "<ul>\n<li>\na\n</li>\n</ul>\n<ul>\n<li>\nb\n</li>\n</ul>\n<ol>\n<li>\nc\n</li>\n</ol>\n<ol>\n<li>\nd\n</li>\n</ol>",
+                "- a\n\n* b\n\n1. c\n\n1) d\n",
+            ],
+            'two adjacent definition lists' => [
+                "<dl>\n<dt>a</dt>\n<dd>\n<p>x</p>\n</dd>\n</dl>\n<dl>\n<dt>b</dt>\n<dd>\n<p>y</p>\n</dd>\n</dl>",
+                ": a\n\n  x\n\n{}\n: b\n\n  y\n",
+            ],
+            'span that looks like a task marker' => [
+                "<ul>\n<li>\n<span class=\"c\">x</span>\n</li>\n</ul>",
+                "- {}[x]{.c}\n",
+            ],
+            'superscript at the start of a link' => [
+                '<p><a href="/u"><sup>a</sup></a></p>',
+                "[{}^a^](/u)\n",
+            ],
+            'term starting with a long code span' => [
+                "<dl>\n<dt><code>``</code></dt>\n<dd>\n<p>x</p>\n</dd>\n</dl>",
+                ": {}``` `` ```\n\n  x\n",
+            ],
+            'trailing blank line in a code block' => [
+                "<pre><code>x\n\n</code></pre>",
+                "```\nx\n\n```\n",
+            ],
+            'adjacent code spans after a backslash' => [
+                '<p><code>a\\</code><code>c</code></p>',
+                "`a\\`{}`c`\n",
+            ],
+            'hard break in a list item with attributes' => [
+                "<ul>\n<li class=\"c\">\n<p>foo<br>\n+ x</p>\n</li>\n<li>\n<p>y</p>\n</li>\n</ul>",
+                "- foo\\\n   \\+ x\n  {.c}\n\n- y\n",
+            ],
+            'parenthesis list keeps its continuation' => [
+                "<ol start=\"2\">\n<li>\n<p>a</p>\n<p>b</p>\n</li>\n</ol>\n<ol start=\"2\">\n<li>\n<p>c</p>\n<p>d</p>\n</li>\n</ol>",
+                "2. a\n\n   b\n\n2) c\n\n   d\n",
+            ],
         ];
     }
 
@@ -31,6 +158,111 @@ class HtmlToDjotRoundTripFixesTest extends TestCase
     public function testRoundTrip(string $html, ?string $expectedDjot): void
     {
         $this->assertHtmlRoundTrip($html, $expectedDjot);
+    }
+
+    /**
+     * Inputs without a Djot form of their own: the Djot reads back as the given HTML.
+     *
+     * @return array<string, array{string, string, string}>
+     */
+    public static function djotCases(): array
+    {
+        return [
+            'unbalanced parenthesis in a reference link fallback' => [
+                '<p><a href="https://example.com/a)b" data-djot-ref="">- a</a></p>',
+                "[\\- a](https://example.com/a\\)b)\n",
+                '<p><a href="https://example.com/a)b">- a</a></p>',
+            ],
+            'title on a reference link' => [
+                '<p><a href="/u" title="t" data-djot-ref="r">x</a></p>',
+                "[x][r]{title=t}\n\n[r]: /u\n",
+                '<p><a href="/u" title="t">x</a></p>',
+            ],
+            'text between two lists' => [
+                '<ul><li>a</li></ul>x<ul><li>b</li></ul>',
+                "- a\n\nx\n\n- b\n",
+                "<ul>\n<li>\na\n</li>\n</ul>\n<p>x</p>\n<ul>\n<li>\nb\n</li>\n</ul>",
+            ],
+            'code block in a table cell' => [
+                '<table><tr><td><pre><code>abc</code></pre></td><td>def</td></tr></table>',
+                "| ``` abc ``` | def |\n",
+                "<table>\n<tr>\n<td><code> abc </code></td>\n<td>def</td>\n</tr>\n</table>",
+            ],
+            'code blocks with a backslash and a pipe in a table cell' => [
+                "<table><tr><td><pre><code>a\\</code></pre></td><td><pre><code>b\\|c\nd</code></pre></td></tr></table>",
+                "| ``` a\\ ``` | ``` b\\\\|c d ``` |\n",
+                "<table>\n<tr>\n<td><code> a\\ </code></td>\n<td><code> b\\|c d </code></td>\n</tr>\n</table>",
+            ],
+            'raw code fallback keeps inert attributes only' => [
+                "<p><code data-lang=\"php\" onclick=\"x\" data-x=\"javascript:y\">\n`x</code></p>",
+                "``<code data-lang=\"php\"> `x</code>``{=html}\n",
+                '<p><code data-lang="php"> `x</code></p>',
+            ],
+            'blank line in a title' => [
+                "<p><img alt=\"i\" src=\"/u\" title=\"a\n\nb\"></p>",
+                "![i](/u){title=\"a\nb\"}\n",
+                "<p><img alt=\"i\" src=\"/u\" title=\"a\nb\"></p>",
+            ],
+            'quotes inside q' => [
+                '<p><q>a "b" c</q></p>',
+                "\u{201C}a \\\"b\\\" c\u{201D}\n",
+                "<p>\u{201C}a \"b\" c\u{201D}</p>",
+            ],
+        ];
+    }
+
+    #[DataProvider('djotCases')]
+    public function testDjot(string $html, string $expectedDjot, string $expectedHtml): void
+    {
+        $djot = (new HtmlToDjot())->convert($html);
+
+        $this->assertSame($expectedDjot, $djot);
+        $this->assertSame($expectedHtml, trim((new DjotConverter())->convert($djot)));
+    }
+
+    /**
+     * Adjacent lists of one kind get distinct markers, also next to an explicit one,
+     * and attributes in between when no marker is left.
+     */
+    public function testAdjacentListsStaySeparate(): void
+    {
+        foreach (["- x\n\n- [ ] a\n\n* [ ] b\n", "1. a\n\n{}\n1. b\n\n1) c\n"] as $source) {
+            $html = (new DjotConverter(roundTripMode: true))->convert($source);
+            $djot = (new HtmlToDjot())->convert($html);
+
+            $this->assertSame(
+                $this->normalizeHtml((new DjotConverter())->convert($source)),
+                $this->normalizeHtml((new DjotConverter())->convert($djot)),
+                'Intermediate Djot: ' . $djot,
+            );
+        }
+    }
+
+    public function testAdjacentListsScaleLinearly(): void
+    {
+        $time = static function (int $count): float {
+            $html = str_repeat("<ul>\n<li>\nx\n</li>\n</ul>\n", $count);
+            $start = hrtime(true);
+            (new HtmlToDjot())->convert($html);
+
+            return (hrtime(true) - $start) / 1e9;
+        };
+        $time(200);
+
+        $this->assertLessThan(12, $time(4000) / max($time(1000), 1e-6), 'Adjacent lists scale worse than linearly.');
+    }
+
+    public function testLongDestinationMemory(): void
+    {
+        $src = 'data:image/png;base64,' . str_repeat('QUJD', 500000);
+        $html = '<p><img alt="x" src="' . $src . '"></p>';
+        memory_reset_peak_usage();
+        $before = memory_get_usage();
+        $djot = (new HtmlToDjot())->convert($html);
+        $used = memory_get_peak_usage() - $before;
+
+        $this->assertStringContainsString($src, $djot);
+        $this->assertLessThan(20 * strlen($src), $used, 'A long destination costs memory per character.');
     }
 
     public function testNormalizeKeepsPreformattedWhitespaceAndAttributes(): void

@@ -441,6 +441,10 @@ class HtmlToDjot
     protected function needsInlineSeparator(string $left, string $right): bool
     {
         $last = substr($left, -1);
+        // `$` right before a code span opens inline math (`$`x``).
+        if ($last === '$' && $right[0] === '`') {
+            return substr($left, -2) !== '\\$';
+        }
         if ($last === '' || $last !== $right[0]) {
             return false;
         }
@@ -449,8 +453,9 @@ class HtmlToDjot
             return false;
         }
 
-        // A trailing escaped delimiter (`\_`) is literal text, not a real one.
-        return substr($left, -2) !== '\\' . $last;
+        // A trailing escaped delimiter (`\_`) is literal text, not a real one; a
+        // backslash does not escape inside a code span, so backticks always split.
+        return $last === '`' || substr($left, -2) !== '\\' . $last;
     }
 
     /**
@@ -540,7 +545,7 @@ class HtmlToDjot
             $headingAttrs = $this->getElementAttributes($firstHeading, ['id', 'data-djot-explicit-id', 'data-djot-source-level']);
 
             // Build combined attribute block with ID first
-            $attrParts = ['#' . $sectionId];
+            $attrParts = $this->identityAttributeParts($sectionId, []);
             if ($headingAttrs !== '') {
                 // Add other attributes (already formatted with . prefix for classes)
                 $attrParts[] = $headingAttrs;
@@ -555,7 +560,7 @@ class HtmlToDjot
             // must be preserved. Auto-derived ids are left implicit so the next
             // parse regenerates them identically.
             $headingAttrs = $this->getElementAttributes($firstHeading, ['id', 'data-djot-source-level']);
-            $attrParts = ['#' . $sectionId];
+            $attrParts = $this->identityAttributeParts($sectionId, []);
             if ($headingAttrs !== '') {
                 $attrParts[] = $headingAttrs;
             }
@@ -601,11 +606,16 @@ class HtmlToDjot
         }
 
         $classes = $this->getElementClassList($node);
-        $fenceClass = array_shift($classes);
+        // A fence class is a bare word; anything else goes in the attributes of a plain `:::`.
+        $fenceClass = null;
+        if (isset($classes[0]) && preg_match('/^[A-Za-z0-9_-]+$/', $classes[0]) === 1) {
+            $fenceClass = $classes[0];
+            $classes = array_slice($classes, 1);
+        }
 
         // Check for wrapper div unwrapping: if div has NO class but has attrs
         // and single block child, apply attrs to the child instead of fenced div
-        if ($fenceClass === null || $fenceClass === '') {
+        if ($fenceClass === null && $classes === []) {
             $singleChild = $this->getSingleBlockChild($node);
             if ($singleChild !== null) {
                 $attrs = $this->formatBlockAttributes($node);
@@ -617,7 +627,7 @@ class HtmlToDjot
             }
         }
 
-        if ($fenceClass === null || $fenceClass === '') {
+        if ($fenceClass === null && $classes === []) {
             $attrs = $this->formatBlockAttributes($node);
             if ($attrs === '') {
                 return $this->processBlock($node);
@@ -647,14 +657,10 @@ class HtmlToDjot
         }
 
         $content = trim($this->processChildren($node));
-        $parts = [];
-        $id = $node->getAttribute('id');
-        if ($id !== '') {
-            $parts[] = '#' . $id;
-        }
-        foreach ($classes as $class) {
-            $parts[] = '.' . $class;
-        }
+        // Classes come first, where a fence class renders.
+        $parts = $fenceClass === null
+            ? [...$this->identityAttributeParts('', $classes), ...$this->identityAttributeParts($node->getAttribute('id'), [])]
+            : $this->identityAttributeParts($node->getAttribute('id'), $classes);
         /** @var \DOMAttr $attr */
         foreach ($node->attributes as $attr) {
             $name = $attr->name;
@@ -665,7 +671,7 @@ class HtmlToDjot
             $parts[] = $value === '' ? $name : $name . '=' . $this->quoteAttributeValue($value);
         }
         $attrs = $parts === [] ? '' : '{' . implode(' ', $parts) . "}\n";
-        $output = $attrs . '::: ' . $fenceClass . "\n";
+        $output = $attrs . rtrim('::: ' . $fenceClass) . "\n";
         if ($content !== '') {
             $output .= $content . "\n";
         }
@@ -682,11 +688,7 @@ class HtmlToDjot
         $customTitle = $node->getAttribute('data-djot-admonition-title');
 
         // Build attributes (excluding admonition-specific classes and data attributes)
-        $parts = [];
-        $id = $node->getAttribute('id');
-        if ($id !== '') {
-            $parts[] = '#' . $id;
-        }
+        $parts = $this->identityAttributeParts($node->getAttribute('id'), []);
 
         // Add custom title if provided
         if ($customTitle !== '') {
@@ -694,12 +696,11 @@ class HtmlToDjot
         }
 
         // Get remaining classes (exclude 'admonition' and the type)
-        $classes = $this->getElementClassList($node);
-        foreach ($classes as $class) {
-            if ($class !== 'admonition' && $class !== $type) {
-                $parts[] = '.' . $class;
-            }
-        }
+        $classes = array_values(array_filter(
+            $this->getElementClassList($node),
+            static fn (string $class): bool => $class !== 'admonition' && $class !== $type,
+        ));
+        $parts = [...$parts, ...$this->identityAttributeParts('', $classes)];
 
         // Add other attributes (excluding special ones)
         $skipAttrs = ['id', 'class', 'data-djot-admonition-type', 'data-djot-admonition-title', ...$this->skipAttributes];
@@ -789,11 +790,7 @@ class HtmlToDjot
         $isOpen = $node->hasAttribute('open');
 
         // Build attributes
-        $parts = [];
-        $id = $node->getAttribute('id');
-        if ($id !== '') {
-            $parts[] = '#' . $id;
-        }
+        $parts = $this->identityAttributeParts($node->getAttribute('id'), []);
 
         // Add collapsible attribute
         $parts[] = $isOpen ? 'collapsible=open' : 'collapsible';
@@ -804,12 +801,11 @@ class HtmlToDjot
         }
 
         // Get remaining classes (exclude 'admonition' and the type)
-        $classes = $this->getElementClassList($node);
-        foreach ($classes as $class) {
-            if ($class !== 'admonition' && $class !== $type) {
-                $parts[] = '.' . $class;
-            }
-        }
+        $classes = array_values(array_filter(
+            $this->getElementClassList($node),
+            static fn (string $class): bool => $class !== 'admonition' && $class !== $type,
+        ));
+        $parts = [...$parts, ...$this->identityAttributeParts('', $classes)];
 
         // Add other attributes (excluding special ones)
         $skipAttrs = ['id', 'class', 'open', 'data-djot-admonition-type', 'data-djot-admonition-title', ...$this->skipAttributes];
@@ -842,19 +838,11 @@ class HtmlToDjot
     protected function processLineBlock(DOMElement $node): string
     {
         // Build attributes (excluding 'line-block' class)
-        $parts = [];
-        $id = $node->getAttribute('id');
-        if ($id !== '') {
-            $parts[] = '#' . $id;
-        }
-
-        // Get remaining classes (exclude 'line-block')
-        $classes = $this->getElementClassList($node);
-        foreach ($classes as $class) {
-            if ($class !== 'line-block') {
-                $parts[] = '.' . $class;
-            }
-        }
+        $classes = array_values(array_filter(
+            $this->getElementClassList($node),
+            static fn (string $class): bool => $class !== 'line-block',
+        ));
+        $parts = $this->identityAttributeParts($node->getAttribute('id'), $classes);
 
         // Add other attributes (excluding special ones)
         $skipAttrs = ['id', 'class', ...$this->skipAttributes];
@@ -962,16 +950,52 @@ class HtmlToDjot
 
     protected function quoteAttributeValue(string $value): string
     {
-        if ($value !== '' && preg_match('/^[A-Za-z0-9._:-]+$/', $value) === 1) {
-            return $value;
-        }
-
-        return '"' . str_replace(['\\', '"'], ['\\\\', '\\"'], $value) . '"';
+        return $this->isShorthandName($value) ? $value : $this->quoteAttributeString($value);
     }
 
-    protected function quoteLinkTitle(string $title): string
+    protected function quoteAttributeString(string $value): string
     {
-        return '"' . str_replace(['\\', '"'], ['\\\\', '\\"'], $title) . '"';
+        // A blank line would end the paragraph that holds the attributes. Brackets
+        // are escaped so a value inside a link or image label cannot unbalance it.
+        $value = preg_replace('/\n[ \t]*(?:\n[ \t]*)+/', "\n", $value) ?? $value;
+
+        return '"' . str_replace(['\\', '"', '[', ']', '`'], ['\\\\', '\\"', '\\[', '\\]', '\\`'], $value) . '"';
+    }
+
+    /**
+     * Whether a value fits the `#id`, `.class` and bare `key=value` attribute syntax.
+     */
+    protected function isShorthandName(string $value): bool
+    {
+        return preg_match('/^[A-Za-z0-9_:-]+$/', $value) === 1;
+    }
+
+    /**
+     * Djot attribute parts for an id and classes: shorthand where the value
+     * parses back, quoted keys otherwise. One unsafe class puts them all in a
+     * single `class="..."`, since a later `class=` replaces earlier classes.
+     *
+     * @param string $id
+     * @param list<string> $classes
+     *
+     * @return list<string>
+     */
+    protected function identityAttributeParts(string $id, array $classes): array
+    {
+        $parts = [];
+        if ($id !== '') {
+            $parts[] = $this->isShorthandName($id) ? '#' . $id : 'id=' . $this->quoteAttributeValue($id);
+        }
+        if (array_filter($classes, fn (string $class): bool => !$this->isShorthandName($class)) !== []) {
+            $parts[] = 'class=' . $this->quoteAttributeValue(implode(' ', $classes));
+
+            return $parts;
+        }
+        foreach ($classes as $class) {
+            $parts[] = '.' . $class;
+        }
+
+        return $parts;
     }
 
     protected function processParagraph(DOMElement $node): string
@@ -1087,7 +1111,8 @@ class HtmlToDjot
             return $node->textContent;
         }
 
-        $content = $node->textContent;
+        // A code span cannot hold a blank line, and HTML shows a newline in it as a space.
+        $content = str_replace(["\r\n", "\n", "\r"], ' ', $node->textContent);
 
         $backticks = StringUtil::findSafeCodeFence($content, 1);
         $attrs = $this->formatInlineAttributes($node);
@@ -1097,11 +1122,16 @@ class HtmlToDjot
         // be represented by one verbatim span. Generate a safe code element
         // with escaped text rather than copying raw input HTML.
         if (str_starts_with($content, ' `') || str_ends_with($content, '` ')) {
+            // Raw HTML skips the renderer's attribute hardening, so only inert
+            // attributes are kept: identity, language and plain data attributes.
             $safeAttrs = '';
-            foreach (['id', 'class', 'title'] as $name) {
-                if ($node->hasAttribute($name)) {
-                    $safeAttrs .= ' ' . $name . '="'
-                        . htmlspecialchars($node->getAttribute($name), ENT_QUOTES | ENT_HTML5) . '"';
+            /** @var \DOMAttr $attr */
+            foreach ($node->attributes as $attr) {
+                $name = strtolower($attr->name);
+                $inert = in_array($name, ['id', 'class', 'title', 'lang', 'dir'], true)
+                    || (preg_match('/^data-[a-z0-9_.-]+$/', $name) === 1 && !str_starts_with($name, 'data-djot-'));
+                if ($inert && preg_match('/^\s*(?:javascript|vbscript|data):/i', $attr->value) !== 1) {
+                    $safeAttrs .= ' ' . $name . '="' . htmlspecialchars($attr->value, ENT_QUOTES | ENT_HTML5) . '"';
                 }
             }
             $html = '<code' . $safeAttrs . '>' . htmlspecialchars($content, ENT_QUOTES | ENT_HTML5) . '</code>';
@@ -1153,7 +1183,12 @@ class HtmlToDjot
         // Get attributes from pre element (skip class on code since used for language)
         $attrs = $this->formatBlockAttributes($node);
 
-        return $attrs . "\n" . $backticks . $language . "\n" . rtrim($content) . "\n" . $backticks . "\n\n";
+        // The closing fence ends the last line; further newlines are content.
+        if (str_ends_with($content, "\n")) {
+            $content = substr($content, 0, -1);
+        }
+
+        return "\n" . $attrs . $backticks . $language . "\n" . $content . "\n" . $backticks . "\n\n";
     }
 
     protected function extractRoundTripSource(DOMElement $node, string $tagName): ?string
@@ -1235,12 +1270,11 @@ class HtmlToDjot
                 $cssClass = 'fn';
             }
 
-            return '[' . $content . ']{.' . $cssClass . '}';
+            return '[' . $this->guardLabelStart($content) . ']{.' . $cssClass . '}';
         }
 
         $href = $node->getAttribute('href');
         $text = $this->significantInlineContent($node);
-        $title = $node->getAttribute('title');
 
         if ($text === '') {
             // Raw href used as label still needs full escaping.
@@ -1287,23 +1321,12 @@ class HtmlToDjot
         // Check for reference link (round-trip support)
         if ($node->hasAttribute('data-djot-ref')) {
             $refLabel = $node->getAttribute('data-djot-ref');
-            // Skip href, title, and data-djot-ref since they're in the reference syntax
-            $attrs = $this->formatInlineAttributes($node, ['href', 'title', 'data-djot-ref']);
+            // Skip href and data-djot-ref since they're in the reference syntax; Djot has
+            // no title syntax, so the title stays an attribute.
+            $attrs = $this->formatInlineAttributes($node, ['href', 'data-djot-ref']);
 
-            if ($refLabel === '' && !$this->isSafeReferenceLabel($text)) {
-                if ($title !== '') {
-                    return '[' . $text . '](' . $href . ' ' . $this->quoteLinkTitle($title) . ')' . $attrs;
-                }
-
-                return '[' . $text . '](' . $href . ')' . $attrs;
-            }
-
-            if ($refLabel !== '' && !$this->isSafeReferenceLabel($refLabel)) {
-                if ($title !== '') {
-                    return '[' . $text . '](' . $href . ' ' . $this->quoteLinkTitle($title) . ')' . $attrs;
-                }
-
-                return '[' . $text . '](' . $href . ')' . $attrs;
+            if (!$this->isSafeReferenceLabel($refLabel === '' ? $text : $refLabel)) {
+                return '[' . $this->guardLabelStart($text) . ']' . $this->formatLinkDestination($href) . $attrs;
             }
 
             // Collect reference definition
@@ -1322,21 +1345,16 @@ class HtmlToDjot
             return '[' . $text . '][' . $refLabel . ']' . $attrs;
         }
 
-        // Skip href and title since they're in the link syntax
-        $attrs = $this->formatInlineAttributes($node, ['href', 'title']);
+        // Skip href since it is in the link syntax; the title stays an attribute.
+        $attrs = $this->formatInlineAttributes($node, ['href']);
 
-        if ($title !== '') {
-            return '[' . $text . '](' . $href . ' ' . $this->quoteLinkTitle($title) . ')' . $attrs;
-        }
-
-        return '[' . $text . '](' . $href . ')' . $attrs;
+        return '[' . $this->guardLabelStart($text) . ']' . $this->formatLinkDestination($href) . $attrs;
     }
 
     protected function processImage(DOMElement $node): string
     {
         $src = $node->getAttribute('src');
         $rawAlt = $node->getAttribute('alt');
-        $title = $node->getAttribute('title');
 
         if ($this->requiresRawImageFallback($rawAlt)) {
             return $this->processRawHtmlInlineElement($node);
@@ -1347,23 +1365,11 @@ class HtmlToDjot
         // Check for reference image (round-trip support)
         if ($node->hasAttribute('data-djot-ref')) {
             $refLabel = $node->getAttribute('data-djot-ref');
-            // Skip src, alt, title, and data-djot-ref since they're in the reference syntax
-            $attrs = $this->formatInlineAttributes($node, ['src', 'alt', 'title', 'data-djot-ref']);
+            // Skip src, alt and data-djot-ref since they're in the reference syntax
+            $attrs = $this->formatInlineAttributes($node, ['src', 'alt', 'data-djot-ref']);
 
-            if ($refLabel === '' && !$this->isSafeReferenceLabel($alt)) {
-                if ($title !== '') {
-                    return '![' . $alt . '](' . $src . ' ' . $this->quoteLinkTitle($title) . ')' . $attrs;
-                }
-
-                return '![' . $alt . '](' . $src . ')' . $attrs;
-            }
-
-            if ($refLabel !== '' && !$this->isSafeReferenceLabel($refLabel)) {
-                if ($title !== '') {
-                    return '![' . $alt . '](' . $src . ' ' . $this->quoteLinkTitle($title) . ')' . $attrs;
-                }
-
-                return '![' . $alt . '](' . $src . ')' . $attrs;
+            if (!$this->isSafeReferenceLabel($refLabel === '' ? $alt : $refLabel)) {
+                return '![' . $alt . ']' . $this->formatLinkDestination($src) . $attrs;
             }
 
             // Collect reference definition
@@ -1382,14 +1388,49 @@ class HtmlToDjot
             return '![' . $alt . '][' . $refLabel . ']' . $attrs;
         }
 
-        // Skip src, alt, title since they're in the image syntax
-        $attrs = $this->formatInlineAttributes($node, ['src', 'alt', 'title']);
+        // Skip src and alt since they're in the image syntax; the title stays an attribute.
+        $attrs = $this->formatInlineAttributes($node, ['src', 'alt']);
 
-        if ($title !== '') {
-            return '![' . $alt . '](' . $src . ' ' . $this->quoteLinkTitle($title) . ')' . $attrs;
+        return '![' . $alt . ']' . $this->formatLinkDestination($src) . $attrs;
+    }
+
+    /**
+     * `(destination)` that reads back as the given URL: backslashes and backticks
+     * are escaped, and so are parentheses that do not pair up, which would end the
+     * destination early or keep it open.
+     */
+    protected function formatLinkDestination(string $url): string
+    {
+        $url = str_replace("\n", '', $url);
+        // Byte offsets of the parentheses that do not pair up; all delimiters are ASCII.
+        $open = [];
+        $unbalanced = [];
+        $offset = 0;
+        while (preg_match('/[()]/', $url, $match, PREG_OFFSET_CAPTURE, $offset) === 1) {
+            $offset = $match[0][1];
+            if ($match[0][0] === '(') {
+                $open[] = $offset;
+            } elseif ($open === []) {
+                $unbalanced[$offset] = true;
+            } else {
+                array_pop($open);
+            }
+            $offset++;
+        }
+        foreach ($open as $position) {
+            $unbalanced[$position] = true;
         }
 
-        return '![' . $alt . '](' . $src . ')' . $attrs;
+        $out = (string)preg_replace_callback(
+            '/[\\\\`()]/',
+            static fn (array $char): string => $char[0][0] === '\\' || $char[0][0] === '`' || isset($unbalanced[$char[0][1]])
+                ? '\\' . $char[0][0]
+                : $char[0][0],
+            $url,
+            flags: PREG_OFFSET_CAPTURE,
+        );
+
+        return '(' . $out . ')';
     }
 
     protected function processHr(DOMNode $node): string
@@ -1457,7 +1498,7 @@ class HtmlToDjot
 
         $attrs = $this->formatBlockAttributes($node);
 
-        return $attrs . "\n" . implode("\n", $quoted) . "\n\n";
+        return "\n" . $attrs . implode("\n", $quoted) . "\n\n";
     }
 
     /**
@@ -1564,13 +1605,7 @@ class HtmlToDjot
             $counter = (int)$node->getAttribute('start');
         }
 
-        // Get marker from data attribute (for round-trip fidelity)
-        $marker = $node->getAttribute('data-marker');
-        if ($isOrdered) {
-            $marker = $marker ?: '.';
-        } else {
-            $marker = $marker ?: '-';
-        }
+        $marker = $this->listMarker($node);
 
         // Add leading newline for top-level lists to ensure blank line before
         if ($this->listDepth === 1) {
@@ -1580,7 +1615,12 @@ class HtmlToDjot
                 $skipAttrs[] = 'class';
             }
             $listAttrs = $this->formatBlockAttributes($node, $skipAttrs);
-            $output .= $listAttrs . "\n";
+            // No marker was left to tell it from the list before: attributes split them.
+            $previous = $this->previousElementSibling($node);
+            if ($listAttrs === '' && $previous?->tagName === $node->tagName && $previous->getAttribute('data-djot-marker') === $marker) {
+                $listAttrs = "{}\n";
+            }
+            $output .= "\n" . $listAttrs;
         }
 
         // A loose list wraps each item's content in a <p>; preserve that by
@@ -1588,6 +1628,12 @@ class HtmlToDjot
         // rather than collapsing into a tight list.
         $isLoose = $this->isLooseList($node);
         $renderedItems = 0;
+        $itemCount = 0;
+        foreach ($node->childNodes as $child) {
+            if ($child instanceof DOMElement && strtolower($child->tagName) === 'li' && !$child->hasAttribute('data-djot-inline-footnote')) {
+                $itemCount++;
+            }
+        }
 
         foreach ($node->childNodes as $child) {
             if ($child instanceof DOMElement && strtolower($child->tagName) === 'li') {
@@ -1611,11 +1657,13 @@ class HtmlToDjot
                 }
 
                 $prefix = $isOrdered ? $counter . $marker . ' ' : $marker . ' ' . $checkbox;
+                $itemStart = strlen($output);
 
                 // Process list item content, separating nested lists from other content
                 $contentParts = [];
                 $inlineBuffer = '';
                 $nestedContent = '';
+                $firstIsInline = null;
 
                 foreach ($child->childNodes as $liChild) {
                     if ($liChild instanceof DOMElement) {
@@ -1627,9 +1675,11 @@ class HtmlToDjot
                             // Skip checkbox inputs (handled via $checkbox prefix)
                             continue;
                         } elseif (in_array($childTag, $this->blockElements, true)) {
-                            $this->flushListItemInlineBuffer($contentParts, $inlineBuffer);
+                            $this->flushListItemInlineBuffer($contentParts, $inlineBuffer, $firstIsInline);
                             $content = trim($this->processNode($liChild));
                             if ($content !== '') {
+                                // A plain paragraph can start on the marker line like inline content.
+                                $firstIsInline ??= $childTag === 'p' && $this->formatBlockAttributes($liChild) === '';
                                 $contentParts[] = $content;
                             }
                         } else {
@@ -1640,7 +1690,7 @@ class HtmlToDjot
                     }
                 }
 
-                $this->flushListItemInlineBuffer($contentParts, $inlineBuffer);
+                $this->flushListItemInlineBuffer($contentParts, $inlineBuffer, $firstIsInline);
 
                 // Add list item attributes on next line (indented)
                 $liAttrs = $this->getElementAttributes($child);
@@ -1656,27 +1706,40 @@ class HtmlToDjot
                     $firstPartLines = preg_split('/\R/', $firstPart) ?: [''];
                     $firstLine = array_shift($firstPartLines);
 
-                    if ($this->isListItemBlockPart($firstPart)) {
+                    // Inline content with hard breaks stays a paragraph on the marker line.
+                    if (!$firstIsInline && $this->isListItemBlockPart($firstPart)) {
                         $output .= $indent . $prefix . "\n\n";
                         if ($liAttrs !== '') {
                             $output .= $continuation . '{' . $liAttrs . "}\n";
                         }
                         $output .= $this->indentListItemPart($firstPart, $continuation) . "\n";
                     } else {
-                        $output .= $indent . $prefix . $firstLine . "\n";
-                        if ($liAttrs !== '') {
-                            $output .= $continuation . '{' . $liAttrs . "}\n";
+                        // djot-php reads `- [c]` and `- [c]{attrs}` as a task item; an empty
+                        // attribute set in front keeps a span or link there.
+                        if (!$isOrdered && $checkbox === '' && preg_match('/^\[.\](?:\{[^{}]+\})?(?:[ \t]|$)/', $firstLine) === 1) {
+                            $firstLine = '{}' . $firstLine;
                         }
+                        $output .= $indent . $prefix . $firstLine . "\n";
                         foreach ($firstPartLines as $line) {
                             if (trim($line) !== '') {
                                 $output .= $continuation . $line . "\n";
                             }
+                        }
+                        // After the whole paragraph: a line inside it would split it.
+                        if ($liAttrs !== '') {
+                            $output .= $continuation . '{' . $liAttrs . "}\n";
                         }
                     }
 
                     foreach ($contentParts as $part) {
                         $output .= "\n" . $this->indentListItemPart($part, $continuation) . "\n";
                     }
+                }
+
+                // A lone item is loose only with a blank line between two of its blocks, and a
+                // nested list does not count; an empty attribute block supplies the second one.
+                if ($isLoose && $itemCount === 1 && !str_contains(trim(substr($output, $itemStart)), "\n\n")) {
+                    $output .= "\n" . $continuation . "{}\n";
                 }
 
                 // Add nested list content with blank line before it (required by Djot)
@@ -1692,6 +1755,52 @@ class HtmlToDjot
 
         // Add trailing newline for top-level lists
         return $output . ($this->listDepth === 0 ? "\n" : '');
+    }
+
+    /**
+     * The marker from `data-marker` (round-trip fidelity), else `-` or `.`. A list
+     * right after one of the same kind takes a marker that differs from that list's
+     * and from an explicit marker on the next one, so neither pair merges.
+     */
+    protected function listMarker(DOMElement $node): string
+    {
+        $marker = $node->getAttribute('data-marker');
+        if ($marker === '') {
+            $marker = $node->tagName === 'ol' ? '.' : '-';
+            $previous = $this->previousElementSibling($node);
+            if ($previous !== null && $previous->tagName === $node->tagName) {
+                // Lists are processed in document order, so the previous one has its marker.
+                $taken = [$previous->getAttribute('data-djot-marker') ?: $this->listMarker($previous)];
+                $next = $node->nextSibling;
+                while ($next instanceof DOMText && trim($next->textContent) === '') {
+                    $next = $next->nextSibling;
+                }
+                if ($next instanceof DOMElement && $next->tagName === $node->tagName) {
+                    $taken[] = $next->getAttribute('data-marker') ?: ($node->tagName === 'ol' ? '.' : '-');
+                }
+                $free = array_diff($node->tagName === 'ol' ? ['.', ')'] : ['-', '*', '+'], $taken);
+                $marker = $free === [] ? $marker : reset($free);
+            }
+        }
+        $node->setAttribute('data-djot-marker', $marker);
+
+        return $marker;
+    }
+
+    /**
+     * The element right before this one, when only whitespace separates them.
+     */
+    protected function previousElementSibling(DOMElement $node): ?DOMElement
+    {
+        $previous = $node->previousSibling;
+        while ($previous !== null && !$previous instanceof DOMElement) {
+            if ($previous instanceof DOMText && trim($previous->textContent) !== '') {
+                return null;
+            }
+            $previous = $previous->previousSibling;
+        }
+
+        return $previous;
     }
 
     protected function processListItem(DOMElement $node): string
@@ -1727,11 +1836,17 @@ class HtmlToDjot
     /**
      * @param list<string> $contentParts
      * @param string $inlineBuffer
+     * @param bool|null $firstIsInline
      */
-    protected function flushListItemInlineBuffer(array &$contentParts, string &$inlineBuffer): void
+    protected function flushListItemInlineBuffer(array &$contentParts, string &$inlineBuffer, ?bool &$firstIsInline = null): void
     {
         $inlineContent = trim($inlineBuffer);
         if ($inlineContent !== '') {
+            if ($contentParts === []) {
+                // The item's first line follows the marker, where it can open a block.
+                $inlineContent = $this->escapeBlockStart($inlineContent);
+                $firstIsInline = true;
+            }
             $contentParts[] = $inlineContent;
         }
         $inlineBuffer = '';
@@ -1861,7 +1976,7 @@ class HtmlToDjot
 
         // Table-level attributes (excluding data-djot-col-widths which is for round-trip)
         $tableAttrs = $this->formatBlockAttributes($node, ['data-djot-col-widths']);
-        $output = $tableAttrs . "\n";
+        $output = "\n" . $tableAttrs;
 
         if ($headerRow !== null) {
             $output .= $headerRow . "\n";
@@ -1946,11 +2061,62 @@ class HtmlToDjot
         }
 
         $content = $hasBlockChildren ? $this->processBlock($cell) : $this->processChildren($cell);
-        $content = trim($content);
 
-        $content = preg_replace('/\s+/', ' ', $content) ?? $content;
+        return $this->formatTableCellLine(trim($content));
+    }
 
-        return str_replace('|', '\|', $content);
+    /**
+     * Put cell content on one line: whitespace collapses and `|` is escaped, but
+     * not inside code spans, which keep both. A hard break cannot end a cell line,
+     * so it becomes raw `<br>`.
+     */
+    protected function formatTableCellLine(string $content): string
+    {
+        $out = '';
+        $length = strlen($content);
+        $i = 0;
+        while ($i < $length) {
+            $char = $content[$i];
+            if ($char === '\\' && $i + 1 < $length) {
+                if ($content[$i + 1] === "\n") {
+                    $out = $this->appendInline($out, '`<br>`{=html}');
+                } else {
+                    $out .= $char . $content[$i + 1];
+                }
+                $i += 2;
+
+                continue;
+            }
+            if ($char === '`') {
+                $run = strspn($content, '`', $i);
+                // A code span, or a fenced code block that flattens into one.
+                if (preg_match('/(?<!`)`{' . $run . '}(?!`)/', $content, $match, PREG_OFFSET_CAPTURE, $i + $run) === 1) {
+                    $span = substr($content, $i, $match[0][1] + $run - $i);
+                    $i += strlen($span);
+                    if (str_contains($span, "\n")) {
+                        $span = preg_replace('/\s+/', ' ', $span) ?? $span;
+                    }
+                    // The table parser drops a backslash before `|` even in code.
+                    $out .= str_replace('\\|', '\\\\|', $span);
+
+                    continue;
+                }
+                $out .= str_repeat('`', $run);
+                $i += $run;
+
+                continue;
+            }
+            if (ctype_space($char)) {
+                $out .= ' ';
+                $i += strspn($content, " \t\n\r\f\v", $i);
+
+                continue;
+            }
+            $out .= $char === '|' ? '\\|' : $char;
+            $i++;
+        }
+
+        return $out;
     }
 
     protected function findFirstDirectChildByTagName(DOMElement $node, string $tagName): ?DOMElement
@@ -2010,7 +2176,11 @@ class HtmlToDjot
     {
         // Definition list level attributes
         $dlAttrs = $this->formatBlockAttributes($node);
-        $output = $dlAttrs !== '' ? $dlAttrs : "\n";
+        // Attributes, even empty ones, keep it from joining a list right before it.
+        if ($dlAttrs === '' && $this->previousElementSibling($node)?->tagName === $node->tagName) {
+            $dlAttrs = "{}\n";
+        }
+        $output = "\n" . $dlAttrs;
         $lastWasTerm = false;
         $ddCount = 0;
 
@@ -2020,6 +2190,11 @@ class HtmlToDjot
                 if ($tag === 'dt') {
                     // Term: `: term` format
                     $term = $this->escapeBlockStart(trim($this->processChildren($child)));
+                    // djot-php reads a term opening with a code span of three or more
+                    // backticks as a code fence; `{}` in front adds nothing.
+                    if (str_starts_with($term, '```')) {
+                        $term = '{}' . $term;
+                    }
                     // Indent continuation lines so the term (and the dd after it) stays in the list.
                     $output .= ': ' . str_replace("\n", "\n  ", $term) . "\n";
                     // dt attributes on next line
@@ -2112,7 +2287,7 @@ class HtmlToDjot
 
         // If span has any attributes, convert to Djot span syntax
         if ($attrs !== '') {
-            return '[' . $content . ']{' . $attrs . '}';
+            return '[' . $this->guardLabelStart($content) . ']{' . $attrs . '}';
         }
 
         return $content;
@@ -2225,9 +2400,7 @@ class HtmlToDjot
         // For abbr and dfn, the title attribute becomes the attribute value
         $title = $node->getAttribute('title');
         if ($title !== '' && ($type === 'abbr' || $type === 'dfn')) {
-            // Escape quotes and backslashes in title
-            $escapedTitle = str_replace(['\\', '"'], ['\\\\', '\\"'], $title);
-            $attrParts[] = $type . '="' . $escapedTitle . '"';
+            $attrParts[] = $type . '=' . $this->quoteAttributeString($title);
         } else {
             // For kbd or title-less dfn/abbr, use the attribute name as a flag.
             $attrParts[] = $type;
@@ -2239,7 +2412,7 @@ class HtmlToDjot
             $attrParts[] = $otherAttrs;
         }
 
-        return '[' . $content . ']{' . implode(' ', $attrParts) . '}';
+        return '[' . $this->guardLabelStart($content) . ']{' . implode(' ', $attrParts) . '}';
     }
 
     /**
@@ -2253,7 +2426,6 @@ class HtmlToDjot
         $depth = $this->inlineQuoteDepth++;
         $content = $this->processChildren($node);
         $this->inlineQuoteDepth--;
-        $content = preg_replace('/(?<!\\\\)"/', '\\"', $content) ?? $content;
         $quoted = $depth % 2 === 0
             ? "\u{201C}" . $content . "\u{201D}"
             : "\u{2018}" . $content . "\u{2019}";
@@ -2261,9 +2433,7 @@ class HtmlToDjot
         // If there's a cite attribute, wrap in span with the attribute
         $cite = $node->getAttribute('cite');
         if ($cite !== '') {
-            $escapedCite = str_replace(['\\', '"'], ['\\\\', '\\"'], $cite);
-
-            return '[' . $quoted . ']{cite="' . $escapedCite . '"}';
+            return '[' . $quoted . ']{cite=' . $this->quoteAttributeString($cite) . '}';
         }
 
         return $quoted;
@@ -2402,29 +2572,11 @@ class HtmlToDjot
      */
     protected function getElementAttributes(DOMElement $node, array $skipAttrs = []): string
     {
-        $parts = [];
         $allSkip = array_merge($this->skipAttributes, $skipAttrs);
 
-        // Process id first
-        $id = $node->getAttribute('id');
-        if ($id !== '') {
-            $parts[] = '#' . $id;
-        }
-
-        // Process class (if not skipped)
-        if (!in_array('class', $allSkip, true)) {
-            $class = $node->getAttribute('class');
-            if ($class !== '') {
-                $classes = preg_split('/\s+/', trim($class));
-                if ($classes) {
-                    foreach ($classes as $c) {
-                        if ($c !== '') {
-                            $parts[] = '.' . $c;
-                        }
-                    }
-                }
-            }
-        }
+        // Process id first, then class (if not skipped)
+        $classes = in_array('class', $allSkip, true) ? [] : $this->getElementClassList($node);
+        $parts = $this->identityAttributeParts($node->getAttribute('id'), $classes);
 
         // Process other attributes
         /** @var \DOMAttr $attr */
@@ -2602,9 +2754,14 @@ class HtmlToDjot
     protected function formatFootnoteDefinition(string|int $label, string $content): string
     {
         $lines = explode("\n", $content);
+        // A list after the marker would need its continuation lines indented past
+        // the `[^label]: ` prefix; starting it on its own line keeps it inside.
+        if (count($lines) > 1 && preg_match('/^(?:[-*+]|\(?[0-9A-Za-z]+[.)]) /', $lines[0]) === 1) {
+            array_unshift($lines, '');
+        }
         $firstLine = $lines[0];
         $lines = array_slice($lines, 1);
-        $formatted = '[^' . $label . ']: ' . $firstLine;
+        $formatted = rtrim('[^' . $label . ']: ' . $firstLine);
 
         foreach ($lines as $line) {
             $formatted .= "\n  " . $line;
@@ -2613,11 +2770,21 @@ class HtmlToDjot
         return $formatted;
     }
 
+    /**
+     * `[^` opens a footnote reference, so a label starting with generated `^x^`
+     * gets an empty attribute set in front.
+     */
+    protected function guardLabelStart(string $label): string
+    {
+        return str_starts_with($label, '^') ? '{}' . $label : $label;
+    }
+
     protected function escapeLinkOrImageLabel(string $text): string
     {
+        // A backtick would open a code span that runs past the label.
         return str_replace(
-            ['\\', '[', ']'],
-            ['\\\\', '\[', '\]'],
+            ['\\', '[', ']', '`'],
+            ['\\\\', '\[', '\]', '\`'],
             $text,
         );
     }
@@ -2637,12 +2804,13 @@ class HtmlToDjot
         // closes an enclosing link/span label early on the next parse. Structural
         // `]` emitted by child-element processors is not text and is unaffected.
         // `}` too: after a quote it forms a forced closer (`"}`) that eats the brace.
-        $escaped = preg_replace('/[\\\\`*\[\]{}~^<]/', '\\\\$0', $text) ?? $text;
+        // Straight quotes are escaped so they do not turn into curly ones.
+        $escaped = preg_replace('/[\\\\`*\[\]{}~^<"\']/', '\\\\$0', $text) ?? $text;
         $firstPunctuation = true;
         $escaped = preg_replace_callback(
             '/\x{2014}|\x{2013}|\x{2026}|---|--|\.\.\./u',
             static function (array $match) use ($atLineStart, &$firstPunctuation, $escaped): string {
-                $isLeading = $atLineStart && $firstPunctuation && str_starts_with($escaped, $match[0]);
+                $isLeading = $atLineStart && $firstPunctuation && str_starts_with(ltrim($escaped), $match[0]);
                 $firstPunctuation = false;
 
                 return match ($match[0]) {
@@ -2721,6 +2889,11 @@ class HtmlToDjot
      */
     protected function escapeLeadingBlockMarker(string $text): string
     {
+        $indent = strspn($text, " \t\n");
+        if ($indent > 0) {
+            return substr($text, 0, $indent) . $this->escapeLeadingBlockMarker(substr($text, $indent));
+        }
+
         if (preg_match('/^(\d+|[A-Za-z]|[ivxlcdmIVXLCDM]+)[.)](\s|$)/', $text, $matches) === 1) {
             return $matches[1] . '\\' . substr($text, strlen($matches[1]));
         }
@@ -2753,7 +2926,9 @@ class HtmlToDjot
         $current = $node;
         while (true) {
             if ($current->previousSibling !== null) {
-                return false;
+                // Text after a hard break starts a line too.
+                return $current->previousSibling instanceof DOMElement
+                    && strtolower($current->previousSibling->tagName) === 'br';
             }
 
             $parent = $current->parentNode;
@@ -2803,15 +2978,24 @@ class HtmlToDjot
         // Remove leading whitespace from lines (except in code blocks and indented content)
         $lines = explode("\n", $djot);
         $inCodeBlock = false;
+        $fence = '';
         $inDefinitionList = false;
         $inList = false;
         $inFootnote = false;
         $result = [];
 
         foreach ($lines as $line) {
-            // Track code blocks
-            if (str_starts_with(trim($line), '```')) {
-                $inCodeBlock = !$inCodeBlock;
+            // Track code blocks: an opening fence has no backtick after its info
+            // string (else it is a code span), a closing one is at least as long.
+            if (!$inCodeBlock && preg_match('/^\s*(`{3,})[^`]*$/', $line, $m) === 1) {
+                $inCodeBlock = true;
+                $fence = $m[1];
+                $result[] = $line;
+
+                continue;
+            }
+            if ($inCodeBlock && preg_match('/^\s*(`{3,})\s*$/', $line, $m) === 1 && strlen($m[1]) >= strlen($fence)) {
+                $inCodeBlock = false;
                 $result[] = $line;
 
                 continue;
@@ -2843,7 +3027,7 @@ class HtmlToDjot
             }
 
             // Preserve indentation for list items and track list context
-            if (preg_match('/^(\s*)([-*+]|\d+\.)\s/', $line, $m)) {
+            if (preg_match('/^\s*(?:[-*+]|\(?(?:\d+|[A-Za-z]|[ivxlcdmIVXLCDM]+)[.)])(?:\s|$)/', $line) === 1) {
                 $result[] = $line;
                 $inDefinitionList = false;
                 $inList = true;
@@ -2886,8 +3070,12 @@ class HtmlToDjot
                 continue;
             }
 
-            // Blank line (or whitespace-only line) ends definition list context but not list context
+            // Blank line (or whitespace-only line) ends definition list context but not list context;
+            // runs of them collapse to one.
             if (trim($line) === '') {
+                if ($result !== [] && trim($result[count($result) - 1]) === '') {
+                    continue;
+                }
                 $result[] = $inFootnote ? '  ' : ''; // Normalize to empty string unless footnote continuation needs indentation
 
                 continue;
@@ -2901,9 +3089,6 @@ class HtmlToDjot
         }
 
         $djot = implode("\n", $result);
-
-        // Normalize multiple blank lines to max 2 (must run after line processing)
-        $djot = preg_replace("/\n{3,}/", "\n\n", $djot) ?? $djot;
 
         // Remove leading/trailing whitespace
         $djot = trim($djot);
