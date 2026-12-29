@@ -452,4 +452,108 @@ class AttributeParser
 
         return $result;
     }
+
+    /**
+     * Whether a line opens an attribute block that runs past its end, as djot.js reads it:
+     * `{` then a valid start of attributes, still open (or inside a quoted value or comment)
+     * at the line end. Such a line starts a block, so it never continues a paragraph lazily.
+     *
+     * Whitespace follows djot.js per state: between attributes only space, tab and the line
+     * end; after an id, class or bare value any JavaScript `\s`, Unicode spaces included.
+     */
+    public static function opensUnclosedBlock(string $line): bool
+    {
+        if (($line[0] ?? '') !== '{') {
+            return false;
+        }
+        $state = 'scan';
+        $length = strlen($line);
+        for ($i = 1; $i < $length; $i++) {
+            $char = $line[$i];
+            $keyChar = ctype_alnum($char) || $char === '_' || $char === ':' || $char === '-';
+            switch ($state) {
+                case 'scan':
+                    $state = match (true) {
+                        $char === ' ' || $char === "\t" || $char === "\r" || $char === "\n" => 'scan',
+                        $char === '}' => 'done',
+                        $char === '#' => 'id',
+                        $char === '%' => 'comment',
+                        $char === '.' => 'class',
+                        $keyChar => 'key',
+                        default => 'fail',
+                    };
+
+                    break;
+                case 'comment':
+                    $state = $char === '%' ? 'scan' : ($char === '}' ? 'done' : 'comment');
+
+                    break;
+                case 'id':
+                case 'class':
+                case 'bare':
+                    $space = self::whitespaceLength($line, $i);
+                    if ($space > 0) {
+                        $state = 'scan';
+                        $i += $space - 1;
+                    } elseif ($char === '}') {
+                        $state = 'done';
+                    } elseif ($state === 'id') {
+                        $state = str_contains('][~!@#$%^&*(){}`,.<>\\|=+/?', $char) ? 'fail' : 'id';
+                    } elseif (!$keyChar) {
+                        $state = 'fail';
+                    }
+
+                    break;
+                case 'key':
+                    $state = $char === '=' ? 'value' : ($keyChar ? 'key' : 'fail');
+
+                    break;
+                case 'value':
+                    $state = $char === '"' ? 'quoted' : ($keyChar ? 'bare' : 'fail');
+
+                    break;
+                case 'quoted':
+                    if ($char === '\\') {
+                        $i++;
+                    } elseif ($char === '"') {
+                        $state = 'scan';
+                    }
+
+                    break;
+            }
+            if ($state === 'fail' || $state === 'done') {
+                return false;
+            }
+        }
+
+        // The line end is whitespace to the attribute scanner: it ends a key or an empty value.
+        return $state !== 'key' && $state !== 'value';
+    }
+
+    /**
+     * Byte length of the JavaScript `\s` character at $pos, or 0 if there is none.
+     */
+    private static function whitespaceLength(string $text, int $pos): int
+    {
+        $byte = $text[$pos];
+        if (str_contains(" \t\n\v\f\r", $byte)) {
+            return 1;
+        }
+        if (ord($byte) < 0xC2) {
+            return 0;
+        }
+        $two = substr($text, $pos, 2);
+        if ($two === "\u{00A0}") {
+            return 2;
+        }
+        $three = substr($text, $pos, 3);
+        if (
+            in_array($three, ["\u{1680}", "\u{2028}", "\u{2029}", "\u{202F}", "\u{205F}", "\u{3000}", "\u{FEFF}"], true)
+            || ($three >= "\u{2000}" && $three <= "\u{200A}")
+        ) {
+            return 3;
+        }
+
+        return 0;
+    }
 }

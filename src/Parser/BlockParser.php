@@ -1801,6 +1801,9 @@ class BlockParser
         ) {
             return true;
         }
+        if (AttributeParser::opensUnclosedBlock($line)) {
+            return true;
+        }
         $attributeEnd = $line[0] === '{' ? AttributeParser::findEnd($line) : null;
         if (
             $attributeEnd !== null
@@ -2181,6 +2184,7 @@ class BlockParser
             || $this->fencedBlockParser->parseCodeFenceOpener($trimmed) !== null
             || $this->fencedBlockParser->parseDivFenceOpener($trimmed) !== null
             || $this->leavesNoParagraph($trimmed)
+            || AttributeParser::opensUnclosedBlock($trimmed)
             || $this->listParser->parseListItemMarker($trimmed) !== null
             || $this->startsNewBlock($line);
     }
