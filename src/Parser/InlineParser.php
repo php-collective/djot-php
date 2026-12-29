@@ -109,6 +109,11 @@ class InlineParser
      */
     protected ?int $tableCellFrame = null;
 
+    /**
+     * Text the claimed table cell's offsets hold for, until the first parseInlinesImpl() call checks it.
+     */
+    protected ?string $tableCellText = null;
+
     protected int $textOrigin = 0;
 
     /**
@@ -484,6 +489,7 @@ class InlineParser
             // An explicit column belongs to the caller, not to the table cell.
             $cell = $sourceColumn === null ? $this->blockParser->claimTableCellFrame($text) : null;
             $this->tableCellFrame = $cell[0] ?? null;
+            $this->tableCellText = $cell === null ? null : $text;
             foreach ($this->sourceTextLines as $index => $line) {
                 $mappedLine = $this->sourceLineMap[$index] ?? $mappedStart;
                 $this->sourceColumnMap[] = $cell[1][$mappedLine] ?? ($index === 0 && $sourceColumn !== null
@@ -601,6 +607,40 @@ class InlineParser
     }
 
     /**
+     * The state warning positions are computed from, for a caller to restore around a reentrant parse.
+     *
+     * @internal
+     *
+     * @return array<string, mixed>
+     */
+    public function saveWarningState(): array
+    {
+        return [
+            'currentLine' => $this->currentLine,
+            'sourceText' => $this->sourceText,
+            'lineBreakOffsets' => $this->lineBreakOffsets,
+            'warningLineIndex' => $this->warningLineIndex,
+            'sourceTextLines' => $this->sourceTextLines,
+            'sourceLineMap' => $this->sourceLineMap,
+            'sourceColumnMap' => $this->sourceColumnMap,
+            'tableCellFrame' => $this->tableCellFrame,
+            'tableCellText' => $this->tableCellText,
+        ];
+    }
+
+    /**
+     * @internal
+     *
+     * @param array<string, mixed> $state From saveWarningState()
+     */
+    public function restoreWarningState(array $state): void
+    {
+        foreach ($state as $property => $value) {
+            $this->{$property} = $value;
+        }
+    }
+
+    /**
      * @return array{line: int, column: int}
      */
     protected function warningLocation(int $pos, string $marker): array
@@ -642,8 +682,9 @@ class InlineParser
                 ? $this->blockParser->tableCellWarningColumn(
                     $this->tableCellFrame,
                     $sourceLine,
-                    isset($breaks[$lineIndex]) ? substr($marker, 0, max(0, $breaks[$lineIndex] - $absolute)) : $marker,
+                    $marker,
                     $fallback,
+                    isset($breaks[$lineIndex]) ? substr($marker, 0, max(0, $breaks[$lineIndex] - $absolute)) : $marker,
                 )
                 : $this->blockParser->sourceWarningColumn($sourceLine, $marker, $fallback),
         ];
@@ -651,6 +692,13 @@ class InlineParser
 
     protected function parseInlinesImpl(Node $parent, string $text): void
     {
+        if ($this->tableCellText !== null) {
+            // A subclass that rewrites the text before parsing keeps the marker search.
+            if ($text !== $this->tableCellText) {
+                $this->tableCellFrame = null;
+            }
+            $this->tableCellText = null;
+        }
         $length = strlen($text);
         $pos = 0;
         $textBuffer = '';

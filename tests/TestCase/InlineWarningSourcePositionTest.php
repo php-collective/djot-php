@@ -666,6 +666,47 @@ final class InlineWarningSourcePositionTest extends TestCase
         $this->assertSame([12, 17], array_map(static fn ($warning): int => $warning->getColumn(), $parser->getWarnings()));
     }
 
+    public function testMarkerAcrossContinuationKeepsTheFullMarkerForTheSearch(): void
+    {
+        $converter = new DjotConverter(warnings: true);
+        $converter->convert("| ![a [^m | [^q] | `[^m] [^q]` |\n+ n]]{.foo} | | |\n");
+
+        $columns = [];
+        foreach ($converter->getWarnings() as $warning) {
+            $columns[$warning->getMessage()] = [$warning->getLine(), $warning->getColumn()];
+        }
+        $this->assertSame([1, 13], $columns["Undefined footnote 'q'"] ?? null);
+    }
+
+    public function testExpandedTextWhileParsingInlinesKeepsTheMarkerSearch(): void
+    {
+        $parser = new BlockParser(collectWarnings: true);
+        $inline = new class ($parser) extends InlineParser {
+            protected function parseInlines(Node $parent, string $text, int $origin = 0): void
+            {
+                parent::parseInlines($parent, str_replace(':x:', 'expanded', $text), $origin);
+            }
+        };
+        (new ReflectionProperty(BlockParser::class, 'inlineParser'))->setValue($parser, $inline);
+        $parser->parse("| a \\| :x: [^m] [^m] |\n");
+
+        $this->assertSame([12, 17], array_map(static fn ($warning): int => $warning->getColumn(), $parser->getWarnings()));
+    }
+
+    public function testNestedCellParseRestoresTheOuterCellsPositions(): void
+    {
+        $parser = new BlockParser(collectWarnings: true);
+        $parser->getInlineParser()->addInlinePattern('/@inner/', static function () use ($parser): Span {
+            $span = new Span();
+            $parser->parseBlockContent($span, ['| `a \|b [^m]` |']);
+
+            return $span;
+        });
+        $parser->parse("| @inner [^m] | `a \\|b [^m]` |\n");
+
+        $this->assertSame([10], array_map(static fn ($warning): int => $warning->getColumn(), $parser->getWarnings()));
+    }
+
     public function testRepeatedTableCellTextUsesEachCellsColumn(): void
     {
         $converter = new DjotConverter(warnings: true);

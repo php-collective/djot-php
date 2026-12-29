@@ -4525,6 +4525,8 @@ class BlockParser
                             }
                         }
                         $outerFrame = $this->tableCellFrame;
+                        // A cell parsed from an inline callback reenters the same inline parser.
+                        $outerInlineState = $this->collectWarnings ? $this->inlineParser->saveWarningState() : null;
                         $this->tableCellFrame = $starts === [] ? null : [
                             'id' => ++$this->tableCellFrameIds,
                             'text' => $trimmedContent,
@@ -4544,6 +4546,9 @@ class BlockParser
                             );
                         } finally {
                             $this->tableCellFrame = $outerFrame;
+                            if ($outerInlineState !== null) {
+                                $this->inlineParser->restoreWarningState($outerInlineState);
+                            }
                         }
                     }
                     if (!$indexedSpans) {
@@ -6067,8 +6072,9 @@ class BlockParser
      * @param int $sourceLine
      * @param string $marker
      * @param int $fallback
+     * @param string|null $lineMarker The part of the marker on this line, which the exact position must hold
      */
-    public function tableCellWarningColumn(int $frameId, int $sourceLine, string $marker, int $fallback): int
+    public function tableCellWarningColumn(int $frameId, int $sourceLine, string $marker, int $fallback, ?string $lineMarker = null): int
     {
         if (($this->tableCellFrame['id'] ?? null) !== $frameId || !isset($this->tableCellFrame['starts'][$sourceLine])) {
             return $this->sourceWarningColumn($sourceLine, $marker, $fallback);
@@ -6076,7 +6082,7 @@ class BlockParser
         $offset = $this->tableCellSourceOffset($sourceLine, $fallback - 1);
         $authored = isset($this->tableCellFrame['searched'][$sourceLine]) || $offset < ($this->warningColumnCursors[$sourceLine] ?? 0)
             ? null
-            : $this->authoredMarker($this->sourceLines[$sourceLine] ?? '', $offset, $marker);
+            : $this->authoredMarker($this->sourceLines[$sourceLine] ?? '', $offset, $lineMarker ?? $marker);
         if ($authored === null) {
             // Never move the cursor back; the rest of the line keeps the search.
             $this->tableCellFrame['searched'][$sourceLine] = true;
