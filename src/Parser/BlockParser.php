@@ -5311,7 +5311,7 @@ class BlockParser
             // Transfer attributes from blockquote to figure
             foreach ($lastChild->getAttributes() as $key => $value) {
                 $figure->setAttribute((string)$key, $value);
-                $lastChild->removeAttribute($key);
+                $lastChild->removeAttribute((string)$key);
             }
 
             // Create caption
@@ -5341,7 +5341,7 @@ class BlockParser
                 foreach ($image->getAttributes() as $key => $value) {
                     if ($key !== 'src' && $key !== 'alt' && $key !== 'title') {
                         $figure->setAttribute((string)$key, $value);
-                        $image->removeAttribute($key);
+                        $image->removeAttribute((string)$key);
                     }
                 }
 
@@ -5805,7 +5805,7 @@ class BlockParser
                 $target = $entry['node'];
                 $inlineAttributes = $target->getAttributes();
                 foreach ($inlineAttributes as $key => $value) {
-                    $target->removeAttribute($key);
+                    $target->removeAttribute((string)$key);
                 }
                 $target->setAttributes($entry['attributes']);
                 foreach ($inlineAttributes as $key => $value) {

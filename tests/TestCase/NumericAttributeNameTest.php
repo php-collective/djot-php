@@ -7,6 +7,7 @@ namespace Djot\Test\TestCase;
 use Djot\DjotConverter;
 use Djot\Extension\AdmonitionExtension;
 use Djot\Extension\CodeGroupExtension;
+use Djot\Extension\DefaultAttributesExtension;
 use Djot\Extension\ExtensionInterface;
 use Djot\Extension\MermaidExtension;
 use Djot\Extension\SemanticSpanExtension;
@@ -36,6 +37,18 @@ class NumericAttributeNameTest extends TestCase
             'list item marker' => ["-{#x 1=foo} item\n", "<ul>\n<li id=\"x\" 1=\"foo\">\nitem\n</li>\n</ul>\n"],
             'span' => ["[x]{1=foo}\n", "<p><span 1=\"foo\">x</span></p>\n"],
             'image' => ["![a](b.png){1=foo}\n", "<p><img alt=\"a\" src=\"b.png\" 1=\"foo\"></p>\n"],
+            'quote with a caption' => [
+                "{#x 1=foo}\n> hello\n\n^ cap\n",
+                "<figure id=\"x\" 1=\"foo\">\n<blockquote>\n<p>hello</p>\n</blockquote>\n<figcaption>cap</figcaption>\n</figure>\n",
+            ],
+            'image with a caption' => [
+                "![a](b.png){1=foo}\n\n^ cap\n",
+                "<figure 1=\"foo\">\n<img alt=\"a\" src=\"b.png\"><figcaption>cap</figcaption>\n</figure>\n",
+            ],
+            'reference with block attributes' => [
+                "[a][b]{1=foo}\n\n{.test}\n[b]: /bar\n",
+                "<p><a href=\"/bar\" class=\"test\" 1=\"foo\">a</a></p>\n",
+            ],
             'heading' => ["{#x 1=foo}\n# H\n", "<section id=\"x\">\n<h1 1=\"foo\">H</h1>\n</section>\n"],
         ];
     }
@@ -67,6 +80,14 @@ class NumericAttributeNameTest extends TestCase
         $converter->addExtension($extension);
 
         $this->assertStringContainsString($expected, $converter->convert($djot));
+    }
+
+    public function testNumericNameInDefaultAttributes(): void
+    {
+        $converter = new DjotConverter();
+        $converter->addExtension(new DefaultAttributesExtension(['paragraph' => ['1' => 'foo']]));
+
+        $this->assertSame("<p 1=\"foo\">hello</p>\n", $converter->convert("hello\n"));
     }
 
     public function testNumericNameDoesNotBreakOtherRenderers(): void
