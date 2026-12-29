@@ -960,6 +960,8 @@ class BlockParser
                 $this->nestingDepth--;
                 $this->continuationLines = $outer;
                 $this->probeUnsure = $outerUnsure;
+                // A second reference would make the first write below copy every recorded line.
+                unset($outer);
             }
             $cache[$key] = $probed;
         }
@@ -1126,17 +1128,13 @@ class BlockParser
      * @param int $lead
      * @param array<int, array<string>> $cache
      *
-     * @throws \UnderflowException When a lazy-line probe spends its byte budget.
-     *
      * @return array<string>
      */
     private function dedentedLines(array $lines, int $lead, array &$cache): array
     {
         if (!isset($cache[$lead])) {
             // A probe keeps a copy per indent width; past its byte budget the lazy-line tracker decides.
-            if ($this->continuationLines !== null && !$this->spendLazyProbeBytes(array_sum(array_map('strlen', $lines)) + count($lines))) {
-                throw new UnderflowException('Lazy-line probe budget spent');
-            }
+            $this->chargeLineCopy(array_sum(array_map('strlen', $lines)) + count($lines));
             $cache[$lead] = array_map(
                 static fn (string $l): string => substr($l, min($lead, strspn($l, ' '))),
                 $lines,
@@ -2720,6 +2718,40 @@ class BlockParser
     }
 
     /**
+     * Take the bytes a shifted or padded copy of lines is about to allocate from the probe byte
+     * budget. Inside a probe a refused charge stops the probe, and the lazy-line tracker decides.
+     *
+     * @throws \UnderflowException
+     */
+    private function chargeLineCopy(int $bytes): void
+    {
+        if ($this->continuationLines !== null && !$this->spendLazyProbeBytes($bytes)) {
+            throw new UnderflowException('Lazy-line probe budget spent');
+        }
+    }
+
+    /**
+     * An upper bound on the bytes the real parse copies for these container lines: each indent
+     * width a block opener sits at gets its own shifted copy of them.
+     *
+     * @param array<string> $lines
+     */
+    private static function lineCopyCost(array $lines): int
+    {
+        $widths = [];
+        $bytes = 0;
+        foreach ($lines as $line) {
+            $bytes += strlen($line) + 1;
+            $lead = strspn($line, ' ');
+            if ($lead > 0 && str_contains('>|:^[{', $line[$lead] ?? ' ')) {
+                $widths[$lead] = true;
+            }
+        }
+
+        return count($widths) * $bytes;
+    }
+
+    /**
      * Take bytes from the document's probe byte budget, which every probe and every body a probe
      * lengthens share; false once it is spent, and the lazy-line tracker decides from then on.
      */
@@ -2779,8 +2811,9 @@ class BlockParser
     }
 
     /**
-     * Take the padding parseListItemBody() will add to an item body from the probe byte budget,
-     * less what earlier calls for the body took; false once the budget is spent.
+     * Take the padding parseListItemBody() will add to an item body, and the copies its parse
+     * makes, from the probe byte budget, less what earlier calls for the body took; false once
+     * the budget is spent.
      *
      * @param array<string> $bodyLines
      * @param array<bool> $bodyRaw
@@ -2812,7 +2845,7 @@ class BlockParser
                 $padded++;
             }
         }
-        $cost = ($contentIndent - $strip) * $padded;
+        $cost = ($contentIndent - $strip) * $padded + self::lineCopyCost([...$bodyLines, ...$subLines]);
         if ($cost <= $charged) {
             return true;
         }
@@ -3987,6 +4020,13 @@ class BlockParser
                     $strip = min($strip, IndentationHelper::getLeadingSpaces($line));
                 }
             }
+            if ($this->continuationLines !== null && $strip < $contentIndent) {
+                $padded = 0;
+                foreach ($lines as $index => $line) {
+                    $padded += ($raw[$index] ?? false) || $line === '' ? 0 : 1;
+                }
+                $this->chargeLineCopy(($contentIndent - $strip) * $padded + count($lines));
+            }
             $shift = str_repeat(' ', $contentIndent - $strip);
             foreach ($lines as $index => $line) {
                 if ($raw[$index] ?? false) {
@@ -4531,6 +4571,16 @@ class BlockParser
                 $lazyEnd = $this->cutDefinitionLazyLines($defLines, $defLineMap, $lazyCandidates, $trackerCuts);
                 if ($lazyEnd !== null) {
                     $i = $lazyEnd;
+                }
+            }
+            // Lines a probe kept past the tracker's first cut are parsed with a copy per indent
+            // width; past the probe byte budget the body ends where the tracker ended it.
+            if ($trackerCuts !== []) {
+                $firstTrackerCut = min(array_keys($trackerCuts));
+                if ($firstTrackerCut < count($defLines) && !$this->spendLazyProbeBytes(self::lineCopyCost($defLines))) {
+                    $i = $trackerCuts[$firstTrackerCut];
+                    array_splice($defLines, $firstTrackerCut);
+                    array_splice($defLineMap, $firstTrackerCut);
                 }
             }
             if ($defLines !== []) {

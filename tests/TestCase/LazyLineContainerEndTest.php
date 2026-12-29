@@ -420,6 +420,28 @@ class LazyLineContainerEndTest extends TestCase
                 16000,
                 64000,
             ],
+            // A probe of the definition parses the nested item, padding every heading line to the
+            // wide marker's column once the less indented break lowers the item's least indent.
+            'nested item padded inside a probe' => [
+                fn (int $n): string => ": t\n\n" . str_repeat("  p\n", $n + 10) . "lazy\n\n  ~~~\nrej\n  ~~~\n\n  1." . str_repeat(' ', $n)
+                    . "# h\n" . str_repeat("c\n", $n) . "\n   ---\nlate\n",
+                2000,
+                4000,
+            ],
+            // An accepted lazy line keeps table rows at many widths in the definition, and each
+            // width copies the long line below them.
+            'definition body copied per indent width' => [
+                function (int $n): string {
+                    $rows = '';
+                    for ($width = 3; $width < $n + 3; $width++) {
+                        $rows .= str_repeat(' ', $width) . "| a |\n" . str_repeat(' ', $width) . "---\n";
+                    }
+
+                    return ": t\n\n  - next\n>5 text\n  ---\n" . $rows . '    ' . str_repeat('w', 160000) . "\n";
+                },
+                100,
+                400,
+            ],
         ];
     }
 
@@ -447,6 +469,36 @@ class LazyLineContainerEndTest extends TestCase
             $probed = $memory($djot($size), new BlockParser());
             $this->assertLessThan(2, $probed / $tracker, "size $size: {$tracker} bytes with the tracker only, {$probed} with the probe");
         }
+    }
+
+    /**
+     * Each nested probe of distinct quotes must not copy every continuation line recorded so far.
+     */
+    public function testManyQuotesInDefinitionStayWithinTrackerTime(): void
+    {
+        $djot = ": t\n\n";
+        for ($quote = 0; $quote < 16000; $quote++) {
+            $djot .= ($quote > 0 ? "\n" : '') . "  > q$quote\n  > r$quote\n";
+        }
+        // The lazy line continues the last quote's paragraph.
+        $djot .= "lazy\n";
+        $cpu = function (BlockParser $parser) use ($djot): float {
+            $best = INF;
+            for ($run = 0; $run < 2; $run++) {
+                $before = getrusage();
+                (new DjotConverter(parser: $parser))->convert($djot);
+                $after = getrusage();
+                $best = min($best, $after['ru_utime.tv_sec'] - $before['ru_utime.tv_sec'] + ($after['ru_utime.tv_usec'] - $before['ru_utime.tv_usec']) / 1e6);
+            }
+
+            return $best;
+        };
+        // A subclass skips the probe, so the tracker alone decides.
+        $tracker = $cpu(new class extends BlockParser {
+        });
+        $probed = $cpu(new BlockParser());
+
+        $this->assertLessThan(2.5, $probed / $tracker, "tracker only: {$tracker}s, with probes: {$probed}s");
     }
 
     public function testParserSubclassKeepsTrackerAnswer(): void
