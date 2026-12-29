@@ -79,6 +79,49 @@ class MarkdownRenderer implements RendererInterface
      */
     private ?WeakMap $siblingBoundaries = null;
 
+    /**
+     * Djot footnote label => label written to Markdown.
+     *
+     * @var array<string, string>
+     */
+    private array $footnoteLabels = [];
+
+    /**
+     * Whether the next inline output starts a Markdown line, where a block marker would open a block.
+     */
+    private bool $atLineStart = false;
+
+    /**
+     * Marks text that starts a line. A control character, so render() strips any left outside a paragraph.
+     *
+     * @var string
+     */
+    private const LINE_START = "\x00";
+
+    /**
+     * Marker of the list block rendered right before the current node, null if another block came between.
+     */
+    private ?string $precedingListMarker = null;
+
+    /**
+     * Marker the last rendered list block used, null for an HTML list.
+     */
+    private ?string $renderedListMarker = null;
+
+    /**
+     * Whether the inline output so far ends with a code span, whose closing fence a following one would extend.
+     */
+    private bool $endsWithCode = false;
+
+    private bool $codeFollowsCode = false;
+
+    /**
+     * Bytes of titles taken from the title attribute; a reference definition repeats its title at every use.
+     */
+    private int $attributeTitleBytes = 0;
+
+    private int $attributeTitleBudget = 0;
+
     protected int $listDepth = 0;
 
     protected bool $inBlockQuote = false;
@@ -108,9 +151,37 @@ class MarkdownRenderer implements RendererInterface
     public function render(Document $document): string
     {
         $this->resetAbbreviationBudget($document->getSourceLength());
+        // A render listener may render another document with this renderer, so the
+        // per-render state starts fresh and the outer render gets its own back.
+        $outer = [
+            $this->siblingBoundaries, $this->footnoteLabels, $this->atLineStart,
+            $this->precedingListMarker, $this->renderedListMarker, $this->endsWithCode,
+            $this->codeFollowsCode, $this->listDepth, $this->inBlockQuote,
+            $this->attributeTitleBytes, $this->attributeTitleBudget,
+        ];
         $this->siblingBoundaries = new WeakMap();
+        $this->footnoteLabels = $this->mapFootnoteLabels($document);
+        $this->atLineStart = false;
+        $this->precedingListMarker = null;
+        $this->renderedListMarker = null;
+        $this->endsWithCode = false;
+        $this->codeFollowsCode = false;
+        $this->listDepth = 0;
+        $this->inBlockQuote = false;
+        $this->attributeTitleBytes = 0;
+        // The same bound as abbreviation expansion.
+        $this->attributeTitleBudget = max(self::ABBREVIATION_BUDGET_BASE, self::ABBREVIATION_BUDGET_FACTOR * $document->getSourceLength());
 
-        $markdown = StringUtil::stripControlCharacters($this->renderChildren($document));
+        try {
+            $markdown = StringUtil::stripControlCharacters($this->renderChildren($document));
+        } finally {
+            [
+                $this->siblingBoundaries, $this->footnoteLabels, $this->atLineStart,
+                $this->precedingListMarker, $this->renderedListMarker, $this->endsWithCode,
+                $this->codeFollowsCode, $this->listDepth, $this->inBlockQuote,
+                $this->attributeTitleBytes, $this->attributeTitleBudget,
+            ] = $outer;
+        }
 
         $markdown = trim($markdown) . "\n";
 
@@ -132,11 +203,22 @@ class MarkdownRenderer implements RendererInterface
         $this->dispatchEvent($eventName, $event);
         $this->dispatchEvent('render.*', $event);
 
-        if ($event->isDefaultPrevented()) {
-            return $event->getHtml() ?? '';
+        $atLineStart = $this->atLineStart;
+        $precededByCode = $this->endsWithCode;
+        if (!$node instanceof Span) {
+            $this->atLineStart = false;
+            $this->endsWithCode = false;
         }
 
-        return match (true) {
+        if ($event->isDefaultPrevented()) {
+            $result = $event->getHtml() ?? '';
+            $this->endsWithCode = $result === '' && $precededByCode;
+
+            return $result;
+        }
+
+        $this->codeFollowsCode = $node instanceof Code && $precededByCode;
+        $result = match (true) {
             $node instanceof Document => $this->renderChildren($node),
             $node instanceof Paragraph => $this->renderParagraph($node),
             $node instanceof Heading => $this->renderHeading($node),
@@ -154,7 +236,8 @@ class MarkdownRenderer implements RendererInterface
             $node instanceof Table => $this->renderTable($node),
             $node instanceof LineBlock => $this->renderLineBlock($node),
             $node instanceof Footnote => $this->renderFootnote($node),
-            $node instanceof Text => $this->escapeText($node->getContent()),
+            // renderParagraph() checks the line from the marker on, as a block marker can span several nodes.
+            $node instanceof Text => ($atLineStart ? self::LINE_START : '') . $this->escapeText($node->getContent()),
             // Keep the backslash so the literal stays literal when re-parsed as
             // Markdown: a bare `.` from `\.` would turn `1\. x` back into an
             // ordered list. EscapedText only ever holds escaped ASCII
@@ -168,12 +251,12 @@ class MarkdownRenderer implements RendererInterface
             $node instanceof Code => $this->renderCode($node),
             $node instanceof Link => $this->renderLink($node),
             $node instanceof Image => $this->renderImage($node),
-            $node instanceof HardBreak => "  \n",
-            $node instanceof SoftBreak => match ($this->softBreakMode) {
+            $node instanceof HardBreak => $this->lineBreak("  \n"),
+            $node instanceof SoftBreak => $this->lineBreak(match ($this->softBreakMode) {
                 SoftBreakMode::Newline => "\n",
                 SoftBreakMode::Space => ' ',
                 SoftBreakMode::Break => "  \n", // Markdown hard break
-            },
+            }),
             $node instanceof Superscript => $this->renderSuperscript($node),
             $node instanceof Subscript => $this->renderSubscript($node),
             $node instanceof Highlight => $this->renderHighlight($node),
@@ -182,10 +265,18 @@ class MarkdownRenderer implements RendererInterface
             $node instanceof Span => $this->renderSpan($node),
             $node instanceof Math => $this->renderMath($node),
             $node instanceof Symbol => ':' . $node->getName() . ':',
-            $node instanceof FootnoteRef => '[^' . $node->getLabel() . ']',
+            // A reference without a note is escaped, so no note label can capture it.
+            $node instanceof FootnoteRef => '[^' . $this->footnoteLabel($node->getLabel()) . ']',
             $node instanceof RawInline => $this->renderRawInline($node),
             default => $this->renderChildren($node),
         };
+        if ($node instanceof Code) {
+            $this->endsWithCode = true;
+        } elseif (!$node instanceof Span) {
+            $this->endsWithCode = $result === '' && $precededByCode;
+        }
+
+        return $result;
     }
 
     /**
@@ -198,8 +289,17 @@ class MarkdownRenderer implements RendererInterface
     {
         $output = '';
         $pending = 0;
+        // An untitled div adds no Markdown of its own, so lists on either side of its edges still meet.
+        $listMarker = $node instanceof Div ? $this->precedingListMarker : null;
         foreach ($node->getChildren() as $child) {
+            $this->precedingListMarker = $listMarker;
             $piece = $this->renderNode($child);
+            if ($child instanceof ListBlock || $child instanceof Div) {
+                $listMarker = $this->renderedListMarker;
+            } elseif (trim($piece) !== '') {
+                // A block that renders only whitespace adds nothing between two lists.
+                $listMarker = null;
+            }
             // render() strips control characters (CR included); strip them here so the edge counts match the result.
             if ($child instanceof BlockNode) {
                 $piece = StringUtil::stripControlCharacters($piece);
@@ -222,13 +322,47 @@ class MarkdownRenderer implements RendererInterface
             $output .= str_repeat("\n", $separator) . $body;
             $pending = $trailing;
         }
+        if ($node instanceof Div) {
+            $this->renderedListMarker = $listMarker;
+        }
 
         return $output . str_repeat("\n", $pending);
     }
 
     protected function renderParagraph(Paragraph $node): string
     {
-        return $this->renderChildren($node) . "\n\n";
+        $this->atLineStart = true;
+        $content = $this->renderChildren($node);
+        $this->atLineStart = false;
+        $content = preg_replace_callback(
+            '/' . self::LINE_START . '([^\n]*)/',
+            fn (array $match): string => $this->escapeLineStart(str_replace(self::LINE_START, '', $match[1])),
+            $content,
+        ) ?? $content;
+
+        return $content . "\n\n";
+    }
+
+    protected function lineBreak(string $break): string
+    {
+        $this->atLineStart = str_ends_with($break, "\n");
+
+        return $break;
+    }
+
+    /**
+     * Escape a block marker at the start of a Markdown line, where it would open
+     * a list, block quote or setext heading that the Djot text does not have.
+     */
+    protected function escapeLineStart(string $text): string
+    {
+        // A bullet needs whitespace after it, a setext underline or thematic break owns
+        // the whole line, and `>` opens a block quote before anything.
+        return preg_replace(
+            '/^([ \t]*)(?:([-+])(?=[ \t]|$)|([-=])(?=[-= \t]*$)|(>)|(\d{1,9})([.)])(?=[ \t]|$))/',
+            '$1$5\\\\$2$3$4$6',
+            $text,
+        ) ?? $text;
     }
 
     protected function renderHeading(Heading $node): string
@@ -269,9 +403,26 @@ class MarkdownRenderer implements RendererInterface
 
     protected function renderList(ListBlock $node): string
     {
+        $precedingMarker = $this->precedingListMarker;
         // CommonMark list numbers have at most nine digits.
         if ($node->getListType() === ListBlock::TYPE_ORDERED && strlen((string)$node->getStart()) > 9) {
-            return $this->renderHtmlOrderedList($node);
+            $output = $this->renderHtmlOrderedList($node);
+            $this->renderedListMarker = null;
+
+            return $output;
+        }
+
+        // CommonMark joins two lists with the same marker into one, so the second one switches marker.
+        if ($node->getListType() === ListBlock::TYPE_ORDERED) {
+            $listMarker = $node->getMarker() === ')' ? ')' : '.';
+            if ($listMarker === $precedingMarker) {
+                $listMarker = $listMarker === '.' ? ')' : '.';
+            }
+        } else {
+            $listMarker = $node->getMarker() ?? '-';
+            if ($listMarker === $precedingMarker) {
+                $listMarker = $listMarker === '-' ? '*' : '-';
+            }
         }
 
         $this->listDepth++;
@@ -281,24 +432,16 @@ class MarkdownRenderer implements RendererInterface
         foreach ($node->getChildren() as $child) {
             if ($child instanceof ListItem) {
                 if ($node->getListType() === ListBlock::TYPE_ORDERED) {
-                    // Normalize to standard Markdown: numeric with . or )
-                    // Roman/alpha styles and (n) format are Djot-specific
-                    $marker = $node->getMarker();
-                    if ($marker === '()' || $marker === null) {
-                        $marker = '.';
-                    }
                     // Only the first number sets the start; a later one past nine digits would end the list.
-                    $prefix = min($counter, 999999999) . $marker . ' ';
+                    $prefix = min($counter, 999999999) . $listMarker . ' ';
                     $contentIndent = strlen($prefix);
                     $counter++;
                 } elseif ($node->getListType() === ListBlock::TYPE_TASK) {
-                    $marker = $node->getMarker() ?? '-';
                     $checkbox = $child->getChecked() ? '[x] ' : '[ ] ';
-                    $prefix = $marker . ' ' . $checkbox;
-                    $contentIndent = strlen($marker) + 1;
+                    $prefix = $listMarker . ' ' . $checkbox;
+                    $contentIndent = strlen($listMarker) + 1;
                 } else {
-                    $marker = $node->getMarker() ?? '-';
-                    $prefix = $marker . ' ';
+                    $prefix = $listMarker . ' ';
                     $contentIndent = strlen($prefix);
                 }
 
@@ -323,6 +466,7 @@ class MarkdownRenderer implements RendererInterface
         }
 
         $this->listDepth--;
+        $this->renderedListMarker = $listMarker;
 
         return $output . ($this->listDepth === 0 ? "\n" : '');
     }
@@ -370,8 +514,11 @@ class MarkdownRenderer implements RendererInterface
         // quoted title (e.g. an admonition title carried as the `title`
         // attribute) would otherwise be lost - preserve it as a leading bold
         // line.
-        $body = $this->renderChildren($node);
         $title = $node->getAttribute('title');
+        if (is_string($title) && $title !== '') {
+            $this->precedingListMarker = null;
+        }
+        $body = $this->renderChildren($node);
         if (is_string($title) && $title !== '') {
             return '**' . $this->escapeText($title) . "**\n\n" . ltrim($body, "\n");
         }
@@ -381,28 +528,42 @@ class MarkdownRenderer implements RendererInterface
 
     protected function renderTable(Table $node): string
     {
+        // Only a table with a header row is a GFM table, where `\|` keeps a pipe inside the cell.
+        $gfmTable = false;
+        foreach ($node->getChildren() as $child) {
+            $gfmTable = $gfmTable || ($child instanceof TableRow && $child->isHeader());
+        }
         $rows = [];
         $headerRow = null;
-        $alignments = [];
+        $width = 0;
+        // Alignment per cell index of each row; the parser assigns alignment by cell index.
+        $rowAlignments = [];
 
         foreach ($node->getChildren() as $child) {
             if ($child instanceof TableRow) {
                 $cells = [];
-                $cellIndex = 0;
+                $alignmentsOfRow = [];
 
                 foreach ($child->getChildren() as $cell) {
                     if ($cell instanceof TableCell) {
-                        $cells[] = trim($this->renderChildren($cell));
-                        // Get alignment from first body row (where it's stored)
-                        if (!$child->isHeader() && !isset($alignments[$cellIndex])) {
-                            $alignments[$cellIndex] = $cell->getAlignment();
+                        $this->endsWithCode = false;
+                        $content = trim($this->renderChildren($cell));
+                        $this->endsWithCode = false;
+                        $column = count($cells);
+                        // GFM splits the row before inline parsing and turns every `\|` back into `|`.
+                        $cells[] = $gfmTable ? str_replace('|', '\\|', $content) : $content;
+                        $alignmentsOfRow[] = $cell->getAlignment();
+                        // GFM has no spans: a spanned column becomes an empty cell, so later cells keep their column.
+                        for ($span = 1; $span < $cell->getColspan(); $span++) {
+                            $cells[] = '';
                         }
-                        $cellIndex++;
                     }
                 }
 
+                $width = max($width, count($cells));
+                $rowAlignments[] = [$child->isHeader(), $alignmentsOfRow];
                 if ($child->isHeader()) {
-                    $headerRow = '| ' . implode(' | ', $cells) . ' |';
+                    $headerRow = $cells;
                 } else {
                     $rows[] = '| ' . implode(' | ', $cells) . ' |';
                 }
@@ -411,12 +572,13 @@ class MarkdownRenderer implements RendererInterface
 
         $output = '';
         if ($headerRow !== null) {
-            $output .= $headerRow . "\n";
+            // GFM needs one separator cell per header cell and drops body cells past the header width.
+            $output .= '| ' . implode(' | ', array_pad($headerRow, $width, '')) . ' |' . "\n";
 
-            // Generate separator row with alignments
+            $alignments = $this->columnAlignments($rowAlignments);
             $separators = [];
-            foreach ($alignments as $align) {
-                $separators[] = match ($align) {
+            for ($index = 0; $index < $width; $index++) {
+                $separators[] = match ($alignments[$index] ?? null) {
                     TableCell::ALIGN_LEFT => ':---',
                     TableCell::ALIGN_CENTER => ':---:',
                     TableCell::ALIGN_RIGHT => '---:',
@@ -431,6 +593,30 @@ class MarkdownRenderer implements RendererInterface
         return $output;
     }
 
+    /**
+     * Column alignments for the separator row, by cell index as the parser assigns
+     * them: the first body row that has a cell at an index sets it, the header fills
+     * indexes no body row has.
+     *
+     * @param list<array{bool, list<string>}> $rows Header flag, alignment per cell index
+     *
+     * @return array<int, string>
+     */
+    private function columnAlignments(array $rows): array
+    {
+        $body = [];
+        $header = [];
+        foreach ($rows as [$isHeader, $alignments]) {
+            if ($isHeader) {
+                $header += $alignments;
+            } else {
+                $body += $alignments;
+            }
+        }
+
+        return $body + $header;
+    }
+
     protected function renderLineBlock(LineBlock $node): string
     {
         // Line blocks don't exist in Markdown, use hard breaks
@@ -443,8 +629,101 @@ class MarkdownRenderer implements RendererInterface
     protected function renderFootnote(Footnote $node): string
     {
         $content = trim($this->renderChildren($node));
+        // GFM keeps indented continuation lines in the definition.
+        $content = preg_replace('/\n(?!\n)/', "\n    ", $content) ?? $content;
 
-        return '[^' . $node->getLabel() . ']: ' . $content . "\n";
+        return '[^' . $this->footnoteLabel($node->getLabel()) . ']: ' . $content . "\n";
+    }
+
+    protected function footnoteLabel(string $label): string
+    {
+        return $this->footnoteLabels[$label] ?? $label;
+    }
+
+    /**
+     * The key GFM matches a label by, for the label as render() writes it: control
+     * characters stripped, the U+E000 placeholder as a no-break space, Unicode
+     * whitespace trimmed and collapsed, case folded.
+     * Without ext-mbstring only ASCII and the characters that fold to ASCII are
+     * folded, which covers every collision with a generated `[A-Za-z0-9_-]` label.
+     */
+    private function footnoteLabelKey(string $label): string
+    {
+        $label = str_replace("\u{E000}", "\u{00A0}", StringUtil::stripControlCharacters($label));
+        $label = trim(preg_replace('/[\s\p{Zs}]+/u', ' ', $label) ?? $label);
+        $label = str_replace(
+            ['ß', 'ẞ', 'ſ', "\u{212A}", 'ﬀ', 'ﬁ', 'ﬂ', 'ﬃ', 'ﬄ', 'ﬅ', 'ﬆ'],
+            ['ss', 'ss', 's', 'k', 'ff', 'fi', 'fl', 'ffi', 'ffl', 'st', 'st'],
+            $label,
+        );
+
+        return function_exists('mb_convert_case') ? mb_convert_case($label, MB_CASE_FOLD, 'UTF-8') : strtolower($label);
+    }
+
+    /**
+     * GFM matches footnote labels case-insensitively (with Unicode folding that
+     * differs between readers) and rejects whitespace, while Djot labels are exact.
+     * Keep short ASCII labels that stay distinct; rename the rest.
+     *
+     * @return array<string, string>
+     */
+    protected function mapFootnoteLabels(Document $document): array
+    {
+        $labels = [];
+        $defined = [];
+        $stack = [$document];
+        while ($stack) {
+            $node = array_pop($stack);
+            if ($node instanceof Footnote || $node instanceof FootnoteRef) {
+                $labels[$node->getLabel()] = true;
+            }
+            if ($node instanceof Footnote) {
+                $defined[$node->getLabel()] = true;
+            }
+            foreach (array_reverse($node->getChildren()) as $child) {
+                $stack[] = $child;
+            }
+        }
+
+        $map = [];
+        $used = [];
+        // A reference without a note stays literal, and no renamed note may take a label GFM folds it to.
+        foreach (array_keys(array_diff_key($labels, $defined)) as $label) {
+            $label = (string)$label;
+            $map[$label] = $label;
+            $used[$this->footnoteLabelKey($label)] = true;
+        }
+        foreach (array_keys($labels) as $label) {
+            $label = (string)$label;
+            if (isset($map[$label])) {
+                continue;
+            }
+            $key = $this->footnoteLabelKey($label);
+            if (preg_match('/^[A-Za-z0-9_-]{1,100}$/', $label) === 1 && !isset($used[$key])) {
+                $map[$label] = $label;
+                $used[$key] = true;
+            }
+        }
+        $nextSuffix = [];
+        foreach (array_keys($labels) as $label) {
+            $label = (string)$label;
+            if (isset($map[$label])) {
+                continue;
+            }
+            $base = substr(trim(preg_replace('/[^A-Za-z0-9_-]+/', '_', $label) ?? '', '_'), 0, 90);
+            $base = $base !== '' ? $base : 'fn';
+            $baseKey = $this->footnoteLabelKey($base);
+            $candidate = $base;
+            $n = $nextSuffix[$baseKey] ?? 2;
+            while (isset($used[$this->footnoteLabelKey($candidate)])) {
+                $candidate = $base . '_' . $n++;
+            }
+            $nextSuffix[$baseKey] = $n;
+            $map[$label] = $candidate;
+            $used[$this->footnoteLabelKey($candidate)] = true;
+        }
+
+        return $map;
     }
 
     protected function renderEmphasis(Emphasis $node): string
@@ -480,8 +759,8 @@ class MarkdownRenderer implements RendererInterface
 
         $previous = $this->adjacentSiblingCharacter($node, false);
         $next = $this->adjacentSiblingCharacter($node, true);
-        $first = mb_substr($core, 0, 1);
-        $last = mb_substr($core, -1);
+        $first = $this->firstCharacter($core);
+        $last = $this->lastCharacter($core);
         $parent = $node->getParent();
         $ambiguousSeam = ($previous !== null
                 && !$this->isWhitespaceOrPunctuation($previous)
@@ -490,7 +769,10 @@ class MarkdownRenderer implements RendererInterface
                 && !$this->isWhitespaceOrPunctuation($next)
                 && $this->isPunctuation($last))
             || (($node instanceof Emphasis || $node instanceof Strong)
-                && ($parent instanceof Emphasis || $parent instanceof Strong));
+                && ($parent instanceof Emphasis || $parent instanceof Strong))
+            // A neighboring run of the same character would join this one.
+            || $previous === $delimiter[0]
+            || $next === $delimiter[0];
 
         if ($ambiguousSeam) {
             return $leading . '<' . $tag . '>' . $core . '</' . $tag . '>' . $trailing;
@@ -516,7 +798,7 @@ class MarkdownRenderer implements RendererInterface
                     $boundaries[spl_object_id($child)] = [$previous, null];
                     $text = $at + 1 < count($children) ? $this->nodeBoundaryText($child, false) : '';
                     if ($text !== '') {
-                        $previous = mb_substr($text, -1);
+                        $previous = $this->lastCharacter($text);
                     }
                 }
                 $next = null;
@@ -526,7 +808,7 @@ class MarkdownRenderer implements RendererInterface
                     $boundaries[spl_object_id($child)] = [$previous, $next];
                     $text = $at > 0 ? $this->nodeBoundaryText($child, true) : '';
                     if ($text !== '') {
-                        $next = mb_substr($text, 0, 1);
+                        $next = $this->firstCharacter($text);
                     }
                 }
                 $this->siblingBoundaries[$parent] = $boundaries;
@@ -552,7 +834,7 @@ class MarkdownRenderer implements RendererInterface
         for ($at = $index + ($after ? 1 : -1); isset($children[$at]); $at += $after ? 1 : -1) {
             $text = $this->nodeBoundaryText($children[$at], $after);
             if ($text !== '') {
-                return $after ? mb_substr($text, 0, 1) : mb_substr($text, -1);
+                return $after ? $this->firstCharacter($text) : $this->lastCharacter($text);
             }
         }
         if ($parent instanceof Span) {
@@ -565,10 +847,17 @@ class MarkdownRenderer implements RendererInterface
     protected function nodeBoundaryText(Node $node, bool $after): string
     {
         if ($node instanceof Text) {
-            return $node->getContent();
+            $content = $node->getContent();
+            // escapeText() writes a backslash before these, so a neighboring run meets an escaped character.
+            $escaped = strpbrk($after ? substr($content, 0, 1) : substr($content, -1), '\\`*_[]#~') !== false;
+            if (!$escaped) {
+                return $content;
+            }
+
+            return $after ? '\\' . $content : '\\';
         }
         if ($node instanceof EscapedText) {
-            return '\\' . $node->getContent();
+            return '\\';
         }
         if ($node instanceof Code) {
             return '`';
@@ -585,8 +874,11 @@ class MarkdownRenderer implements RendererInterface
         if ($node instanceof Emphasis) {
             return '*';
         }
-        if ($node instanceof Strong || $node instanceof Delete) {
+        if ($node instanceof Strong) {
             return '**';
+        }
+        if ($node instanceof Delete) {
+            return '~~';
         }
         $children = $node->getChildren();
         if ($children === []) {
@@ -603,6 +895,21 @@ class MarkdownRenderer implements RendererInterface
         return '';
     }
 
+    /**
+     * First UTF-8 character without ext-mbstring, which the package does not require.
+     */
+    protected function firstCharacter(string $text): string
+    {
+        $text = ltrim($text, self::LINE_START);
+
+        return preg_match('/^./su', $text, $match) === 1 ? $match[0] : substr($text, 0, 1);
+    }
+
+    protected function lastCharacter(string $text): string
+    {
+        return preg_match('/.\z/su', $text, $match) === 1 ? $match[0] : substr($text, -1);
+    }
+
     protected function isWhitespaceOrPunctuation(string $character): bool
     {
         return preg_match('/[\s\p{P}\p{S}]/u', $character) === 1;
@@ -616,47 +923,96 @@ class MarkdownRenderer implements RendererInterface
     protected function renderCode(Code $node): string
     {
         $content = $node->getContent();
+        // An empty comment keeps the fences of two adjacent code spans from joining into one run.
+        $separator = $this->codeFollowsCode ? '<!-- -->' : '';
 
         $backticks = StringUtil::findSafeCodeFence($content, 1);
 
-        // Add spaces if content starts/ends with backtick
-        if (str_starts_with($content, '`') || str_ends_with($content, '`')) {
-            return $backticks . ' ' . $content . ' ' . $backticks;
+        // A backtick at either end, or a space at both ends, would be stripped by
+        // CommonMark unless padded with one more space on each side.
+        if (
+            str_starts_with($content, '`') || str_ends_with($content, '`')
+            || (str_starts_with($content, ' ') && str_ends_with($content, ' ') && trim($content, ' ') !== '')
+        ) {
+            return $separator . $backticks . ' ' . $content . ' ' . $backticks;
         }
 
-        return $backticks . $content . $backticks;
+        return $separator . $backticks . $content . $backticks;
     }
 
     protected function renderLink(Link $node): string
     {
-        $text = $this->renderChildren($node);
+        $text = $this->escapeCaret($this->renderChildren($node));
         $url = UrlSafety::sanitize($node->getDestination() ?? '');
-        $title = $node->getTitle();
 
         if ($url === '' && $node instanceof Mention) {
             $prefix = $node->getKind() === Mention::KIND_TAG ? '#' : '@';
 
             return $prefix . $node->getName();
         }
-
-        if ($title !== null) {
-            return '[' . $text . '](' . $url . ' "' . $title . '")';
+        if ($node->getDestination() === null) {
+            return '[' . $text . ']()';
         }
 
-        return '[' . $text . '](' . $url . ')';
+        return '[' . $text . '](' . $this->destination($url, $this->title($node)) . ')';
+    }
+
+    /**
+     * The title of a link or image. One from the title attribute counts against the
+     * expansion budget, as a reference definition repeats it at every use.
+     */
+    protected function title(Link|Image $node): ?string
+    {
+        $title = $node->getTitle();
+        if ($title !== null) {
+            return $title;
+        }
+        $title = $node->getFoldedAttribute('title');
+        if ($title === null) {
+            return null;
+        }
+        $this->attributeTitleBytes += strlen($title);
+
+        return $this->attributeTitleBytes > $this->attributeTitleBudget ? null : $title;
     }
 
     protected function renderImage(Image $node): string
     {
         $alt = $node->getAlt();
         $src = UrlSafety::sanitize($node->getSource());
-        $title = $node->getTitle();
 
-        if ($title !== null) {
-            return '![' . $alt . '](' . $src . ' "' . $title . '")';
+        return '![' . $this->escapeCaret($alt) . '](' . $this->destination($src, $this->title($node)) . ')';
+    }
+
+    /**
+     * `[^` opens a footnote reference in GFM, so link or alt text starting with `^` escapes it.
+     */
+    protected function escapeCaret(string $text): string
+    {
+        return str_starts_with($text, '^') ? '\\' . $text : $text;
+    }
+
+    /**
+     * Link destination plus optional title, written so a CommonMark reader gets
+     * the same values back: a destination with spaces, parens, angle brackets or
+     * backslashes goes in `<...>` with `\`, `<` and `>` escaped.
+     */
+    protected function destination(string $url, ?string $title): string
+    {
+        // With a title the pointy form is the one MarkdownToDjot reads back.
+        if ($title !== null || preg_match('/[\s()<>\\\\]/', $url) === 1) {
+            $url = '<' . str_replace(['\\', '<', '>'], ['\\\\', '\\<', '\\>'], $url) . '>';
         }
+        // CommonMark decodes character references in both, so a literal one keeps its `&` as `&amp;`.
+        $url = str_replace("\t", '&#9;', preg_replace('/&(?=#?[A-Za-z0-9]+;)/', '&amp;', $url) ?? $url);
+        if ($title === null) {
+            return $url;
+        }
+        $title = str_replace(['\\', '"'], ['\\\\', '\\"'], $title);
+        $title = preg_replace('/&(?=#?[A-Za-z0-9]+;)/', '&amp;', $title) ?? $title;
 
-        return '![' . $alt . '](' . $src . ')';
+        // A line break would let the next line start a block, so it and a tab go in as references.
+        return $url . ' "' . str_replace(["\n", "\t"], ['&#10;', '&#9;'], $title) . '"';
     }
 
     protected function renderSuperscript(Superscript $node): string

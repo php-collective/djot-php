@@ -69,10 +69,18 @@ class MarkdownRendererTest extends TestCase
 
     public function testLinkWithTitle(): void
     {
-        $djot = '[Example](https://example.com "Title")';
+        $djot = '[Example](https://example.com){title="Title"}';
         $document = $this->converter->parse($djot);
 
-        $this->assertStringContainsString('[Example](https://example.com "Title")', $this->renderer->render($document));
+        $this->assertStringContainsString('[Example](<https://example.com> "Title")', $this->renderer->render($document));
+    }
+
+    public function testLinkDestinationWithQuotedTextStaysTheDestination(): void
+    {
+        // Djot has no link titles: the space and quotes belong to the href.
+        $document = $this->converter->parse('[Example](https://example.com "Title")');
+
+        $this->assertSame("[Example](<https://example.com \"Title\">)\n", $this->renderer->render($document));
     }
 
     public function testImages(): void
@@ -757,5 +765,435 @@ DJOT;
         $result = $this->renderer->render($this->converter->parse($djot));
 
         $this->assertSame("<ol start=\"1000000000\">\n<li>\n\nouter\n\n- inner\n\nafter\n\n</li>\n</ol>\n", $result);
+    }
+
+    public function testFootnoteLabelsThatDifferOnlyInCaseStayDistinct(): void
+    {
+        $result = $this->renderer->render($this->converter->parse("x[^a] y[^A]\n\n[^a]: one\n\n[^A]: two\n"));
+
+        $this->assertSame("x[^a] y[^A_2]\n\n[^a]: one\n[^A_2]: two\n", $result);
+    }
+
+    public function testFootnoteLabelsGfmRejectsAreRenamed(): void
+    {
+        $djot = "x[^a b] y[^a_b] z[^ä]\n\n[^a b]: one\n\n[^a_b]: two\n\n[^ä]: three\n";
+        $result = $this->renderer->render($this->converter->parse($djot));
+
+        $this->assertSame("x[^a_b_2] y[^a_b] z[^fn]\n\n[^a_b_2]: one\n[^a_b]: two\n[^fn]: three\n", $result);
+    }
+
+    public function testFootnoteContinuationParagraphStaysInTheNote(): void
+    {
+        $result = $this->renderer->render($this->converter->parse("x[^n]\n\n[^n]: y\n\n    z\n"));
+
+        $this->assertSame("x[^n]\n\n[^n]: y\n\n    z\n", $result);
+    }
+
+    public function testTrailingBackslashInDestinationKeepsTheLink(): void
+    {
+        $result = $this->renderer->render($this->converter->parse('[a](/u\\\\)'));
+
+        $this->assertSame("[a](</u\\\\>)\n", $result);
+    }
+
+    public function testAutolinkWithBackslashKeepsHrefAndText(): void
+    {
+        $result = $this->renderer->render($this->converter->parse('<https://e.x/a\\\\>'));
+
+        // The href keeps both backslashes; the link text is written as on master.
+        $this->assertSame("[https://e.x/a\\\\\\\\](<https://e.x/a\\\\\\\\>)\n", $result);
+    }
+
+    public function testTitleIsEscapedAndNeedsADestination(): void
+    {
+        $result = $this->renderer->render($this->converter->parse('[a](){title="t"} [b](/u){title="a \\"q\\" \\\\"}'));
+
+        $this->assertSame("[a](<> \"t\") [b](</u> \"a \\\"q\\\" \\\\\")\n", $result);
+    }
+
+    public function testPipesInGfmTableCellsAreEscaped(): void
+    {
+        $result = $this->renderer->render($this->converter->parse("| h | i |\n|---|---|\n| a\\|b | `c|d` |\n"));
+
+        $this->assertSame("| h | i |\n| --- | --- |\n| a\\|b | `c\\|d` |\n", $result);
+    }
+
+    public function testPipesInTableWithoutHeaderStayAsWritten(): void
+    {
+        // Without a header row GFM reads no table, so `\|` would show in the code span.
+        $result = $this->renderer->render($this->converter->parse("| `c|d` |\n"));
+
+        $this->assertSame("| `c|d` |\n", $result);
+    }
+
+    public function testCodeSpanPaddedWithSpacesKeepsThem(): void
+    {
+        $result = $this->renderer->render($this->converter->parse('` x `'));
+
+        $this->assertSame("`  x  `\n", $result);
+    }
+
+    public function testAdjacentCodeSpansDoNotMerge(): void
+    {
+        $result = $this->renderer->render($this->converter->parse('`a`[`b  c`]{.c}'));
+
+        $this->assertSame("`a`<!-- -->`b  c`\n", $result);
+    }
+
+    public function testCodeSpanAfterAnEscapedBacktickStaysACodeSpan(): void
+    {
+        $this->assertSame("\\``a`\n", $this->renderer->render($this->converter->parse('\\``a`')));
+    }
+
+    public function testLineBreakInATitleStaysInTheTitle(): void
+    {
+        $this->assertSame("[a](</u> \"a&#10;- b\")\n", $this->renderer->render($this->converter->parse("[a](/u){title=\"a\n- b\"}")));
+        $this->assertSame("![a](</u> \"a&#10;- b\")\n", $this->renderer->render($this->converter->parse("![a](/u){title=\"a\n- b\"}")));
+    }
+
+    public function testCharacterReferencesStayLiteral(): void
+    {
+        $this->assertSame("[a](</u&amp;copy;> \"Use &amp;copy;\")\n", $this->renderer->render($this->converter->parse('[a](/u&copy;){title="Use &copy;"}')));
+        $this->assertSame("[a](</u x&amp;amp;>)\n", $this->renderer->render($this->converter->parse('[a](/u x&amp;)')));
+    }
+
+    public function testTableSeparatorHasOneCellPerHeaderCell(): void
+    {
+        $this->assertSame("| `a\\|b` |\n| --- |\n", $this->renderer->render($this->converter->parse("| `a|b` |\n|---|")));
+        $this->assertSame("| `a\\|b` |\n| :---: |\n", $this->renderer->render($this->converter->parse("| `a|b` |\n|:-:|")));
+        $this->assertSame(
+            "| a | b |\n| --- | --- |\n| `x\\|y` |\n",
+            $this->renderer->render($this->converter->parse("| a | b |\n|---|---|\n| `x|y` |")),
+        );
+        $this->assertSame(
+            "| a |  |\n| --- | --- |\n| `x\\|y` | z |\n",
+            $this->renderer->render($this->converter->parse("| a |\n|---|\n| `x|y` | z |")),
+        );
+    }
+
+    public function testAdjacentEmphasisDoesNotMergeIntoOneRun(): void
+    {
+        $this->assertSame("<em>x</em><em>y</em>\n", $this->renderer->render($this->converter->parse('_x__y_')));
+        $this->assertSame("<strong>x</strong><em>y</em>\n", $this->renderer->render($this->converter->parse('*x*_y_')));
+        $this->assertSame("<del>a</del><del>b</del>\n", $this->renderer->render($this->converter->parse('{-a-}{-b-}')));
+    }
+
+    /**
+     * @return array<string, array{string, string}>
+     */
+    public static function lineStartMarkerProvider(): array
+    {
+        return [
+            'plus in a span' => ['[+]{.c} a', "\\+ a\n"],
+            'plus after a soft break' => ["a\n+ b", "a\n\\+ b\n"],
+            'dash after a soft break' => ["a\n- b", "a\n\\- b\n"],
+            'ordered after a soft break' => ["a\n1. b", "a\n1\\. b\n"],
+            'paren ordered after a soft break' => ["a\n1) b", "a\n1\\) b\n"],
+            'quote after a soft break' => ["a\n> b", "a\n\\> b\n"],
+            'setext underline' => ["a\n===", "a\n\\===\n"],
+            'plus after a hard break' => ["a\\\n+ b", "a  \n\\+ b\n"],
+            'dash inside a list item' => ['- [- x]{.c}', "- \\- x\n"],
+        ];
+    }
+
+    #[DataProvider('lineStartMarkerProvider')]
+    public function testBlockMarkerAtLineStartIsEscaped(string $djot, string $expected): void
+    {
+        $this->assertSame($expected, $this->renderer->render($this->converter->parse($djot)));
+    }
+
+    public function testMarkerInsideTheLineIsNotEscaped(): void
+    {
+        $this->assertSame("a + b - c 1. d\n", $this->renderer->render($this->converter->parse('a + b - c 1. d')));
+        $this->assertSame("a\n1.5 x\n", $this->renderer->render($this->converter->parse("a\n1.5 x")));
+    }
+
+    public function testConsecutiveOrderedListsStaySeparate(): void
+    {
+        $this->assertSame("3) a\n\n10. b\n", $this->renderer->render($this->converter->parse("3) a\n\nx) b")));
+        $this->assertSame("1. a\n\n1) b\n\n1. c\n", $this->renderer->render($this->converter->parse("1. a\n\na. b\n\n1. c")));
+        $this->assertSame("1) a\n\n1. b\n", $this->renderer->render($this->converter->parse("1) a\n\na) b")));
+    }
+
+    public function testOrderedListAfterAnHtmlListKeepsItsMarker(): void
+    {
+        $result = $this->renderer->render($this->converter->parse("1000000000. a\n\na. b"));
+
+        $this->assertSame("<ol start=\"1000000000\">\n<li>\n\na\n\n</li>\n</ol>\n\n1. b\n", $result);
+    }
+
+    public function testConsecutiveBulletListsStaySeparate(): void
+    {
+        $this->assertSame("- a\n\n* [ ] b\n", $this->renderer->render($this->converter->parse("- a\n\n- [ ] b")));
+        $this->assertSame("* a\n\n- [ ] b\n", $this->renderer->render($this->converter->parse("* a\n\n* [ ] b")));
+    }
+
+    public function testTableKeepsBodyCellsWiderThanTheHeader(): void
+    {
+        $this->assertSame(
+            "| Both |  |\n| --- | --- |\n| left | right |\n",
+            $this->renderer->render($this->converter->parse("| Both | < |\n|---|---|\n| left | right |")),
+        );
+    }
+
+    public function testListsAroundAnUntitledDivStaySeparate(): void
+    {
+        $this->assertSame("1. a\n\n1) b\n\n3. c\n", $this->renderer->render($this->converter->parse("1. a\n\na. b\n\n::: foo\n\n3) c\n\n:::")));
+        $this->assertSame("1) a\n\n1. x\n", $this->renderer->render($this->converter->parse("::: d\n\n1) a\n\n:::\n\na) x")));
+        $this->assertSame("1) z\n\n**T**\n\n1) a\n\n1. x\n", $this->renderer->render($this->converter->parse("1) z\n\n{title=T}\n::: d\n\n1) a\n\n:::\n\na) x")));
+    }
+
+    public function testAdjacentCodeSpanCheckScalesWithAListenerRegistered(): void
+    {
+        $this->renderer->on('render.heading', function (RenderEvent $event): void {
+        });
+        $time = function (int $count): float {
+            $document = $this->converter->parse(str_repeat('`x` ', $count));
+            $best = INF;
+            for ($run = 0; $run < 3; $run++) {
+                $start = microtime(true);
+                $this->renderer->render($document);
+                $best = min($best, microtime(true) - $start);
+            }
+
+            return $best;
+        };
+        $small = $time(3000);
+        $large = $time(12000);
+
+        // Linear work grows about 4x; a sibling scan per code span grows about 16x.
+        $this->assertLessThan(10.0, $large / max($small, 0.0001));
+    }
+
+    public function testEscapedCharacterLaterInTheNextTextDoesNotSplitEmphasis(): void
+    {
+        $this->assertSame("<em>x!</em>foo\\#\n", $this->renderer->render($this->converter->parse('_x!_foo#')));
+    }
+
+    public function testSpanningCellsKeepTheColumnsAfterThem(): void
+    {
+        $this->assertSame(
+            "| A |  | C |\n| --- | --- | --- |\n| x | y | z |\n",
+            $this->renderer->render($this->converter->parse("| A | < | C |\n|---|---|---|\n| x | y | z |")),
+        );
+    }
+
+    public function testSpannedTableOutputStaysLinear(): void
+    {
+        $djot = "| h | i |\n|---|---|\n| a |" . str_repeat(' < |', 240) . "\n" . str_repeat("| ^ |\n", 240);
+
+        $this->assertLessThan(4 * strlen($djot), strlen($this->renderer->render($this->converter->parse($djot))));
+    }
+
+    public function testColspanInTheFirstBodyRowKeepsTheHeaderAlignments(): void
+    {
+        $result = $this->renderer->render($this->converter->parse("| x | y | z |\n|:--|:--:|--:|\n| a | < | c |\n| d | e | f |"));
+
+        $this->assertSame("| x | y | z |\n| :--- | :---: | ---: |\n| a |  | c |\n| d | e | f |\n", $result);
+    }
+
+    public function testAbbreviationTextKeepsACharacterReferenceLiteral(): void
+    {
+        $result = $this->renderer->render($this->converter->parse("a&copy;b\n\n*[a&copy;b]: Title"));
+
+        $this->assertSame("<abbr title=\"Title\">a&amp;copy;b</abbr>\n", $result);
+    }
+
+    public function testNestedRenderFromAListenerKeepsTheOuterState(): void
+    {
+        $inner = $this->converter->parse('plain');
+        $this->renderer->on('render.code', function () use ($inner): void {
+            $this->renderer->render($inner);
+        });
+
+        $this->assertSame("`a`<!-- -->`b`\n", $this->renderer->render($this->converter->parse('`a`[`b`]{.c}')));
+    }
+
+    public function testCodeSpansInSeparateCellsNeedNoSeparator(): void
+    {
+        $this->assertSame(
+            "| `foo` | `bar` |\n| --- | --- |\n| `x` | y |\n",
+            $this->renderer->render($this->converter->parse("| `foo` | `bar` |\n|---|---|\n| `x` | y |")),
+        );
+    }
+
+    public function testRepeatedAttributeTitleOutputStaysBounded(): void
+    {
+        $size = function (int $count): int {
+            $djot = str_repeat('[x][r] ', $count) . "\n\n{title=\"" . str_repeat('t', 20000) . "\"}\n[r]: /u\n";
+
+            return strlen($this->renderer->render($this->converter->parse($djot)));
+        };
+
+        // Without a bound every reference repeats the 20 kB title, so 4x the references give about 4x the output.
+        $this->assertLessThan(2.0, $size(400) / $size(100));
+    }
+
+    public function testAlignmentFallsBackToAShiftedCell(): void
+    {
+        $result = $this->renderer->render($this->converter->parse("| A | < | C |\n|:--|--:|--:|\n| X | < | Z |"));
+
+        // No row covers every column, so the alignments go by cell index as on master.
+        $this->assertSame("| A |  | C |\n| :--- | ---: | --- |\n| X |  | Z |\n", $result);
+    }
+
+    public function testTitleAttributeMatchesCaseInsensitively(): void
+    {
+        $result = $this->renderer->render($this->converter->parse("[x][r]{TITLE=last}\n\n{title=first}\n[r]: /u"));
+
+        $this->assertSame("[x](</u> \"last\")\n", $result);
+    }
+
+    public function testUnresolvedFootnoteLabelStaysLiteral(): void
+    {
+        $this->assertSame("x[^東京]\n", $this->renderer->render($this->converter->parse('x[^東京]')));
+        $this->assertSame(
+            "x[^a] y[^A_2]\n\n[^A_2]: one\n",
+            $this->renderer->render($this->converter->parse("x[^a] y[^A]\n\n[^A]: one")),
+        );
+        $this->assertSame(
+            "a[^ß] b[^ss_2]\n\n[^ss_2]: one\n",
+            $this->renderer->render($this->converter->parse("a[^ß] b[^ss.]\n\n[^ss.]: one")),
+        );
+    }
+
+    public function testAlignmentComesFromARowThatCoversEveryColumn(): void
+    {
+        $djot = "| p | q | r | s |\n|:-|:-:|:-|-:|\n| a | < | c | d |\n| ^ | ^ | g | h |\n| x | y | z | w |";
+        $lines = explode("\n", $this->renderer->render($this->converter->parse($djot)));
+
+        $this->assertSame('| :--- | :---: | :--- | ---: |', $lines[1]);
+    }
+
+    public function testUnresolvedFootnoteInsideALinkKeepsTheLink(): void
+    {
+        $this->assertSame("[text [^missing]](/u)\n", $this->renderer->render($this->converter->parse('[text [^missing]](/u)')));
+    }
+
+    public function testUnresolvedReferenceIsWrittenAsBefore(): void
+    {
+        $this->assertSame("[x]()\n", $this->renderer->render($this->converter->parse('[x][nope]')));
+        $this->assertSame("[x]()\n", $this->renderer->render($this->converter->parse('[x][missing]{href="/real" title="tip"}')));
+    }
+
+    public function testRowspanShiftedRowDoesNotSetTheAlignment(): void
+    {
+        $lines = explode("\n", $this->renderer->render($this->converter->parse("| h | i |\n|:-|---|\n| A |\n| ^ | b | c |\n| x | y |")));
+
+        $this->assertStringStartsWith('| :--- | --- |', $lines[1]);
+    }
+
+    public function testListsAroundAnEmptyParagraphStaySeparate(): void
+    {
+        $result = $this->renderer->render($this->converter->parse("1. a\n\na. b\n\n[]{#anchor}\n\n7) c"));
+
+        $this->assertSame("1. a\n\n1) b\n\n7. c\n", $result);
+    }
+
+    public function testBareUrlTextIsWrittenAsOnMaster(): void
+    {
+        $result = $this->renderer->render($this->converter->parse('[https]{.x}://example.org/a&custom;b'));
+
+        $this->assertSame("https://example.org/a&custom;b\n", $result);
+    }
+
+    public function testUnresolvedFootnoteInUrlLinkTextStaysLiteral(): void
+    {
+        $this->assertSame("[https://e.x/a[^foo]](/url)\n", $this->renderer->render($this->converter->parse('[https://e.x/a[^foo]](/url)')));
+    }
+
+    public function testTabInATitleIsACharacterReference(): void
+    {
+        $this->assertSame("[a](</u> \"a&#9;b\")\n", $this->renderer->render($this->converter->parse("[a](/u){title=\"a\tb\"}")));
+    }
+
+    public function testUnresolvedLabelIsReservedAsItIsWritten(): void
+    {
+        $result = $this->renderer->render($this->converter->parse("x[^f\x01n] y[^ä]\n\n[^ä]: hi"));
+
+        $this->assertSame("x[^fn] y[^fn_2]\n\n[^fn_2]: hi\n", $result);
+    }
+
+    public function testUrlInLinkTextIsWrittenAsOnMaster(): void
+    {
+        $this->assertSame("[\\# https://e.x/a&copy;](/u)\n", $this->renderer->render($this->converter->parse('[# https://e.x/a[&copy;]{.c}](/u)')));
+        $this->assertSame("[\\# https://e.x/ www.e.x/a&copy;](/u)\n", $this->renderer->render($this->converter->parse('[# https://e.x/ www.e.x/a&copy;](/u)')));
+    }
+
+    /**
+     * @return array<string, array{string}>
+     */
+    public static function whitespaceLabelProvider(): array
+    {
+        return [
+            'trailing nbsp' => ["fn\u{00A0}"],
+            'leading em space' => ["\u{2003}fn"],
+            'uppercase with trailing nbsp' => ["FN\u{00A0}"],
+        ];
+    }
+
+    #[DataProvider('whitespaceLabelProvider')]
+    public function testUnresolvedLabelIsReservedByGfmMatching(string $label): void
+    {
+        $result = $this->renderer->render($this->converter->parse('a[^ä]b[^' . $label . "]\n\n[^ä]: test"));
+
+        $this->assertStringStartsWith('a[^fn_2]b[^', $result);
+        $this->assertStringContainsString("\n[^fn_2]: test", $result);
+    }
+
+    public function testTitledLinkAndImageRoundTripThroughMarkdownToDjot(): void
+    {
+        $markdown = $this->renderer->render($this->converter->parse('[x](/u){title="Tip"} ![a](/i.png){title="Tip"}'));
+
+        $this->assertSame("[x](</u> \"Tip\") ![a](</i.png> \"Tip\")\n", $markdown);
+        $this->assertSame(
+            "[x](/u){title=\"Tip\"} ![a](/i.png){title=\"Tip\"}\n",
+            (new MarkdownToDjot())->convert($markdown),
+        );
+    }
+
+    /**
+     * @return array<string, array{string, string}>
+     */
+    public static function lineStartProvider(): array
+    {
+        return [
+            'plus before an email' => ["a\n+team@example.org", "a\n+team@example.org\n"],
+            'hyphen before a word' => ["a\n-x", "a\n-x\n"],
+            'plus bullet' => ["a\n+ x", "a\n\\+ x\n"],
+            'setext underline' => ["a\n==", "a\n\\==\n"],
+            'thematic break with spaces' => ["a\n- - -", "a\n\\- - -\n"],
+            'block quote' => ["a\n>x", "a\n\\>x\n"],
+            'plus in a span before an email' => ['[+]{.c}team@example.org', "+team@example.org\n"],
+            'ordered marker split by a span' => ['[1]{.c}. foo', "1\\. foo\n"],
+            'bullet split by a span' => ["a\n[-]{.c} x", "a\n\\- x\n"],
+        ];
+    }
+
+    #[DataProvider('lineStartProvider')]
+    public function testLineStartEscapesOnlyRealBlockMarkers(string $djot, string $expected): void
+    {
+        $this->assertSame($expected, $this->renderer->render($this->converter->parse($djot)));
+    }
+
+    public function testPlaceholderInAnUnresolvedLabelIsReservedAsANoBreakSpace(): void
+    {
+        $result = $this->renderer->render($this->converter->parse("x[^fn\u{E000}] y[^ä]\n\n[^ä]: test"));
+
+        $this->assertSame("x[^fn\u{00A0}] y[^fn_2]\n\n[^fn_2]: test\n", $result);
+    }
+
+    public function testCaretAtTheStartOfAltOrLinkTextIsEscaped(): void
+    {
+        $result = $this->renderer->render($this->converter->parse("x[^ä] ![^fn](/img) [\\^b](/u)\n\n[^ä]: t"));
+
+        $this->assertSame("x[^fn] ![\\^fn](/img) [\\^b](/u)\n\n[^fn]: t\n", $result);
+    }
+
+    public function testCaretIsEscapedInAnUnresolvedReferenceLink(): void
+    {
+        $result = $this->renderer->render($this->converter->parse("x[^ä] [{%c%}^fn][missing]\n\n[^ä]: t"));
+
+        $this->assertSame("x[^fn] [\\^fn]()\n\n[^fn]: t\n", $result);
     }
 }
