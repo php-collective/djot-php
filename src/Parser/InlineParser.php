@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Djot\Parser;
 
+use Closure;
 use Djot\Node\Block\Paragraph;
 use Djot\Node\Inline\Abbreviation;
 use Djot\Node\Inline\Code;
@@ -529,46 +530,112 @@ class InlineParser
             return;
         }
         // A parse from an inline pattern callback reads its text like a fresh fragment and leaves the outer
-        // parse's quotes as they were. The quote state is replaced, never changed in place, so a shallow copy keeps it.
-        $outer = clone $this;
+        // parse's quotes as they were.
+        $restore = $this->quoteStateRestorer();
         try {
             $this->parseFragment($parent, $text, $sourceLine, $sourceLineMap, $sourceColumn, $endsLine, $segmentBreaks);
         } finally {
-            $this->restoreQuoteState($outer);
+            $restore();
         }
     }
 
-    private function restoreQuoteState(self $outer): void
+    /**
+     * A snapshot of the quote state; the returned closure puts it back. The parse replaces this state, never
+     * changes it in place, so copying the values is enough.
+     */
+    private function quoteStateRestorer(): Closure
     {
-        $this->singleQuoteOpener = $outer->singleQuoteOpener;
-        $this->singleQuoteOpen = $outer->singleQuoteOpen;
-        $this->demoteSingleQuote = $outer->demoteSingleQuote;
-        $this->doubleQuoteOpeners = $outer->doubleQuoteOpeners;
-        $this->explicitDoubleQuoteOpeners = $outer->explicitDoubleQuoteOpeners;
-        $this->explicitSingleQuoteDepths = $outer->explicitSingleQuoteDepths;
-        $this->explicitDoubleQuoteDepths = $outer->explicitDoubleQuoteDepths;
-        $this->singleQuoteOpeners = $outer->singleQuoteOpeners;
-        $this->apostropheNodes = $outer->apostropheNodes;
-        $this->plainCloseBracesAt = $outer->plainCloseBracesAt;
-        $this->plainCloseBraceText = $outer->plainCloseBraceText;
-        $this->lastQuoteEnd = $outer->lastQuoteEnd;
-        $this->lastQuoteContext = $outer->lastQuoteContext;
-        $this->quoteOpenerOrder = $outer->quoteOpenerOrder;
-        $this->quoteOpenerCount = $outer->quoteOpenerCount;
-        $this->liveQuoteOpeners = $outer->liveQuoteOpeners;
-        $this->explicitQuoteOpeners = $outer->explicitQuoteOpeners;
-        $this->quoteOpenerOffset = $outer->quoteOpenerOffset;
-        $this->syntheticOpeners = $outer->syntheticOpeners;
-        $this->quoteModel = $outer->quoteModel;
-        $this->bracketScanAt = $outer->bracketScanAt;
-        $this->lastBracketAt = $outer->lastBracketAt;
-        $this->bracketsDiverge = $outer->bracketsDiverge;
-        $this->djotQuoteNodes = $outer->djotQuoteNodes;
-        $this->djotSingleOpeners = $outer->djotSingleOpeners;
-        $this->rootText = $outer->rootText;
-        $this->fragmentPrecededBy = $outer->fragmentPrecededBy;
-        $this->lastQuoteNode = $outer->lastQuoteNode;
-        $this->lastQuoteFollowsDjot = $outer->lastQuoteFollowsDjot;
+        $singleQuoteOpener = $this->singleQuoteOpener;
+        $singleQuoteOpen = $this->singleQuoteOpen;
+        $demoteSingleQuote = $this->demoteSingleQuote;
+        $doubleQuoteOpeners = $this->doubleQuoteOpeners;
+        $explicitDoubleQuoteOpeners = $this->explicitDoubleQuoteOpeners;
+        $explicitSingleQuoteDepths = $this->explicitSingleQuoteDepths;
+        $explicitDoubleQuoteDepths = $this->explicitDoubleQuoteDepths;
+        $singleQuoteOpeners = $this->singleQuoteOpeners;
+        $apostropheNodes = $this->apostropheNodes;
+        $plainCloseBracesAt = $this->plainCloseBracesAt;
+        $plainCloseBraceText = $this->plainCloseBraceText;
+        $lastQuoteEnd = $this->lastQuoteEnd;
+        $lastQuoteContext = $this->lastQuoteContext;
+        $quoteOpenerOrder = $this->quoteOpenerOrder;
+        $quoteOpenerCount = $this->quoteOpenerCount;
+        $liveQuoteOpeners = $this->liveQuoteOpeners;
+        $explicitQuoteOpeners = $this->explicitQuoteOpeners;
+        $quoteOpenerOffset = $this->quoteOpenerOffset;
+        $syntheticOpeners = $this->syntheticOpeners;
+        $quoteModel = $this->quoteModel;
+        $bracketScanAt = $this->bracketScanAt;
+        $lastBracketAt = $this->lastBracketAt;
+        $bracketsDiverge = $this->bracketsDiverge;
+        $djotQuoteNodes = $this->djotQuoteNodes;
+        $djotSingleOpeners = $this->djotSingleOpeners;
+        $rootText = $this->rootText;
+        $fragmentPrecededBy = $this->fragmentPrecededBy;
+        $lastQuoteNode = $this->lastQuoteNode;
+        $lastQuoteFollowsDjot = $this->lastQuoteFollowsDjot;
+
+        return function () use (
+            $singleQuoteOpener,
+            $singleQuoteOpen,
+            $demoteSingleQuote,
+            $doubleQuoteOpeners,
+            $explicitDoubleQuoteOpeners,
+            $explicitSingleQuoteDepths,
+            $explicitDoubleQuoteDepths,
+            $singleQuoteOpeners,
+            $apostropheNodes,
+            $plainCloseBracesAt,
+            $plainCloseBraceText,
+            $lastQuoteEnd,
+            $lastQuoteContext,
+            $quoteOpenerOrder,
+            $quoteOpenerCount,
+            $liveQuoteOpeners,
+            $explicitQuoteOpeners,
+            $quoteOpenerOffset,
+            $syntheticOpeners,
+            $quoteModel,
+            $bracketScanAt,
+            $lastBracketAt,
+            $bracketsDiverge,
+            $djotQuoteNodes,
+            $djotSingleOpeners,
+            $rootText,
+            $fragmentPrecededBy,
+            $lastQuoteNode,
+            $lastQuoteFollowsDjot,
+        ): void {
+            $this->singleQuoteOpener = $singleQuoteOpener;
+            $this->singleQuoteOpen = $singleQuoteOpen;
+            $this->demoteSingleQuote = $demoteSingleQuote;
+            $this->doubleQuoteOpeners = $doubleQuoteOpeners;
+            $this->explicitDoubleQuoteOpeners = $explicitDoubleQuoteOpeners;
+            $this->explicitSingleQuoteDepths = $explicitSingleQuoteDepths;
+            $this->explicitDoubleQuoteDepths = $explicitDoubleQuoteDepths;
+            $this->singleQuoteOpeners = $singleQuoteOpeners;
+            $this->apostropheNodes = $apostropheNodes;
+            $this->plainCloseBracesAt = $plainCloseBracesAt;
+            $this->plainCloseBraceText = $plainCloseBraceText;
+            $this->lastQuoteEnd = $lastQuoteEnd;
+            $this->lastQuoteContext = $lastQuoteContext;
+            $this->quoteOpenerOrder = $quoteOpenerOrder;
+            $this->quoteOpenerCount = $quoteOpenerCount;
+            $this->liveQuoteOpeners = $liveQuoteOpeners;
+            $this->explicitQuoteOpeners = $explicitQuoteOpeners;
+            $this->quoteOpenerOffset = $quoteOpenerOffset;
+            $this->syntheticOpeners = $syntheticOpeners;
+            $this->quoteModel = $quoteModel;
+            $this->bracketScanAt = $bracketScanAt;
+            $this->lastBracketAt = $lastBracketAt;
+            $this->bracketsDiverge = $bracketsDiverge;
+            $this->djotQuoteNodes = $djotQuoteNodes;
+            $this->djotSingleOpeners = $djotSingleOpeners;
+            $this->rootText = $rootText;
+            $this->fragmentPrecededBy = $fragmentPrecededBy;
+            $this->lastQuoteNode = $lastQuoteNode;
+            $this->lastQuoteFollowsDjot = $lastQuoteFollowsDjot;
+        };
     }
 
     /**
@@ -679,9 +746,14 @@ class InlineParser
         foreach ($this->djotSingleOpeners as $opener) {
             $opener->setContent($this->apostrophe);
         }
+        // Quote nodes hold their parents, so none is kept past the parse.
         $this->djotSingleOpeners = [];
         $this->liveQuoteOpeners = ['"' => [], "'" => []];
         $this->explicitQuoteOpeners = ['"' => [], "'" => []];
+        $this->singleQuoteOpeners = [];
+        $this->singleQuoteOpener = null;
+        $this->doubleQuoteOpeners = [];
+        $this->explicitDoubleQuoteOpeners = [];
         $this->rootText = '';
         $this->lastQuoteNode = null;
         if ($this->blockParser->getAbbreviations() !== []) {
@@ -2678,6 +2750,12 @@ class InlineParser
                 default => $quote === '"' ? $this->openDoubleQuote : $this->apostrophe,
             };
         }
+        // A single quote region the rule closed is over for the heuristics too, so a later `'word` opens again.
+        $closesRegion = $djotRule && $djotCloser !== null && $djotCloser === $this->singleQuoteOpener;
+        if ($closesRegion) {
+            $this->singleQuoteOpen = false;
+            $this->singleQuoteOpener = null;
+        }
         $this->flushText($parent, $buffer, true);
         $buffer = '';
         $node = new Text($glyph);
@@ -2745,7 +2823,7 @@ class InlineParser
         if ($this->blockParser->getAbbreviations() !== []) {
             $this->abbreviationSegments[$node] = $this->abbreviationRun;
         }
-        if ($quote === "'" && $opening && !$apostrophe && !$this->singleQuoteOpen) {
+        if ($quote === "'" && $opening && !$apostrophe && !$this->singleQuoteOpen && !$closesRegion) {
             $this->singleQuoteOpen = true;
             $this->singleQuoteOpener = $node;
             $this->demoteSingleQuote = $forced === null && $alnum($next)
@@ -2803,8 +2881,14 @@ class InlineParser
         if (!$this->quoteModel || $this->bracketsDiverge) {
             return;
         }
-        for ($at = $from + strcspn($text, ']', $from, $to - $from); $at < $to; $at += 1 + strcspn($text, ']', $at + 1, $to - $at - 1)) {
-            if (str_contains('([{', $text[$at + 1] ?? ' ')) {
+        // `[` and `{` end a plain run, so only its last `]` can come before them; look at the `(` inside it.
+        if ($text[$to - 1] === ']' && str_contains('([{', $text[$to] ?? ' ')) {
+            $this->bracketsDiverge = true;
+
+            return;
+        }
+        for ($at = $from + 1 + strcspn($text, '(', $from + 1, $to - $from - 1); $at < $to; $at += 1 + strcspn($text, '(', $at + 1, $to - $at - 1)) {
+            if ($text[$at - 1] === ']') {
                 $this->bracketsDiverge = true;
 
                 return;

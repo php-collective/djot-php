@@ -89,6 +89,7 @@ class SmartQuoteAfterColonTest extends TestCase
             'quote in a reference label' => ['"See [foo][12"] model:"wide" and more...', 'model:“wide”'],
             'literal reference brackets' => ['[a "b ][ x:"c"', 'x:“c”'],
             'literal footnote bracket' => ['[^a "b x:"c"', 'x:“c”'],
+            'literal destination opener in plain text' => ['"a ](b x:"c"', 'x:“c”'],
             // A colon quote never rewrites a braced run, so these keep the heuristics.
             'braced run closing an outer quote' => ['a "b {"""""} x:"c x:"d e', '<p>a “b “”“”“ x:“c x:“d e</p>'],
             'braced run leaving several openers' => ['a "b {""""""} x:"c x:"d x:"e f', '<p>a “b “”“”“” x:“c x:“d x:“e f</p>'],
@@ -138,6 +139,7 @@ class SmartQuoteAfterColonTest extends TestCase
             'outer quotes around the callback' => ['key:"\'123 @inner', 'inner', "<p>key:“’123 <span>inner</span></p>\n"],
             'colon quote in the callback' => ['Test @inner', "'Note:'", "<p>Test <span>‘Note:’</span></p>\n"],
             'two colon quotes in the callback' => ['Test @inner', "'Hello:' was 'Tip:'", "<p>Test <span>‘Hello:’ was ‘Tip:’</span></p>\n"],
+            'quotes on both sides of the callback' => ["'Note:' @inner 'word'", 'hello', "<p>‘Note:’ <span>hello</span> ‘word’</p>\n"],
         ];
     }
 
@@ -261,11 +263,41 @@ class SmartQuoteAfterColonTest extends TestCase
     public function testParsedDocumentIsNotRetainedByTheParser(): void
     {
         $converter = new DjotConverter();
-        $document = $converter->parse("\"a\" key:\"b\" 'c' x:'d'\n");
-        $reference = WeakReference::create($document);
-        unset($document);
-        gc_collect_cycles();
+        $converter->getParser()->getInlineParser()->addInlinePattern(
+            '/@inner/',
+            static function (string $match, array $groups, InlineParser $parser): Span {
+                $span = new Span();
+                $parser->parse($span, "'hello");
 
-        self::assertNull($reference->get());
+                return $span;
+            },
+        );
+        foreach (["\"a\" key:\"b\" 'c' x:'d'\n", "'a key:\"b @inner 'c \"d\n"] as $source) {
+            $document = $converter->parse($source);
+            $reference = WeakReference::create($document);
+            unset($document);
+            gc_collect_cycles();
+
+            self::assertNull($reference->get(), $source);
+        }
+    }
+
+    public function testNestedParseNeedsNoCloneOfTheParser(): void
+    {
+        $parser = new class (new BlockParser()) extends InlineParser {
+            private function __clone(): void
+            {
+            }
+        };
+        $parser->addInlinePattern('/@inner/', static function (string $match, array $groups, InlineParser $parser): Span {
+            $span = new Span();
+            $parser->parse($span, 'inner');
+
+            return $span;
+        });
+        $paragraph = new Paragraph();
+        $parser->parse($paragraph, 'a @inner');
+
+        $this->assertStringContainsString('<span>inner</span>', (new HtmlRenderer())->renderNodeFragment($paragraph));
     }
 }
