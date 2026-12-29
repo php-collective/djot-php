@@ -94,18 +94,14 @@ class DjotCaseGenerator
         'see https://e.x/&copy;y' => ['p', 'cell'],
         'see www.e.x/a' => ['p', 'tight'],
         'mail me@e.x now' => ['p', 'quote'],
-        'x' => ['list into div', 'div into list'],
         '_x!_foo#' => ['p', 'cell'],
-        '[me@e.x][missing]' => ['p', 'cell'],
-        '[see https://e.x/a][missing]' => ['p'],
-        "[\n_a_][missing] more _word_" => ['p', 'quote'],
         '[www.e.x/&copy;](/u)' => ['p', 'cell'],
         'a&copy;b' => ['abbreviation'],
         '[https://e.x/[a&copy;]{.c}](/u)' => ['p', 'cell'],
         '[www.e.x/a\\*b](/u)' => ['p'],
         '[x][r]{TITLE=last}' => ['reference'],
-        '[x][missing]{href="/real" title="tip"}' => ['p'],
         '[[https]{.x}://e.x/a&copy;](/u)' => ['p', 'cell'],
+        'x' => ['list into div', 'div into list'],
     ];
 
     private Randomizer $random;

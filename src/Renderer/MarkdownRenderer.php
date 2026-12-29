@@ -279,7 +279,7 @@ class MarkdownRenderer implements RendererInterface
             // A reference without a note is escaped, so no note label can capture it.
             $node instanceof FootnoteRef => isset($this->footnoteLabels[$node->getLabel()])
                 ? '[^' . $this->footnoteLabel($node->getLabel()) . ']'
-                : '\\[^' . $this->escapeText($node->getLabel()) . ']',
+                : '\\[^' . $this->escapeText($node->getLabel()) . '\\]',
             $node instanceof RawInline => $this->renderRawInline($node),
             default => $this->renderChildren($node),
         };
@@ -309,7 +309,8 @@ class MarkdownRenderer implements RendererInterface
             $piece = $this->renderNode($child);
             if ($child instanceof ListBlock || $child instanceof Div) {
                 $listMarker = $this->renderedListMarker;
-            } elseif ($piece !== '') {
+            } elseif (trim($piece) !== '') {
+                // A block that renders only whitespace adds nothing between two lists.
                 $listMarker = null;
             }
             // render() strips control characters (CR included); strip them here so the edge counts match the result.
@@ -544,7 +545,6 @@ class MarkdownRenderer implements RendererInterface
             if ($child instanceof TableRow) {
                 $cells = [];
                 $alignmentsOfRow = [];
-                $spanned = false;
 
                 foreach ($child->getChildren() as $cell) {
                     if ($cell instanceof TableCell) {
@@ -558,13 +558,12 @@ class MarkdownRenderer implements RendererInterface
                         // GFM has no spans: a spanned column becomes an empty cell, so later cells keep their column.
                         for ($span = 1; $span < $cell->getColspan(); $span++) {
                             $cells[] = '';
-                            $spanned = true;
                         }
                     }
                 }
 
                 $width = max($width, count($cells));
-                $rowAlignments[] = [$child->isHeader(), $alignmentsOfRow, $spanned];
+                $rowAlignments[] = [$child->isHeader(), $alignmentsOfRow];
                 if ($child->isHeader()) {
                     $headerRow = $cells;
                 } else {
@@ -578,7 +577,7 @@ class MarkdownRenderer implements RendererInterface
             // GFM needs one separator cell per header cell and drops body cells past the header width.
             $output .= '| ' . implode(' | ', array_pad($headerRow, $width, '')) . ' |' . "\n";
 
-            $alignments = $this->columnAlignments($rowAlignments, $width);
+            $alignments = $this->columnAlignments($rowAlignments);
             $separators = [];
             for ($index = 0; $index < $width; $index++) {
                 $separators[] = match ($alignments[$index] ?? null) {
@@ -597,32 +596,27 @@ class MarkdownRenderer implements RendererInterface
     }
 
     /**
-     * Column alignments for the separator row. Only in a row without spans that
-     * fills every column is a cell index also its column; without such a row the
-     * body rows' cell indexes are used.
+     * Column alignments for the separator row, by cell index as the parser assigns
+     * them: the first body row that has a cell at an index sets it, the header fills
+     * indexes no body row has.
      *
-     * @param list<array{bool, list<string>, bool}> $rows Header flag, alignment per cell index, has a colspan
-     * @param int $width
+     * @param list<array{bool, list<string>}> $rows Header flag, alignment per cell index
      *
      * @return array<int, string>
      */
-    private function columnAlignments(array $rows, int $width): array
+    private function columnAlignments(array $rows): array
     {
-        $fallback = [];
-        foreach ([false, true] as $header) {
-            foreach ($rows as [$isHeader, $alignments, $spanned]) {
-                if ($isHeader === $header && !$spanned && count($alignments) === $width) {
-                    return $alignments;
-                }
-            }
-        }
+        $body = [];
+        $header = [];
         foreach ($rows as [$isHeader, $alignments]) {
-            if (!$isHeader) {
-                $fallback += $alignments;
+            if ($isHeader) {
+                $header += $alignments;
+            } else {
+                $body += $alignments;
             }
         }
 
-        return $fallback;
+        return $body + $header;
     }
 
     protected function renderLineBlock(LineBlock $node): string
@@ -924,21 +918,6 @@ class MarkdownRenderer implements RendererInterface
 
     protected function renderLink(Link $node): string
     {
-        // An undefined reference has no href, which only raw HTML can express. Its
-        // text is not link text in Markdown, so it gets the ordinary text escaping.
-        // As in HtmlRenderer, an authored href stands in for a missing destination.
-        $destination = $node->getDestination() ?? $node->getFoldedAttribute('href');
-        if ($destination === null && !$node instanceof Mention) {
-            $text = $this->renderChildren($node);
-            $title = $this->title($node);
-            $opener = '<a' . ($title === null ? '' : ' title="' . htmlspecialchars($title, ENT_QUOTES, 'UTF-8') . '"') . '>';
-            // `<a>` alone on its line would open an HTML block; the empty comment keeps it inline.
-            if (preg_match('/^[ \t]*\n/', $text) === 1) {
-                $opener .= '<!-- -->';
-            }
-
-            return $opener . $text . '</a>';
-        }
         $outerGuard = $this->guardLinkText;
         $plain = '';
         $this->guardLinkText = $this->hasEscapedText($node, $plain) && preg_match('/:\/\/|www\./i', $plain) === 1;
@@ -949,12 +928,15 @@ class MarkdownRenderer implements RendererInterface
             $this->linkDepth--;
             $this->guardLinkText = $outerGuard;
         }
-        $url = UrlSafety::sanitize($destination ?? '');
+        $url = UrlSafety::sanitize($node->getDestination() ?? '');
 
         if ($url === '' && $node instanceof Mention) {
             $prefix = $node->getKind() === Mention::KIND_TAG ? '#' : '@';
 
             return $prefix . $node->getName();
+        }
+        if ($node->getDestination() === null) {
+            return '[' . $text . ']()';
         }
 
         return '[' . $text . '](' . $this->destination($url, $this->title($node)) . ')';

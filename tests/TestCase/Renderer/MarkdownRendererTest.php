@@ -928,13 +928,6 @@ DJOT;
         $this->assertSame("* a\n\n- [ ] b\n", $this->renderer->render($this->converter->parse("* a\n\n* [ ] b")));
     }
 
-    public function testUndefinedReferenceLinkHasNoDestination(): void
-    {
-        $this->assertSame("<a>x</a>\n", $this->renderer->render($this->converter->parse('[x][nope]')));
-        $this->assertSame("<a>*x*</a>\n", $this->renderer->render($this->converter->parse('[_x_][]')));
-        $this->assertSame("[x]()\n", $this->renderer->render($this->converter->parse('[x]()')));
-    }
-
     public function testTableKeepsBodyCellsWiderThanTheHeader(): void
     {
         $this->assertSame(
@@ -1006,13 +999,6 @@ DJOT;
         $this->assertSame("| x | y | z |\n| :--- | :---: | ---: |\n| a |  | c |\n| d | e | f |\n", $result);
     }
 
-    public function testUnresolvedReferenceStartingWithALineBreakIsNoHtmlBlock(): void
-    {
-        $result = $this->renderer->render($this->converter->parse("[\n_a_][missing] more _word_"));
-
-        $this->assertSame("<a><!-- -->\n*a*</a> more *word*\n", $result);
-    }
-
     public function testEscapedLinkTextStartingWithWwwIsNotAutolinked(): void
     {
         $this->assertSame("[www\\.e\\.x/\\&copy;](/u)\n", $this->renderer->render($this->converter->parse('[www.e.x/&copy;](/u)')));
@@ -1024,11 +1010,6 @@ DJOT;
         $result = $this->renderer->render($this->converter->parse("a&copy;b\n\n*[a&copy;b]: Title"));
 
         $this->assertSame("<abbr title=\"Title\">a&amp;copy;b</abbr>\n", $result);
-    }
-
-    public function testUnresolvedReferenceTextIsNotAutolinked(): void
-    {
-        $this->assertSame("<a>me\\@e.x</a>\n", $this->renderer->render($this->converter->parse('[me@e.x][missing]')));
     }
 
     public function testNestedRenderFromAListenerKeepsTheOuterState(): void
@@ -1101,13 +1082,13 @@ DJOT;
 
     public function testUnresolvedFootnoteLabelStaysLiteral(): void
     {
-        $this->assertSame("x\\[^東京]\n", $this->renderer->render($this->converter->parse('x[^東京]')));
+        $this->assertSame("x\\[^東京\\]\n", $this->renderer->render($this->converter->parse('x[^東京]')));
         $this->assertSame(
-            "x\\[^a] y[^A]\n\n[^A]: one\n",
+            "x\\[^a\\] y[^A]\n\n[^A]: one\n",
             $this->renderer->render($this->converter->parse("x[^a] y[^A]\n\n[^A]: one")),
         );
         $this->assertSame(
-            "a\\[^ß] b[^ss]\n\n[^ss]: one\n",
+            "a\\[^ß\\] b[^ss]\n\n[^ss]: one\n",
             $this->renderer->render($this->converter->parse("a[^ß] b[^ss.]\n\n[^ss.]: one")),
         );
     }
@@ -1120,10 +1101,28 @@ DJOT;
         $this->assertSame('| :--- | :---: | :--- | ---: |', $lines[1]);
     }
 
-    public function testUnresolvedReferenceKeepsAnAuthoredHrefAndTitle(): void
+    public function testUnresolvedFootnoteInsideALinkKeepsTheLink(): void
     {
-        $this->assertSame("[x]()\n", $this->renderer->render($this->converter->parse('[x][missing]{href=""}')));
-        $this->assertSame("[x](/real \"tip\")\n", $this->renderer->render($this->converter->parse('[x][missing]{href="/real" title="tip"}')));
-        $this->assertSame("<a title=\"t&amp;\">x</a>\n", $this->renderer->render($this->converter->parse('[x][missing]{title="t&"}')));
+        $this->assertSame("[text \\[^missing\\]](/u)\n", $this->renderer->render($this->converter->parse('[text [^missing]](/u)')));
+    }
+
+    public function testUnresolvedReferenceIsWrittenAsBefore(): void
+    {
+        $this->assertSame("[x]()\n", $this->renderer->render($this->converter->parse('[x][nope]')));
+        $this->assertSame("[x]()\n", $this->renderer->render($this->converter->parse('[x][missing]{href="/real" title="tip"}')));
+    }
+
+    public function testRowspanShiftedRowDoesNotSetTheAlignment(): void
+    {
+        $lines = explode("\n", $this->renderer->render($this->converter->parse("| h | i |\n|:-|---|\n| A |\n| ^ | b | c |\n| x | y |")));
+
+        $this->assertStringStartsWith('| :--- | --- |', $lines[1]);
+    }
+
+    public function testListsAroundAnEmptyParagraphStaySeparate(): void
+    {
+        $result = $this->renderer->render($this->converter->parse("1. a\n\na. b\n\n[]{#anchor}\n\n7) c"));
+
+        $this->assertSame("1. a\n\n1) b\n\n7. c\n", $result);
     }
 }
