@@ -418,6 +418,7 @@ class InlineParser
      * @param list<int>|null $sourceLineMap Original source line for each line in $text
      * @param int|null $sourceColumn Authored column where the first line starts
      * @param bool $endsLine False when the text ends before a delimiter on the same line (table cell)
+     * @param list<int>|null $segmentBreaks Offsets of the joining spaces that stand for line breaks (table continuation rows)
      */
     public function parse(
         Node $parent,
@@ -426,6 +427,7 @@ class InlineParser
         ?array $sourceLineMap = null,
         ?int $sourceColumn = null,
         bool $endsLine = true,
+        ?array $segmentBreaks = null,
     ): void {
         $this->textEndsLine = $endsLine;
         $this->abbreviationSegments = new WeakMap();
@@ -451,17 +453,28 @@ class InlineParser
                 $sourceLineMap = null;
             }
             $this->sourceText = $text;
-            $this->sourceTextLines = explode("\n", $text);
-            $this->lineBreakOffsets = [];
             $this->warningLineIndex = 0;
-            $offset = 0;
-            foreach ($this->sourceTextLines as $line) {
-                $offset += strlen($line);
-                $this->lineBreakOffsets[] = $offset++;
+            if ($segmentBreaks) {
+                $this->sourceTextLines = [];
+                $previous = 0;
+                foreach ($segmentBreaks as $break) {
+                    $this->sourceTextLines[] = substr($text, $previous, $break - $previous);
+                    $previous = $break + 1;
+                }
+                $this->sourceTextLines[] = substr($text, $previous);
+                $this->lineBreakOffsets = $segmentBreaks;
+            } else {
+                $this->sourceTextLines = explode("\n", $text);
+                $this->lineBreakOffsets = [];
+                $offset = 0;
+                foreach ($this->sourceTextLines as $line) {
+                    $offset += strlen($line);
+                    $this->lineBreakOffsets[] = $offset++;
+                }
+                array_pop($this->lineBreakOffsets);
             }
-            array_pop($this->lineBreakOffsets);
             $mappedStart = $sourceLine + ($sourceLineMap === null ? $this->blockParser->getLineOffset() : 0);
-            $this->sourceLineMap = $sourceLineMap ?? range($mappedStart, $mappedStart + substr_count($text, "\n"));
+            $this->sourceLineMap = $sourceLineMap ?? range($mappedStart, $mappedStart + count($this->sourceTextLines) - 1);
             $this->sourceColumnMap = [];
             foreach ($this->sourceTextLines as $index => $line) {
                 $this->sourceColumnMap[] = $index === 0 && $sourceColumn !== null
