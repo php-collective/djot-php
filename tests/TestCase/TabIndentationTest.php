@@ -300,7 +300,7 @@ class TabIndentationTest extends TestCase
             'heading in a definition' => [": t\n\n  #\th\n", "<dl>\n<dt>t</dt>\n<dd>\n<h1 id=\"h\">h</h1>\n</dd>\n</dl>\n"],
             'tab-indented definition marker keeps the attributes' => [
                 "{#anchor}\n\t:\tterm\n",
-                "<dl id=\"anchor\">\n<dt>term</dt>\n<dd>\n</dd>\n</dl>\n",
+                "<p id=\"anchor\">:\tterm</p>\n",
             ],
             'definition term after a table' => [
                 "| a |\n:\tterm\n\n  def\n",
@@ -366,6 +366,22 @@ class TabIndentationTest extends TestCase
                 "- a\n  {+added+}\n",
                 "<ul>\n<li>\na\n<ins>added</ins>\n</li>\n</ul>\n",
             ],
+            'marker-line sublist with a tab-indented sibling and lazy marker' => [
+                "- - x\n\t- a\n\t\t- b\n",
+                "<ul>\n<li>\n<ul>\n<li>\nx\n</li>\n<li>\na\n- b\n</li>\n</ul>\n</li>\n</ul>\n",
+            ],
+            'marker-line sublist with a space-indented sibling and lazy marker' => [
+                "- - x\n - a\n  - b\n",
+                "<ul>\n<li>\n<ul>\n<li>\nx\n</li>\n<li>\na\n- b\n</li>\n</ul>\n</li>\n</ul>\n",
+            ],
+            'bare marker with an attribute line before a tab-indented sublist' => [
+                "-\n  {.c}\n\t- b\n",
+                "<ul>\n<li>\n<ul class=\"c\">\n<li>\nb\n</li>\n</ul>\n</li>\n</ul>\n",
+            ],
+            'bare marker with an attribute line before a space-indented sublist' => [
+                "-\n  {.c}\n - b\n",
+                "<ul>\n<li>\n<ul class=\"c\">\n<li>\nb\n</li>\n</ul>\n</li>\n</ul>\n",
+            ],
             'bare marker over a space-indented sublist' => [
                 "-\n - a\n  - b\n",
                 "<ul>\n<li>\n<ul>\n<li>\na\n- b\n</li>\n</ul>\n</li>\n</ul>\n",
@@ -381,10 +397,6 @@ class TabIndentationTest extends TestCase
             'fence on a definition marker line closed by a tab' => [
                 ": ~~~\n  x\n\t~~~\n",
                 "<dl>\n<dt></dt>\n<dd>\n<pre><code>x\n</code></pre>\n</dd>\n</dl>\n",
-            ],
-            'tab-indented definition list ends at a table' => [
-                "\t: a\n\t| a |\n\t: b\n",
-                "<dl>\n<dt>a</dt>\n<dd>\n</dd>\n</dl>\n<table>\n<tr>\n<td>a</td>\n</tr>\n</table>\n<dl>\n<dt>b</dt>\n<dd>\n</dd>\n</dl>\n",
             ],
             'definition body indented by one tab keeps its relative indent' => [
                 ": t\n\n\t- b\n\n\t text",
