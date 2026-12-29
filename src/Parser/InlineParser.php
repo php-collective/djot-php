@@ -109,11 +109,6 @@ class InlineParser
      */
     protected ?int $tableCellFrame = null;
 
-    /**
-     * Text the claimed table cell's offsets hold for, until the first parseInlinesImpl() call checks it.
-     */
-    protected ?string $tableCellText = null;
-
     protected int $textOrigin = 0;
 
     /**
@@ -486,10 +481,9 @@ class InlineParser
             $mappedStart = $sourceLine + ($sourceLineMap === null ? $this->blockParser->getLineOffset() : 0);
             $this->sourceLineMap = $sourceLineMap ?? range($mappedStart, $mappedStart + count($this->sourceTextLines) - 1);
             $this->sourceColumnMap = [];
-            // An explicit column belongs to the caller, not to the table cell.
-            $cell = $sourceColumn === null ? $this->blockParser->claimTableCellFrame($text) : null;
+            // An explicit column belongs to the caller, and a subclass may rewrite the text; both keep the search.
+            $cell = $sourceColumn === null && static::class === self::class ? $this->blockParser->claimTableCellFrame($text) : null;
             $this->tableCellFrame = $cell[0] ?? null;
-            $this->tableCellText = $cell === null ? null : $text;
             foreach ($this->sourceTextLines as $index => $line) {
                 $mappedLine = $this->sourceLineMap[$index] ?? $mappedStart;
                 $this->sourceColumnMap[] = $cell[1][$mappedLine] ?? ($index === 0 && $sourceColumn !== null
@@ -624,7 +618,6 @@ class InlineParser
             'sourceLineMap' => $this->sourceLineMap,
             'sourceColumnMap' => $this->sourceColumnMap,
             'tableCellFrame' => $this->tableCellFrame,
-            'tableCellText' => $this->tableCellText,
         ];
     }
 
@@ -692,17 +685,6 @@ class InlineParser
 
     protected function parseInlinesImpl(Node $parent, string $text): void
     {
-        if ($this->tableCellText !== null) {
-            // A subclass that rewrites the text before parsing keeps the marker search.
-            if ($text !== $this->tableCellText) {
-                $this->tableCellFrame = null;
-                $this->sourceColumnMap = [];
-                foreach ($this->sourceTextLines as $index => $line) {
-                    $this->sourceColumnMap[] = $this->blockParser->sourceColumn($this->sourceLineMap[$index] ?? $this->currentLine, $line, 1);
-                }
-            }
-            $this->tableCellText = null;
-        }
         $length = strlen($text);
         $pos = 0;
         $textBuffer = '';

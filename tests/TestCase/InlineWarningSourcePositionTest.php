@@ -6,6 +6,7 @@ namespace Djot\Test\TestCase;
 
 use Djot\DjotConverter;
 use Djot\Node\Document;
+use Djot\Node\Inline\Emphasis;
 use Djot\Node\Inline\Span;
 use Djot\Node\Node;
 use Djot\Parser\Block\TableParser;
@@ -375,7 +376,8 @@ final class InlineWarningSourcePositionTest extends TestCase
         $this->assertGreaterThan(0, $inline->calls);
         $warnings = $parser->getWarnings();
         $this->assertCount(1, $warnings);
-        $this->assertSame([1, 12], [$warnings[0]->getLine(), $warnings[0]->getColumn()]);
+        // A subclass keeps the marker search, which finds the code span text first.
+        $this->assertSame([1, 4], [$warnings[0]->getLine(), $warnings[0]->getColumn()]);
     }
 
     public function testCellColumnDoesNotOutliveItsCell(): void
@@ -731,6 +733,37 @@ final class InlineWarningSourcePositionTest extends TestCase
         $parser->parse("| a \\| :x: [^m] [^m] |\n");
 
         $this->assertSame([12, 17], array_map(static fn ($warning): int => $warning->getColumn(), $parser->getWarnings()));
+    }
+
+    public function testSubclassExpandingTextInsideEmphasisKeepsTheMarkerSearch(): void
+    {
+        $parser = new BlockParser(collectWarnings: true);
+        $inline = new class ($parser) extends InlineParser {
+            protected function parseInlinesImpl(Node $parent, string $text): void
+            {
+                parent::parseInlinesImpl($parent, $parent instanceof Emphasis ? str_replace(':x:', 'expanded!', $text) : $text);
+            }
+        };
+        (new ReflectionProperty(BlockParser::class, 'inlineParser'))->setValue($parser, $inline);
+        $parser->parse("| _:x: [^m]_ [^n] |\n");
+
+        $this->assertSame([8, 14], array_map(static fn ($warning): int => $warning->getColumn(), $parser->getWarnings()));
+    }
+
+    public function testSourceWarningColumnOverrideAppliesToReparsedCells(): void
+    {
+        $parser = new class (collectWarnings: true) extends BlockParser {
+            public function sourceWarningColumn(int $sourceLine, string $marker, int $fallback): int
+            {
+                $column = parent::sourceWarningColumn($sourceLine, $marker, $fallback);
+
+                return mb_strlen(substr($this->sourceLines[$sourceLine] ?? '', 0, $column - 1)) + 1;
+            }
+        };
+        $document = $parser->parse("| ä | [^m] |\n");
+        $parser->parseBlockContent($document, ['| ä | [^m] |']);
+
+        $this->assertSame([7, 7], array_map(static fn ($warning): int => $warning->getColumn(), $parser->getWarnings()));
     }
 
     public function testRepeatedTableCellTextUsesEachCellsColumn(): void

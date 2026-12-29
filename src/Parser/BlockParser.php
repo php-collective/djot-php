@@ -41,6 +41,7 @@ use Djot\Parser\Utility\IndentationHelper;
 use Djot\Renderer\HeadingIdTracker;
 use Djot\Util\CycleCollection;
 use Djot\Util\StringUtil;
+use ReflectionMethod;
 
 /**
  * Block-level parser for Djot
@@ -221,14 +222,19 @@ class BlockParser
      * Saved and restored around each cell parse, so a nested parse never sees an outer cell.
      *
      * Lines where a warning fell back to the marker search keep that search. Each start also
-     * holds where the cell ends, and columns caches each line's results by fallback column,
+     * holds where the cell ends, and columns caches each line's results by fallback column and marker,
      * so a position visited twice gets the same column without moving the search on.
      *
-     * @var array{id: int, text: string, starts: array<int, array{int, int, int}>, walk: array<int, array{int, int, int, int}>, claimed: bool, searched: array<int, true>, columns: array<int, array<int, int>>}|null
+     * @var array{id: int, text: string, starts: array<int, array{int, int, int}>, walk: array<int, array{int, int, int, int}>, claimed: bool, searched: array<int, true>, columns: array<int, array<string, int>>}|null
      */
     protected ?array $tableCellFrame = null;
 
     protected int $tableCellFrameIds = 0;
+
+    /**
+     * Whether sourceWarningColumn() is this class's own, resolved on first use.
+     */
+    private ?bool $defaultWarningColumns = null;
 
     /**
      * Custom block patterns: array of [pattern => callback]
@@ -4292,7 +4298,7 @@ class BlockParser
             $rowAttributes = $this->tableParser->extractRowAttributes($currentLine);
 
             // A subclass that splits cells its own way keeps the row search for warning columns.
-            $exactColumns = $this->collectWarnings && $this->tableParser->usesDefaultCellSplitting();
+            $exactColumns = $this->collectWarnings && $this->tableParser->usesDefaultCellSplitting() && $this->usesDefaultWarningColumns();
             // Parse cells with their attributes
             $cellsWithAttrs = $exactColumns
                 ? $this->tableParser->parseTableCellsWithPositions($currentLine)
@@ -6042,6 +6048,17 @@ class BlockParser
     }
 
     /**
+     * Exact table cell columns need this class's own warning search and InlineParser itself;
+     * with any subclass or override, warnings keep the marker search.
+     */
+    private function usesDefaultWarningColumns(): bool
+    {
+        $this->defaultWarningColumns ??= (new ReflectionMethod($this, 'sourceWarningColumn'))->getDeclaringClass()->getName() === self::class;
+
+        return $this->defaultWarningColumns && $this->inlineParser::class === InlineParser::class;
+    }
+
+    /**
      * The table cell about to be parsed, for the inline parse of exactly its text: its id
      * and, per source line, the authored column where it starts.
      *
@@ -6088,8 +6105,9 @@ class BlockParser
         if (($this->tableCellFrame['id'] ?? null) !== $frameId || !isset($this->tableCellFrame['starts'][$sourceLine])) {
             return $this->sourceWarningColumn($sourceLine, $marker, $fallback);
         }
-        if (isset($this->tableCellFrame['columns'][$sourceLine][$fallback])) {
-            return $this->tableCellFrame['columns'][$sourceLine][$fallback];
+        $key = $fallback . ':' . $marker;
+        if (isset($this->tableCellFrame['columns'][$sourceLine][$key])) {
+            return $this->tableCellFrame['columns'][$sourceLine][$key];
         }
         $offset = $this->tableCellSourceOffset($sourceLine, $fallback - 1);
         $authored = isset($this->tableCellFrame['searched'][$sourceLine]) || $offset < ($this->warningColumnCursors[$sourceLine] ?? 0)
@@ -6106,7 +6124,7 @@ class BlockParser
         } else {
             $column = $this->sourceWarningColumn($sourceLine, $authored, $offset + 1);
         }
-        $this->tableCellFrame['columns'][$sourceLine][$fallback] = $column;
+        $this->tableCellFrame['columns'][$sourceLine][$key] = $column;
 
         return $column;
     }
