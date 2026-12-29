@@ -1099,7 +1099,11 @@ class MarkdownToDjot
             $runs[strlen($run)][] = $at;
         }
         $next = [];
-        if ($offset === 0 && preg_match('/^( {0,3}\[)(?!\^)([^\]`]*`[^\]]*)\]:/', $line, $match) === 1) {
+        if (
+            $offset === 0
+            && preg_match('/^( {0,3}\[)(?!\^)((?:\\\\[^\]]|[^\[\]\\\\])*+)\]:/', $line, $match) === 1
+            && str_contains($match[2], '`')
+        ) {
             // The label of a definition stays as written, like the label of its references.
             $offset = strlen($match[0]) - 2;
             $result = $match[1] . $protect('PROTECTED', $match[2], $match[2]);
