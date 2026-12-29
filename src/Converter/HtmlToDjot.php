@@ -1883,7 +1883,8 @@ class HtmlToDjot
                 continue;
             }
             foreach ($child->childNodes as $liChild) {
-                if ($liChild instanceof DOMElement && strtolower($liChild->tagName) === 'p') {
+                // A tight item renders an attributed paragraph as `<p>` too.
+                if ($liChild instanceof DOMElement && strtolower($liChild->tagName) === 'p' && $this->formatBlockAttributes($liChild) === '') {
                     return true;
                 }
             }
@@ -2704,6 +2705,9 @@ class HtmlToDjot
         // (and an untrusted parent keeps ignoring them).
         $converter = new self($this->trustedRoundTrip);
         $converter->preserveTextWhitespace = true;
+        // Held code blocks go into this converter's store, restored with the rest.
+        $converter->codeBlocks = &$this->codeBlocks;
+        $converter->codeBlockNonce = $this->codeBlockNonce;
 
         $doc = $this->loadHtml('<?xml encoding="UTF-8"><span>', $html, '</span>');
 
@@ -3047,11 +3051,20 @@ class HtmlToDjot
         return strpbrk($alt, '[]\\') !== false;
     }
 
+    /**
+     * The first line and the rest are held apart, so the rest sits on its own line
+     * and takes the continuation indent, not a list marker or footnote label.
+     */
     protected function holdCodeBlock(string $content): string
     {
-        $this->codeBlocks[] = $content;
+        $parts = explode("\n", $content, 2);
+        $held = [];
+        foreach ($parts as $part) {
+            $this->codeBlocks[] = $part;
+            $held[] = "\x01" . $this->codeBlockNonce . (count($this->codeBlocks) - 1) . "\x01";
+        }
 
-        return "\x01" . $this->codeBlockNonce . (count($this->codeBlocks) - 1) . "\x01";
+        return implode("\n", $held);
     }
 
     /**

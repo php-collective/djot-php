@@ -352,6 +352,56 @@ class HtmlToDjotRoundTripFixesTest extends TestCase
         );
     }
 
+    /**
+     * @return array<string, array{string, bool, int, list<string>}>
+     */
+    public static function codeBlockFirstInContainerCases(): array
+    {
+        $list = "- ```\n  x\n  y\n  ```\n- b\n";
+        $footnote = "a[^1]\n\n[^1]: ```\n    x\n    y\n    ```\n\n    more\n";
+
+        return [
+            'list item, trusted' => [$list, true, 2, ['<pre><code>x' . "\n" . 'y' . "\n" . '</code></pre>', '<p>b</p>']],
+            'list item, plain' => [$list, false, 2, ['<pre><code>x' . "\n" . 'y' . "\n" . '</code></pre>', '<p>b</p>']],
+            'footnote, trusted' => [$footnote, true, 1, ['<pre><code>  x' . "\n" . '  y' . "\n" . '</code></pre>', '<p>more']],
+            'footnote, plain' => [$footnote, false, 1, ['<pre><code>  x' . "\n" . '  y' . "\n" . '</code></pre>', '<p>more']],
+        ];
+    }
+
+    /**
+     * @param string $source
+     * @param bool $trusted
+     * @param int $items
+     * @param list<string> $expected
+     */
+    #[DataProvider('codeBlockFirstInContainerCases')]
+    public function testCodeBlockFirstInContainer(string $source, bool $trusted, int $items, array $expected): void
+    {
+        $html = (new DjotConverter(roundTripMode: true))->convert($source);
+        $rendered = (new DjotConverter())->convert((new HtmlToDjot($trusted))->convert($html));
+
+        $this->assertSame($items, substr_count($rendered, '<li'));
+        foreach ($expected as $fragment) {
+            $this->assertStringContainsString($fragment, $rendered);
+        }
+    }
+
+    public function testCodeBlockInInlineFootnoteIsRestored(): void
+    {
+        $html = '<p>x<a href="#" data-djot-inline-footnote-html="&lt;pre&gt;&lt;code&gt;abc&#10;  d&lt;/code&gt;&lt;/pre&gt;">1</a></p>';
+
+        $this->assertSame("x[\n\n```\nabc\n  d\n```\n\n]{.fn}\n", (new HtmlToDjot())->convert($html));
+    }
+
+    public function testAttributedParagraphDoesNotLoosenItem(): void
+    {
+        $html = '<ul><li>a<dl><dt>t</dt><dd><p>d</p></dd></dl><p id="x">abc</p></li></ul>';
+        $rendered = (new DjotConverter())->convert((new HtmlToDjot())->convert($html));
+
+        $this->assertStringContainsString("<li>\na\n<dl>", $rendered);
+        $this->assertStringContainsString('<p id="x">abc</p>', $rendered);
+    }
+
     public function testLongBacktickRunInTableCell(): void
     {
         $ticks = str_repeat('`', 70000);
