@@ -102,4 +102,77 @@ class MixedTableSpanIndexTest extends TestCase
             $this->assertSame($markdown->render($expected), $markdown->render($actual), $source);
         }
     }
+
+    public function testWideCellRowspanLookupKeepsLegacyOutput(): void
+    {
+        $sources = [
+            "| h |\n|---|\n| a | < | < |\n| ^ |\n| ^ |\n",
+            "| a | b | < | c |\n| ^ | ^ | x |\n| y | ^ | < | ^ |\n| ^ |\n",
+            "| a | < | b |\n| ^ | < | ^ |\n|---|---|---|\n| ^ | z |\n+ w | v |\n| x | ^ | ^ |\n",
+            "| a | < |\n|   |\n| ^ | ^ |\n| b | ^ |\n",
+        ];
+        $seed = 463;
+        for ($case = 0; $case < 300; $case++) {
+            $source = '';
+            for ($row = 0; $row < 9; $row++) {
+                $seed = ($seed * 1664525 + 1013904223) & 0x7fffffff;
+                $width = 1 + $seed % 6;
+                $cells = [];
+                for ($col = 0; $col < $width; $col++) {
+                    $seed = ($seed * 1664525 + 1013904223) & 0x7fffffff;
+                    $cells[] = ['x', 'y', '^', '^', '<', '<', ''][$seed % 7];
+                }
+                $source .= '| ' . implode(' | ', $cells) . " |\n";
+                if ($seed % 7 === 0) {
+                    $source .= '| ' . implode(' | ', array_fill(0, $width, '---')) . " |\n";
+                } elseif ($seed % 11 === 0) {
+                    $source .= '+ ' . implode(' | ', array_fill(0, $width, 'c')) . " |\n";
+                }
+            }
+            $sources[] = $source;
+        }
+        $native = new DjotConverter(parser: new BlockParser(collectWarnings: true, trackSourceLines: true), warnings: true, sourceLines: true);
+        $legacy = new DjotConverter(
+            parser: new class (collectWarnings: true, trackSourceLines: true) extends BlockParser {
+            },
+            warnings: true,
+            sourceLines: true,
+        );
+        foreach ($sources as $source) {
+            $this->assertSame($legacy->convert($source), $native->convert($source), $source);
+            $this->assertSame($legacy->getWarnings(), $native->getWarnings(), $source);
+        }
+    }
+
+    /**
+     * A wide cell continued by many rowspan rows parses in about linear time.
+     *
+     * Both documents have the same number of rows, so linear work takes about the
+     * same time for each, while work per marker that grows with the table makes the
+     * single large table at least 4x slower.
+     */
+    public function testWideCellRowspanScalesWithTheTable(): void
+    {
+        $table = static fn (int $rows): string => "| h |\n|---|\n| a |" . str_repeat(' < |', $rows) . "\n" . str_repeat("| ^ |\n", $rows);
+        $time = static function (string $source): float {
+            $converter = new DjotConverter();
+            $best = INF;
+            $total = 0.0;
+            // The first run warms up; a slow first run is already conclusive.
+            for ($run = 0; $run < 8 && $total < 1.0; $run++) {
+                $usage = getrusage();
+                $converter->parse($source);
+                $after = getrusage();
+                $elapsed = ($after['ru_utime.tv_sec'] - $usage['ru_utime.tv_sec']) + ($after['ru_utime.tv_usec'] - $usage['ru_utime.tv_usec']) / 1e6;
+                $total += $elapsed;
+                $best = $run === 0 && $elapsed < 1.0 ? INF : min($best, $elapsed);
+            }
+
+            return $best;
+        };
+        $small = $time(str_repeat($table(100) . "\n", 16));
+        $large = $time($table(1600));
+
+        $this->assertLessThan(3.0, $large / max($small, 0.0001));
+    }
 }

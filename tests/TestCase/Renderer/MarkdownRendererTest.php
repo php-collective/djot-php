@@ -157,10 +157,11 @@ class MarkdownRendererTest extends TestCase
 
     public function testBacktickCheckScalesWithTheCellsOfARow(): void
     {
-        $time = function (int $count): float {
-            $document = $this->converter->parse('|' . str_repeat(' x |', $count));
+        $time = function (string $source): float {
+            $document = $this->converter->parse($source);
+            $this->renderer->render($document);
             $best = INF;
-            for ($run = 0; $run < 3; $run++) {
+            for ($run = 0; $run < 5; $run++) {
                 $usage = getrusage();
                 $this->renderer->render($document);
                 $after = getrusage();
@@ -169,11 +170,12 @@ class MarkdownRendererTest extends TestCase
 
             return $best;
         };
-        $small = $time(8000);
-        $large = $time(16000);
+        $narrow = $time(str_repeat('|' . str_repeat(' x |', 1000) . "\n", 16));
+        $wide = $time('|' . str_repeat(' x |', 16000));
 
-        // Linear work about doubles; a scan of the row per cell grows about 4x.
-        $this->assertLessThan(3.0, $large / max($small, 0.0001));
+        // Both tables have as many cells, so linear work takes about as long; a scan
+        // of the row per cell makes the single wide row about 16x slower.
+        $this->assertLessThan(3.0, $wide / max($narrow, 0.0001));
     }
 
     public function testTableCellStateEndsWithTheCell(): void
