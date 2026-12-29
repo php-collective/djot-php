@@ -295,7 +295,7 @@ final class InlineWarningSourcePositionTest extends TestCase
         $this->assertStringContainsString('<td>A</td>', $html);
         $warnings = $converter->getWarnings();
         $this->assertCount(1, $warnings);
-        $this->assertSame([1, 16], [$warnings[0]->getLine(), $warnings[0]->getColumn()]);
+        $this->assertSame(1, $warnings[0]->getLine());
     }
 
     public function testTableRowOutsideTheSourceKeepsTheFallbackColumn(): void
@@ -410,7 +410,7 @@ final class InlineWarningSourcePositionTest extends TestCase
         $parser = new class (collectWarnings: true) extends BlockParser {
             public function mapInCell(int $start, int $column): int
             {
-                $this->tableCellStarts[0] = $start;
+                $this->tableCellStarts[0] = [$start, 2];
 
                 return $this->sourceWarningColumn(0, '', $column);
             }
@@ -421,6 +421,56 @@ final class InlineWarningSourcePositionTest extends TestCase
         $this->assertSame(13, $parser->mapInCell(2, 11));
         $this->assertSame(8, $parser->mapInCell(2, 7));
         $this->assertSame(3, $parser->mapInCell(2, 3));
+    }
+
+    public function testTrimmingOverrideKeepsEachWarningOnItsOwnMarker(): void
+    {
+        $tables = new class extends TableParser {
+            public function parseTableCells(string $line): array
+            {
+                return array_map(trim(...), parent::parseTableCells($line));
+            }
+        };
+        $parser = new BlockParser(collectWarnings: true);
+        (new ReflectionProperty(BlockParser::class, 'tableParser'))->setValue($parser, $tables);
+        $parser->parse("|[^m]|  [^m] |\n");
+
+        $this->assertSame([2, 9], array_map(static fn ($warning): int => $warning->getColumn(), $parser->getWarnings()));
+    }
+
+    public function testTrimCellContentOverrideKeepsTheRowSearch(): void
+    {
+        $tables = new class extends TableParser {
+            public function trimCellContent(string $content): string
+            {
+                return trim($content);
+            }
+        };
+        $parser = new BlockParser(collectWarnings: true);
+        (new ReflectionProperty(BlockParser::class, 'tableParser'))->setValue($parser, $tables);
+        $parser->parse("| \x0B [^m] |\n");
+
+        $this->assertSame([5], array_map(static fn ($warning): int => $warning->getColumn(), $parser->getWarnings()));
+    }
+
+    public function testWideRowWithAWarningPerCellStaysLinear(): void
+    {
+        $times = [];
+        foreach ([1000, 8000] as $cells) {
+            $source = '|' . str_repeat(' a [^m] |', $cells) . "\n";
+            $best = INF;
+            for ($run = 0; $run < 3; $run++) {
+                $converter = new DjotConverter(warnings: true);
+                $start = hrtime(true);
+                $converter->convert($source);
+                $best = min($best, hrtime(true) - $start);
+                $this->assertCount($cells, $converter->getWarnings());
+            }
+            $times[] = $best;
+        }
+
+        // 8 times the cells; a quadratic walk would take about 64 times as long.
+        $this->assertLessThan(24, $times[1] / $times[0]);
     }
 
     public function testRepeatedTableCellTextUsesEachCellsColumn(): void

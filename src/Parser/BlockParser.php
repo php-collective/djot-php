@@ -215,16 +215,18 @@ class BlockParser
     protected array $warningColumnCursors = [];
 
     /**
-     * Per source line, the byte offset where the table cell whose inlines are being parsed starts.
+     * Per source line, the byte offset where the table cell whose inlines are being parsed
+     * starts, and the number of escaped pipes in it.
      *
-     * @var array<int, int>
+     * @var array<int, array{int, int}>
      */
     protected array $tableCellStarts = [];
 
     /**
-     * Per source line, the last mapped cell offset, its source offset and the next escaped pipe at or after it.
+     * Per source line, the last mapped cell offset, its source offset, the next escaped pipe
+     * at or after it and the escaped pipes left in the cell.
      *
-     * @var array<int, array{int, int, int}>
+     * @var array<int, array{int, int, int, int}>
      */
     protected array $tableEscapeWalk = [];
 
@@ -4298,9 +4300,11 @@ class BlockParser
             $cellAttributes = array_map(fn ($c) => $c['attributes'], $cellsWithAttrs);
             $baseLineForRow = $this->tableLineOffset + $i;
             // Per merged cell: the row line, the authored column of each joined segment and the offset of each joining space.
-            /** @var array<int, array{lines: list<int>, breaks: list<int>, columns: list<int|null>}> $cellSources */
+            /** @var array<int, array{lines: list<int>, breaks: list<int>, columns: list<array{int, int}|null>}> $cellSources */
             $cellSources = [];
-            $cellColumns = $this->collectWarnings
+            // A subclass that splits cells its own way keeps the row search for warning columns.
+            $exactColumns = $this->collectWarnings && $this->tableParser->usesDefaultCellSplitting();
+            $cellColumns = $exactColumns
                 ? $this->tableCellColumns($baseLineForRow, $currentLine, $cellsWithAttrs)
                 : [];
 
@@ -4311,7 +4315,7 @@ class BlockParser
                 foreach ($cellColumns as $idx => $column) {
                     $raw = $mergedCells[$idx] ?? '';
                     if ($column !== null) {
-                        $cellColumns[$idx] = $column + strspn($raw, " \t\n\r\0\x0B") - strspn($raw, " \t");
+                        $cellColumns[$idx][0] = $column[0] + strspn($raw, " \t\n\r\0\x0B") - strspn($raw, " \t");
                     }
                 }
             }
@@ -4320,7 +4324,7 @@ class BlockParser
             while ($i < $count && $this->tableParser->isContinuationRow($lines[$i])) {
                 $continuationCells = $this->tableParser->parseContinuationCells($lines[$i]);
                 $continuationColumns = [];
-                if ($this->collectWarnings) {
+                if ($exactColumns) {
                     $continuationLine = ltrim($lines[$i]);
                     $split = $this->tableParser->splitTableCells('|' . substr($continuationLine, 1));
                     // mergeCellContents() trims segments with trim(), so skip the same whitespace.
@@ -4328,14 +4332,14 @@ class BlockParser
                         $this->tableLineOffset + $i,
                         $continuationLine,
                         array_map(
-                            // An overridden splitter may change a cell; its default offset then no longer holds.
-                            static fn (string $content, int $offset, ?string $cell): array => [
+                            static fn (string $content, int $offset, int $escapes): array => [
                                 'content' => $content,
-                                'offset' => $cell === $content ? $offset : null,
+                                'offset' => $offset,
+                                'escapes' => $escapes,
                             ],
                             $split['cells'],
                             $split['offsets'],
-                            array_slice($continuationCells, 0, count($split['cells'])),
+                            $split['escapes'],
                         ),
                         " \t\n\r\0\x0B",
                     );
@@ -4514,7 +4518,7 @@ class BlockParser
                         }
                         foreach ($this->collectWarnings ? $source['columns'] ?? [$cellData['column'] ?? null] : [] as $segment => $column) {
                             if ($column !== null) {
-                                $this->tableCellStarts[$cellLineMap[$segment] ?? $cellLines[0] + $this->lineOffset + $segment] = $column - 1;
+                                $this->tableCellStarts[$cellLineMap[$segment] ?? $cellLines[0] + $this->lineOffset + $segment] = [$column[0] - 1, $column[1]];
                             }
                         }
                         $this->inlineParser->parse(
@@ -5964,17 +5968,18 @@ class BlockParser
     }
 
     /**
-     * Authored column of each cell's first content character, null where the row is not the tail of its source line.
+     * Authored column of each cell's first content character and the escaped pipes in the cell,
+     * null where the row is not the tail of its source line.
      *
      * Recording the column while splitting the row keeps marker text in an earlier
      * cell from claiming a later cell's position, and avoids searching the row per cell.
      *
      * @param int $localLine
      * @param string $row
-     * @param array<array{content: string, offset?: int|null}> $cells
+     * @param array<array{content: string, offset?: int, escapes?: int}> $cells
      * @param string $whitespace Leading characters trimmed from each cell's content
      *
-     * @return array<int, int|null>
+     * @return array<int, array{int, int}|null>
      */
     private function tableCellColumns(int $localLine, string $row, array $cells, string $whitespace = " \t"): array
     {
@@ -5986,9 +5991,8 @@ class BlockParser
         }
         $columns = [];
         foreach ($cells as $cell) {
-            // A cell without a known offset (overridden splitting) keeps the row search.
             $offset = $cell['offset'] ?? null;
-            $columns[] = $offset === null ? null : $rowStart + $offset + strspn($cell['content'], $whitespace) + 1;
+            $columns[] = $offset === null ? null : [$rowStart + $offset + strspn($cell['content'], $whitespace) + 1, $cell['escapes'] ?? 0];
         }
 
         return $columns;
@@ -6021,7 +6025,7 @@ class BlockParser
      */
     public function tableCellColumn(int $sourceLine): ?int
     {
-        return isset($this->tableCellStarts[$sourceLine]) ? $this->tableCellStarts[$sourceLine] + 1 : null;
+        return isset($this->tableCellStarts[$sourceLine]) ? $this->tableCellStarts[$sourceLine][0] + 1 : null;
     }
 
     public function sourceWarningColumn(int $sourceLine, string $marker, int $fallback): int
@@ -6053,25 +6057,26 @@ class BlockParser
      */
     private function tableCellSourceOffset(int $sourceLine, int $offset): int
     {
-        $start = $this->tableCellStarts[$sourceLine];
-        [$content, $position, $escape] = $this->tableEscapeWalk[$sourceLine] ?? [$start, $start, -1];
+        [$start, $escapes] = $this->tableCellStarts[$sourceLine];
+        [$content, $position, $escape, $left] = $this->tableEscapeWalk[$sourceLine] ?? [$start, $start, -1, $escapes];
         if ($offset < $content) {
-            [$content, $position, $escape] = [$start, $start, -1];
+            [$content, $position, $escape, $left] = [$start, $start, -1, $escapes];
         }
         $source = $this->sourceLines[$sourceLine] ?? '';
-        while (true) {
+        // Only the cell's own escaped pipes are walked, so the search never leaves the cell.
+        while ($left > 0) {
             if ($escape < $position) {
                 // Same left-to-right pairing as TableParser::splitTableCells().
-                $found = strpos($source, '\\|', $position);
-                $escape = $found === false ? PHP_INT_MAX : $found;
+                $escape = (int)strpos($source, '\\|', $position);
             }
-            if ($escape === PHP_INT_MAX || $content + $escape - $position >= $offset) {
+            if ($content + $escape - $position >= $offset) {
                 break;
             }
             $content += $escape - $position + 1;
             $position = $escape + 2;
+            $left--;
         }
-        $this->tableEscapeWalk[$sourceLine] = [$content, $position, $escape];
+        $this->tableEscapeWalk[$sourceLine] = [$content, $position, $escape, $left];
 
         return $position + $offset - $content;
     }

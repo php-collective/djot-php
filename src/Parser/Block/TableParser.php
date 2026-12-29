@@ -21,9 +21,28 @@ use ReflectionMethod;
 class TableParser
 {
     /**
-     * Whether a subclass replaces parseTableCells(), resolved on first use.
+     * Whether no subclass replaces how cells are split, trimmed or merged, resolved on first use.
      */
-    private ?bool $overridesCellSplitting = null;
+    private ?bool $defaultCellSplitting = null;
+
+    /**
+     * Whether cell contents come from this class's own splitting, so their row offsets hold.
+     *
+     * @internal
+     */
+    public function usesDefaultCellSplitting(): bool
+    {
+        if ($this->defaultCellSplitting === null) {
+            $this->defaultCellSplitting = true;
+            foreach (['parseTableCells', 'parseTableCellsWithAttributes', 'parseContinuationCells', 'mergeCellContents', 'trimCellContent'] as $method) {
+                if ((new ReflectionMethod($this, $method))->getDeclaringClass()->getName() !== self::class) {
+                    $this->defaultCellSplitting = false;
+                }
+            }
+        }
+
+        return $this->defaultCellSplitting;
+    }
 
     /**
      * Check if a line could be a table row.
@@ -186,11 +205,12 @@ class TableParser
     }
 
     /**
-     * Split a row into cells, with the byte offset in the row where each cell starts.
+     * Split a row into cells, with the byte offset in the row where each cell starts
+     * and the number of escaped pipes each cell shortened to `|`.
      *
      * @param string $line The table row line
      *
-     * @return array{cells: list<string>, offsets: list<int>}
+     * @return array{cells: list<string>, offsets: list<int>, escapes: list<int>}
      */
     public function splitTableCells(string $line): array
     {
@@ -212,12 +232,14 @@ class TableParser
                 $offset += strlen($cell) + 1;
             }
 
-            return ['cells' => $cells, 'offsets' => $offsets];
+            return ['cells' => $cells, 'offsets' => $offsets, 'escapes' => array_fill(0, count($cells), 0)];
         }
 
         // Split by | but not \| and not | inside code spans
         $cells = [];
         $offsets = [1];
+        $escapes = [];
+        $cellEscapes = 0;
         $currentCell = '';
         $inCode = false;
         $codeDelimLength = 0;
@@ -259,6 +281,7 @@ class TableParser
             // Check for escaped pipe
             if ($char === '\\' && $i + 1 < $length && $line[$i + 1] === '|') {
                 $currentCell .= '|';
+                $cellEscapes++;
                 $i++; // Skip the |
 
                 continue;
@@ -268,6 +291,8 @@ class TableParser
             if ($char === '|' && !$inCode) {
                 $cells[] = $currentCell;
                 $offsets[] = $i + 2;
+                $escapes[] = $cellEscapes;
+                $cellEscapes = 0;
                 $currentCell = '';
 
                 continue;
@@ -279,7 +304,9 @@ class TableParser
         // Add the last cell
         $cells[] = $currentCell;
 
-        return ['cells' => $cells, 'offsets' => $offsets];
+        $escapes[] = $cellEscapes;
+
+        return ['cells' => $cells, 'offsets' => $offsets, 'escapes' => $escapes];
     }
 
     /**
@@ -288,29 +315,22 @@ class TableParser
      *
      * @param string $line The table row line
      *
-     * @return array<array{content: string, attributes: array<string, string>, offset: int|null}> Array of cell data;
-     *     offset is the byte offset in the row where the content after the attributes starts, null if unknown
+     * @return array<array{content: string, attributes: array<string, string>, offset?: int, escapes?: int}> Array of cell data;
+     *     offset is the byte offset in the row where the content after the attributes starts,
+     *     escapes the number of escaped pipes in that content; both are left out when a subclass splits the cells
      */
     public function parseTableCellsWithAttributes(string $line): array
     {
-        $split = $this->splitTableCells($line);
-        $this->overridesCellSplitting ??= (new ReflectionMethod($this, 'parseTableCells'))->getDeclaringClass()->getName() !== self::class;
-        if ($this->overridesCellSplitting) {
-            // Keep a subclass's own cell splitting; an offset only holds where its cell is unchanged.
-            $cells = $this->parseTableCells($line);
-            foreach ($cells as $index => $cell) {
-                if ($cell !== ($split['cells'][$index] ?? null)) {
-                    $split['offsets'][$index] = null;
-                }
-            }
-            $split['cells'] = $cells;
-        }
+        $split = $this->usesDefaultCellSplitting()
+            ? $this->splitTableCells($line)
+            : ['cells' => $this->parseTableCells($line), 'offsets' => [], 'escapes' => []];
         $result = [];
 
         foreach ($split['cells'] as $index => $cellContent) {
             $attributes = [];
             $content = $cellContent;
             $offset = $split['offsets'][$index] ?? null;
+            $escapes = $split['escapes'][$index] ?? 0;
 
             // Check for cell attribute at start: {.class} content
             // Attribute must be immediately at start (no leading whitespace)
@@ -327,7 +347,9 @@ class TableParser
                     $content = substr($cellContent, strlen($matches[0]));
                     // The splitter turned each `\|` into `|`; walk the row to find where the attribute ends.
                     for ($taken = $offset === null ? 0 : strlen($matches[0]); $taken > 0; $taken--) {
-                        $offset += ($line[$offset] ?? '') === '\\' && ($line[$offset + 1] ?? '') === '|' ? 2 : 1;
+                        $escaped = ($line[$offset] ?? '') === '\\' && ($line[$offset + 1] ?? '') === '|';
+                        $offset += $escaped ? 2 : 1;
+                        $escapes -= $escaped ? 1 : 0;
                     }
                 }
             }
@@ -335,8 +357,7 @@ class TableParser
             $result[] = [
                 'content' => $content,
                 'attributes' => $attributes,
-                'offset' => $offset,
-            ];
+            ] + ($offset === null ? [] : ['offset' => $offset, 'escapes' => $escapes]);
         }
 
         return $result;
