@@ -6,7 +6,6 @@ namespace Djot\Test\TestCase\Converter;
 
 use Djot\Converter\HtmlToDjot;
 use Djot\DjotConverter;
-use Djot\SafeMode;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 
@@ -51,17 +50,9 @@ class HtmlToDjotRoundTripFixesTest extends TestCase
                 '<p><a href="/abc"><strong title="[foo]">x</strong></a></p>',
                 "[*x*{title=\"\\[foo\\]\"}](/abc)\n",
             ],
-            'code span before a hard break in a table cell' => [
-                "<table>\n<tr>\n<td><code>x</code><br>\ny</td>\n</tr>\n</table>",
-                "| `x` `<br>`{=html} y |\n",
-            ],
             'backslash before a pipe in code in a table cell' => [
                 "<table>\n<tr>\n<td><code>a\\|b</code></td>\n</tr>\n</table>",
                 "| `a\\\\|b` |\n",
-            ],
-            'dollar before a hard break in a table cell' => [
-                "<table>\n<tr>\n<td>5\$<br>\nnext</td>\n</tr>\n</table>",
-                "| 5\$ `<br>`{=html} next |\n",
             ],
             'dollar before a code span' => ['<p>5$<code>x</code></p>', "5\${}`x`\n"],
             'lone loose item in a footnote' => [
@@ -108,10 +99,6 @@ class HtmlToDjotRoundTripFixesTest extends TestCase
                 "<div class=\"c\">\n<p>foo<br>\n:::</p>\n</div>",
                 "::: c\nfoo\\\n\\:::\n:::\n",
             ],
-            'hard break in a table cell' => [
-                "<table>\n<tr>\n<td>a<br>\nb</td>\n</tr>\n</table>",
-                "| a `<br>`{=html} b |\n",
-            ],
             'code span with a pipe and spaces in a table cell' => [
                 "<table>\n<tr>\n<td><code>a|  b</code></td>\n</tr>\n</table>",
                 "| `a|  b` |\n",
@@ -125,14 +112,6 @@ class HtmlToDjotRoundTripFixesTest extends TestCase
                 ":::: outer\n{class=\"a.b\"}\n:::\nx\n:::\n\nz\n::::\n",
             ],
             'escaped backslash before a dollar and a code span' => ['<p>\\$<code>x</code></p>', "\\\\\${}`x`\n"],
-            'escaped dollar before a hard break in a table cell' => [
-                "<table>\n<tr>\n<td>\\\$<br>\ny</td>\n</tr>\n</table>",
-                "| \\\\\$ `<br>`{=html} y |\n",
-            ],
-            'hard break after an opening delimiter in a table cell' => [
-                "<table>\n<tr>\n<td>first<strong><br>\nsecond</strong> 0<br>\n1</td>\n</tr>\n</table>",
-                "| first*`<br>`{=html} second* 0 `<br>`{=html} 1 |\n",
-            ],
             'code span with a boundary newline and no attributes' => [
                 "<p>before <code>a`\n</code> after</p>",
                 "before ``a`\n`` after\n",
@@ -140,6 +119,10 @@ class HtmlToDjotRoundTripFixesTest extends TestCase
             'loose list whose first item holds a nested list' => [
                 "<ul>\n<li>\n<p>one<br>two</p>\n<ul>\n<li>x</li>\n</ul>\n</li>\n<li>\n<p>z</p>\n</li>\n</ul>",
                 "- one\\\n  two\n\n  {}\n\n  - x\n\n- z\n",
+            ],
+            'loose item with a definition list' => [
+                "<ul>\n<li>\n<p>foo<br>bar</p>\n<dl>\n<dt>d</dt>\n<dd>\n<p>e</p>\n</dd>\n</dl>\n</li>\n</ul>\n<ol>\n<li>\n<p>a</p>\n<dl>\n<dt>d</dt>\n<dd>\n<p>e</p>\n</dd>\n</dl>\n</li>\n<li>\n<p>b</p>\n</li>\n</ol>",
+                null,
             ],
             'two adjacent lists' => [
                 "<ul>\n<li>\na\n</li>\n</ul>\n<ul>\n<li>\nb\n</li>\n</ul>\n<ol>\n<li>\nc\n</li>\n</ol>\n<ol>\n<li>\nd\n</li>\n</ol>",
@@ -224,6 +207,11 @@ class HtmlToDjotRoundTripFixesTest extends TestCase
                 "``foo`\n``{aria-label=snippet}\n",
                 "<p><code aria-label=\"snippet\">foo`\n</code></p>",
             ],
+            'hard breaks in a table cell keep marks and words apart' => [
+                "<table>\n<tr>\n<td><mark>foo<br>bar</mark> <strong>first</strong><br><em>second</em></td>\n</tr>\n</table>",
+                "| {=foo\\ bar=} *first*\\ _second_ |\n",
+                "<table>\n<tr>\n<td><mark>foo&nbsp;bar</mark> <strong>first</strong>&nbsp;<em>second</em></td>\n</tr>\n</table>",
+            ],
             'raw code fallback keeps inert attributes only' => [
                 '<p><code data-lang="php" onclick="x" data-x="javascript:y"> `x</code></p>',
                 "``<code data-lang=\"php\"> `x</code>``{=html}\n",
@@ -249,18 +237,6 @@ class HtmlToDjotRoundTripFixesTest extends TestCase
 
         $this->assertSame($expectedDjot, $djot);
         $this->assertSame($expectedHtml, trim((new DjotConverter())->convert($djot)));
-    }
-
-    /**
-     * A hard break in a table cell is raw HTML; where safe mode drops or escapes it,
-     * the words stay apart.
-     */
-    public function testTableCellBreakInSafeMode(): void
-    {
-        $djot = (new HtmlToDjot())->convert('<table><tr><td>first<br>second</td></tr></table>');
-
-        $this->assertStringContainsString('first &lt;br&gt; second', (new DjotConverter(safeMode: true))->convert($djot));
-        $this->assertStringContainsString('first  second', (new DjotConverter(safeMode: SafeMode::strict()))->convert($djot));
     }
 
     /**

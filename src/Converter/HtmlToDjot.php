@@ -1670,6 +1670,7 @@ class HtmlToDjot
                 $inlineBuffer = '';
                 $nestedContent = '';
                 $firstIsInline = null;
+                $definitionLists = 0;
 
                 foreach ($child->childNodes as $liChild) {
                     if ($liChild instanceof DOMElement) {
@@ -1687,6 +1688,7 @@ class HtmlToDjot
                                 // A plain paragraph can start on the marker line like inline content.
                                 $firstIsInline ??= $childTag === 'p' && $this->formatBlockAttributes($liChild) === '';
                                 $contentParts[] = $content;
+                                $definitionLists += $childTag === 'dl' ? 1 : 0;
                             }
                         } else {
                             $inlineBuffer = $this->appendInline($inlineBuffer, $this->processNode($liChild));
@@ -1697,6 +1699,9 @@ class HtmlToDjot
                 }
 
                 $this->flushListItemInlineBuffer($contentParts, $inlineBuffer, $firstIsInline);
+                // A blank line before a definition list does not make the item loose, so a
+                // paragraph stays off the marker line there, as on master.
+                $offMarker = $isLoose && $definitionLists > 0;
 
                 // Add list item attributes on next line (indented)
                 $liAttrs = $this->getElementAttributes($child);
@@ -1713,7 +1718,7 @@ class HtmlToDjot
                     $firstLine = array_shift($firstPartLines);
 
                     // Inline content with hard breaks stays a paragraph on the marker line.
-                    if (!$firstIsInline && $this->isListItemBlockPart($firstPart)) {
+                    if ($offMarker || (!$firstIsInline && $this->isListItemBlockPart($firstPart))) {
                         $output .= $indent . $prefix . "\n\n";
                         if ($liAttrs !== '') {
                             $output .= $continuation . '{' . $liAttrs . "}\n";
@@ -2082,8 +2087,7 @@ class HtmlToDjot
 
     /**
      * Put cell content on one line: whitespace collapses and `|` is escaped, but
-     * not inside code spans, which keep both. A hard break cannot end a cell line,
-     * so it becomes raw `<br>`.
+     * not inside code spans, which keep both.
      */
     protected function formatTableCellLine(string $content): string
     {
@@ -2094,12 +2098,10 @@ class HtmlToDjot
             $char = $content[$i];
             if ($char === '\\' && $i + 1 < $length) {
                 if ($content[$i + 1] === "\n") {
-                    // Spaces keep the words apart where safe mode drops raw HTML.
-                    // A space next to an emphasis delimiter would stop it opening or closing.
-                    $out = rtrim($out, ' ');
+                    // A hard break cannot end a cell line; as on master it becomes an
+                    // escaped (non-breaking) space.
+                    $out .= '\\ ';
                     $i += 2 + strspn($content, " \t\n", $i + 2);
-                    $out .= ($out === '' || str_contains('*_~^=+-{', $out[-1]) ? '' : ' ') . '`<br>`{=html}'
-                        . ($i < $length && str_contains('*_~^=+-}', $content[$i]) ? '' : ' ');
 
                     continue;
                 }
