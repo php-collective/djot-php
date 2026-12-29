@@ -942,7 +942,7 @@ class MarkdownRenderer implements RendererInterface
 
     protected function renderLink(Link $node): string
     {
-        $text = $this->renderChildren($node);
+        $text = $this->escapeCaret($this->renderChildren($node));
         $url = UrlSafety::sanitize($node->getDestination() ?? '');
 
         if ($url === '' && $node instanceof Mention) {
@@ -954,7 +954,7 @@ class MarkdownRenderer implements RendererInterface
             return '[' . $text . ']()';
         }
 
-        return '[' . $this->escapeCaret($text) . '](' . $this->destination($url, $this->title($node)) . ')';
+        return '[' . $text . '](' . $this->destination($url, $this->title($node)) . ')';
     }
 
     /**

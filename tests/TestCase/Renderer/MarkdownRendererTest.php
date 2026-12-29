@@ -1189,4 +1189,11 @@ DJOT;
 
         $this->assertSame("x[^fn] ![\\^fn](/img) [\\^b](/u)\n\n[^fn]: t\n", $result);
     }
+
+    public function testCaretIsEscapedInAnUnresolvedReferenceLink(): void
+    {
+        $result = $this->renderer->render($this->converter->parse("x[^ä] [{%c%}^fn][missing]\n\n[^ä]: t"));
+
+        $this->assertSame("x[^fn] [\\^fn]()\n\n[^fn]: t\n", $result);
+    }
 }
