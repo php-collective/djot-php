@@ -6,6 +6,7 @@ namespace Djot\Test\TestCase;
 
 use Djot\Converter\MarkdownToDjot;
 use Djot\DjotConverter;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 
 class MarkdownToDjotTest extends TestCase
@@ -799,5 +800,69 @@ DJOT;
         $markdown = str_repeat('`a`a', 2000);
 
         $this->assertSame($markdown, $this->converter->convert($markdown));
+    }
+
+    #[DataProvider('taskBoxSpacingProvider')]
+    public function testTaskBoxSpacing(string $markdown, string $expected): void
+    {
+        $this->assertSame($expected, $this->converter->convert($markdown));
+    }
+
+    /**
+     * @return array<string, array{string, string}>
+     */
+    public static function taskBoxSpacingProvider(): array
+    {
+        return [
+            'two spaces' => ['-  [x] a', '- [x] a'],
+            'three spaces unchecked' => ['*   [ ] a', '* [ ] a'],
+            'tab' => ["-\t[X] a", '- [X] a'],
+            'space and tab' => ["- \t[x] a", '- [x] a'],
+            'box at line end' => ['-  [x]', '- [x]'],
+            'tab past four columns' => ["  * \t[x] a", "  * \t[x] a"],
+            'tab past four columns in a quote' => ["> + \t[X] a", "> + \t[X] a"],
+            'blockquote' => ['> -  [x] a', '> - [x] a'],
+            'nested blockquote' => ['> > -  [x] a', '> > - [x] a'],
+            'nested item' => ["- a\n\n  -  [ ] b", "- a\n\n  - [ ] b"],
+            'five spaces start indented code' => ['-     [x] a', '-     [x] a'],
+            'no GFM box' => ['-  [-] a', '-  [-] a'],
+            'link' => ['-  [link](u)', '-  [link](u)'],
+            'ordered item' => ['1.  [x] a', '1.  [x] a'],
+            'fence' => ["```\n-  [x] a\n```", "```\n-  [x] a\n```"],
+            'indented fence in an item' => ["- a\n\n  ```\n  -  [x] **b**\n  ```", "- a\n\n  ```\n  -  [x] **b**\n  ```"],
+            'indented tilde fence' => ["   ~~~\n   -  [x] a\n   ~~~", "   ~~~\n   -  [x] a\n   ~~~"],
+            'fence on the marker line' => ["- ```\n  -  [x] a\n  ```", "- ```\n  -  [x] a\n  ```"],
+            'quoted fence' => ["> ```\n> -  [x] a\n> ```", "> ```\n> -  [x] a\n> ```"],
+            'fence in an item in a quote' => [
+                "> - a\n>\n>   ```\n>   -  [x] a\n>   ```\n> -  [x] b",
+                "> - a\n>\n>   ```\n>   -  [x] a\n>   ```\n> - [x] b",
+            ],
+            'shorter closer stays code' => [
+                "  ````\n  ```\n  -  [x] a\n  ````\n-  [x] b",
+                "  ````\n  ```\n  -  [x] a\n  ````\n\n- [x] b",
+            ],
+            'heading in a quoted fence' => ["> ```\n> # h\n> ```\n> -  [x] a", "> ```\n> # h\n> ```\n> - [x] a"],
+            'blank line in an indented fence' => ["- a\n\n  ```\n\n  x\n  ```\n-  [x] b", "- a\n\n  ```\n\n  x\n  ```\n\n- [x] b"],
+            'quote end closes its fence' => ["> ```\n> code\n\n-  [x] a", "> ```\n> code\n\n- [x] a"],
+            'item end closes its fence' => ["- a\n\n  ```\n  code\n-  [x] b", "- a\n\n  ```\n  code\n\n- [x] b"],
+            'fence after item text' => ["- a\n  ```\n  **x**\n  ```", "- a\n\n  ```\n  **x**\n  ```"],
+            'fence after quoted text' => ["> q\n> ```\n> x\n> ```", "> q\n>\n> ```\n> x\n> ```"],
+            'backticks in the info string are no fence' => ['  ```a``` **b**', '  ```a``` *b*'],
+        ];
+    }
+
+    public function testImportedTaskBoxRendersAsTask(): void
+    {
+        $html = (new DjotConverter())->convert($this->converter->convert("> -  [x] done\n> *\t[ ] open"));
+
+        $this->assertSame(2, substr_count($html, 'type="checkbox"'));
+    }
+
+    public function testIndentedForeignCodeFenceCannotMintRawHtmlBlock(): void
+    {
+        foreach (["- a\n\n  ```=html\n  <script>x</script>\n  ```", "> ~~~ =html\n> <script>x</script>\n> ~~~"] as $md) {
+            $html = (new DjotConverter())->convert($this->converter->convert($md));
+            $this->assertStringNotContainsString('<script>', $html);
+        }
     }
 }

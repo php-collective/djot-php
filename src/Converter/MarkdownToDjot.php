@@ -38,6 +38,8 @@ class MarkdownToDjot
         $result = [];
         $inCodeBlock = false;
         $codeFence = '';
+        /** @var array{char: string, length: int, quotes: int, indent: int}|null $nestedFence */
+        $nestedFence = null;
         $prevLineType = 'blank';
         $prevIndent = 0;
 
@@ -45,6 +47,21 @@ class MarkdownToDjot
         for ($i = 0; $i < $lineCount; $i++) {
             $line = $lines[$i];
             $trimmed = trim($line);
+
+            if ($nestedFence !== null) {
+                if ($this->leavesNestedFence($line, $nestedFence)) {
+                    $nestedFence = null;
+                } else {
+                    $result[] = $line;
+                    $closer = '/^(?:[ ]{0,3}>[ ]?)*[ ]*' . $nestedFence['char'] . '{' . $nestedFence['length'] . ',}\s*$/';
+                    if (preg_match($closer, $line) === 1) {
+                        $nestedFence = null;
+                    }
+                    $prevLineType = $trimmed === '' ? 'blank' : $this->lineType($trimmed);
+
+                    continue;
+                }
+            }
 
             // Track code blocks to avoid converting inside them
             if (!$inCodeBlock && preg_match('/^(`{3,}|~{3,})/', $line, $matches)) {
@@ -54,18 +71,7 @@ class MarkdownToDjot
                 }
                 $inCodeBlock = true;
                 $codeFence = $matches[1][0]; // First char of fence
-                // A foreign code-fence info string is a LANGUAGE, never a raw
-                // block directive. Neutralize a leading `=` so untrusted
-                // Markdown cannot mint a Djot ` ```=html ` raw-HTML block (which
-                // the default renderer emits as live HTML); `=html` -> an inert,
-                // escaped ` ``` html ` code block.
-                $rest = (string)substr($line, strlen($matches[1]));
-                if (str_starts_with(ltrim($rest), '=')) {
-                    $lang = ltrim(ltrim(ltrim($rest), '='));
-                    $result[] = $matches[1] . ($lang !== '' ? ' ' . $lang : '');
-                } else {
-                    $result[] = $line;
-                }
+                $result[] = $this->neutralizeRawFence($matches[1], (string)substr($line, strlen($matches[1])));
                 $prevLineType = 'code_fence';
 
                 continue;
@@ -97,6 +103,11 @@ class MarkdownToDjot
             $isList = (bool)preg_match('/^[-*+]\s|^\d+\.\s/', $trimmed);
             $isBlockquote = str_starts_with($trimmed, '>');
             $isNestedContent = $currentIndent > $prevIndent && $prevLineType === 'list';
+            // A fence behind `>` markers, list markers or indentation opens code too.
+            $fence = null;
+            if (preg_match('/^((?:[ ]{0,3}>[ ]?)*)((?:[ ]*(?:[-*+]|\d{1,9}[.)])[ ]+)*[ ]*)(`{3,}(?!.*`)|~{3,})/', $line, $matches) === 1) {
+                $fence = $matches;
+            }
 
             if ($isBlank) {
                 $result[] = $line;
@@ -126,9 +137,21 @@ class MarkdownToDjot
                 $result[] = '';
             }
 
-            // Convert inline formatting
-            $line = $this->convertInlineFormatting($line);
-            $result[] = $line;
+            if ($fence !== null) {
+                // Djot fences cannot interrupt a paragraph; a list-marker line starts a new item anyway.
+                if (!$isList && $result !== [] && preg_match('/^[\s>]*$/', (string)end($result)) !== 1) {
+                    $result[] = rtrim($fence[1]);
+                }
+                $result[] = $this->neutralizeRawFence($fence[1] . $fence[2] . $fence[3], (string)substr($line, strlen($fence[0])));
+                $nestedFence = [
+                    'char' => $fence[3][0],
+                    'length' => strlen($fence[3]),
+                    'quotes' => substr_count($fence[1], '>'),
+                    'indent' => strlen($fence[2]),
+                ];
+            } else {
+                $result[] = $this->convertInlineFormatting($this->normalizeTaskBoxSpacing($line));
+            }
 
             // After heading, add blank line if next line is non-blank and not a heading
             if ($isHeading && $i + 1 < $lineCount) {
@@ -161,6 +184,72 @@ class MarkdownToDjot
         $output = preg_replace('/\n{3,}/', "\n\n", $output) ?? $output;
 
         return $output;
+    }
+
+    /**
+     * A foreign code-fence info string is a LANGUAGE, never a raw block directive.
+     * Neutralize a leading `=` so untrusted Markdown cannot mint a Djot ` ```=html `
+     * raw-HTML block (which the default renderer emits as live HTML); `=html` ->
+     * an inert, escaped ` ``` html ` code block.
+     */
+    protected function neutralizeRawFence(string $opener, string $rest): string
+    {
+        if (!str_starts_with(ltrim($rest), '=')) {
+            return $opener . $rest;
+        }
+        $lang = ltrim(ltrim(ltrim($rest), '='));
+
+        return $opener . ($lang !== '' ? ' ' . $lang : '');
+    }
+
+    /**
+     * Markdown allows up to four columns of spaces or tabs before a task box, Djot only one space.
+     * Five or more columns make the item start with indented code, so those stay as they are.
+     */
+    protected function normalizeTaskBoxSpacing(string $line): string
+    {
+        if (preg_match('/^((?:[ ]{0,3}>[ ]?)*[ ]*[-*+])([ \t]+)(\[[ xX]\](?:[ \t].*)?)$/', $line, $match) !== 1 || $match[2] === ' ') {
+            return $line;
+        }
+        $start = strlen($match[1]);
+        $column = $start;
+        foreach (str_split($match[2]) as $char) {
+            $column = $char === "\t" ? $column + 4 - $column % 4 : $column + 1;
+        }
+
+        return $column - $start <= 4 ? $match[1] . ' ' . $match[3] : $line;
+    }
+
+    /**
+     * Whether a line ends the container (blockquote or list item) that holds a nested fence.
+     *
+     * @param string $line
+     * @param array{char: string, length: int, quotes: int, indent: int} $fence
+     */
+    protected function leavesNestedFence(string $line, array $fence): bool
+    {
+        $quotes = 0;
+        while ($quotes < $fence['quotes'] && preg_match('/^[ ]{0,3}>[ ]?/', $line, $match) === 1) {
+            $line = substr($line, strlen($match[0]));
+            $quotes++;
+        }
+        if ($quotes < $fence['quotes']) {
+            return true;
+        }
+
+        return trim($line) !== '' && strspn($line, ' ') < $fence['indent'];
+    }
+
+    protected function lineType(string $trimmed): string
+    {
+        if (preg_match('/^#{1,6}\s/', $trimmed) === 1) {
+            return 'heading';
+        }
+        if (preg_match('/^[-*+]\s|^\d+\.\s/', $trimmed) === 1) {
+            return 'list';
+        }
+
+        return str_starts_with($trimmed, '>') ? 'blockquote' : 'text';
     }
 
     /**
