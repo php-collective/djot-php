@@ -3676,13 +3676,13 @@ class BlockParser
     }
 
     /**
-     * Strip the indent past the `:` marker from a definition body line: up to two spaces, or
-     * one tab when the line starts with a tab. A tab after a space is relative indent and stays.
+     * Strip the indent past the `:` marker from a definition body line: up to two columns,
+     * a tab counting as one. A tab after a space is relative indent and stays.
      */
     private function stripDefinitionIndent(string $line): string
     {
         if ($line === '' || $line[0] === "\t") {
-            return substr($line, 1);
+            return substr($line, ($line[1] ?? '') === ' ' ? 2 : 1);
         }
 
         return substr($line, min(2, strspn($line, ' ')));

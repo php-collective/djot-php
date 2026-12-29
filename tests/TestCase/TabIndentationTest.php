@@ -348,6 +348,10 @@ class TabIndentationTest extends TestCase
                 "- a\n\n\tb",
                 "<ul>\n<li>\n<p>a</p>\n<p>b</p>\n</li>\n</ul>\n",
             ],
+            'tab and space before a nested definition marker' => [
+                ": a\n\n\t : term\n   * * *",
+                "<dl>\n<dt>a</dt>\n<dd>\n<dl>\n<dt>term\n* * *</dt>\n<dd>\n</dd>\n</dl>\n</dd>\n</dl>\n",
+            ],
             'tab-indented sublist next to a space-indented marker' => [
                 "> - x\n\n\t- a\n  \n - a\n  > - q",
                 "<blockquote>\n<ul>\n<li>\nx\n</li>\n</ul>\n</blockquote>\n<ul>\n<li>\n<p>a</p>\n</li>\n<li>\n<p>a\n&gt; - q</p>\n</li>\n</ul>\n",
