@@ -707,7 +707,11 @@ class InlineParser
         $this->explicitQuoteOpeners = ['"' => [], "'" => []];
         $this->quoteOpenerOffset = new WeakMap();
         $this->syntheticOpeners = new WeakMap();
-        $this->quoteModel = str_contains($text, ':"') || str_contains($text, ":'");
+        // English glyphs only: in other locales the apostrophe and the closing single quote differ, and the
+        // heuristics and the model can disagree on which one a quote is.
+        $this->quoteModel = $this->openDoubleQuote === "\u{201C}" && $this->closeDoubleQuote === "\u{201D}"
+            && $this->openSingleQuote === "\u{2018}" && $this->closeSingleQuote === "\u{2019}"
+            && (str_contains($text, ':"') || str_contains($text, ":'"));
         $this->colonQuoteSeen = false;
         $this->heuristicallyClosed = new WeakMap();
         $this->bracketScanAt = 0;
