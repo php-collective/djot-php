@@ -324,7 +324,8 @@ class TableParser
      *
      * @param string $line The table row line
      *
-     * @return array<array{content: string, attributes: array<string, string>}> Array of cell data
+     * @return array<array{content: string, attributes: array<string, string>, precededBy?: string}> Array of cell data;
+     *   precededBy is the source character before the content ('' for whitespace), for quote matching
      */
     public function parseTableCellsWithAttributes(string $line): array
     {
@@ -338,7 +339,7 @@ class TableParser
      *
      * @param string $line The table row line
      *
-     * @return array<array{content: string, attributes: array<string, string>, offset?: int, escapes?: int}> Array of cell data;
+     * @return array<array{content: string, attributes: array<string, string>, precededBy?: string, offset?: int, escapes?: int}> Array of cell data;
      *     offset is the byte offset in the row where the content after the attributes starts,
      *     escapes the number of escaped pipes in that content
      */
@@ -351,7 +352,7 @@ class TableParser
      * @param string $line The table row line
      * @param bool $positions Whether to add each cell's offset and escaped pipes
      *
-     * @return array<array{content: string, attributes: array<string, string>, offset?: int, escapes?: int}>
+     * @return array<array{content: string, attributes: array<string, string>, precededBy?: string, offset?: int, escapes?: int}>
      */
     private function cellsWithAttributes(string $line, bool $positions): array
     {
@@ -365,6 +366,7 @@ class TableParser
             $content = $cellContent;
             $offset = $split['offsets'][$index] ?? null;
             $escapes = $split['escapes'][$index] ?? 0;
+            $precededBy = $this->precedingCharacter($cellContent, '|');
 
             // Check for cell attribute at start: {.class} content
             // Attribute must be immediately at start (no leading whitespace)
@@ -385,16 +387,28 @@ class TableParser
                         $offset += $escaped ? 2 : 1;
                         $escapes -= $escaped ? 1 : 0;
                     }
+                    $precededBy = $this->precedingCharacter(substr($matches[0], strlen($inner) + 2), '}');
                 }
             }
 
             $result[] = [
                 'content' => $content,
                 'attributes' => $attributes,
+                'precededBy' => $precededBy,
             ] + ($offset === null ? [] : ['offset' => $offset, 'escapes' => $escapes]);
         }
 
         return $result;
+    }
+
+    /**
+     * The character before a cell's content: '' when it starts with whitespace, else the delimiter before it.
+     *
+     * @internal
+     */
+    public function precedingCharacter(string $content, string $delimiter): string
+    {
+        return $content !== '' && ($content[0] === ' ' || $content[0] === "\t") ? '' : $delimiter;
     }
 
     /**

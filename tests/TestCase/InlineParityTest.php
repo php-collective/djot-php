@@ -51,6 +51,62 @@ class InlineParityTest extends TestCase
                 "'a' and \"b\" it's\n",
                 "<p>‘a’ and “b” it’s</p>\n",
             ],
+            'closing quotes after a colon' => [
+                "\"Note:\"\n(\"Tip:\")\nWrite \"Note:\" before it, or 'Tip:' instead.\n",
+                "<p>“Note:”\n(“Tip:”)\nWrite “Note:” before it, or ‘Tip:’ instead.</p>\n",
+            ],
+            'quote after a colon skips an opener a closed pair encloses' => [
+                "The 'size \"small' model:\"large\"\n",
+                "<p>The ‘size “small’ model:“large”</p>\n",
+            ],
+            'single quote after a colon does not open' => [
+                "key:''value' field:'Note:'\n",
+                "<p>key:’‘value’ field:’Note:’</p>\n",
+            ],
+            'quote after a colon skips an opener inside a finished link' => [
+                "[word 'note](url):'\n",
+                "<p><a href=\"url\">word ’note</a>:’</p>\n",
+            ],
+            'quote after a colon skips an opener inside finished emphasis' => [
+                "_'a_ x:'\n",
+                "<p><em>’a</em> x:’</p>\n",
+            ],
+            'no-break space after a colon quote is not whitespace' => [
+                "key:\"\u{00A0}value\" key:\"\u{00A0} b\"\n",
+                "<p>key:“\u{00A0}value” key:“\u{00A0} b”</p>\n",
+            ],
+            'quotes after a colon close openers under dropped ones' => [
+                "\"a \"b \" \" x:\" x:\"\n",
+                "<p>“a “b “ “ x:” x:”</p>\n",
+            ],
+            'single quote after a colon drops the opener above the one it closes' => [
+                "'a ' x:'\n",
+                "<p>‘a ’ x:’</p>\n",
+            ],
+            'quote after a colon skips an opener a plain closer closed' => [
+                "\"The symbol \" means inches\" key:\"value\"\n",
+                "<p>“The symbol “ means inches” key:“value”</p>\n",
+            ],
+            'quote after a colon skips an opener inside an explicit pair' => [
+                "{\"He said 'hello\"} X:'\n",
+                "<p>“He said ’hello” X:’</p>\n",
+            ],
+            'quote run after a colon keeps a digit opener' => [
+                "key:''123' key:''til tomorrow'\n",
+                "<p>key:’‘123’ key:’‘til tomorrow’</p>\n",
+            ],
+            'quote after a colon after explicit closers without openers' => [
+                "a\"} b'} x:\"c\"\n",
+                "<p>a” b’ x:“c”</p>\n",
+            ],
+            'quotes after colons after closed pairs' => [
+                "\"a _\"b_ \"c\" x:\"d\" e:\"f\"\n",
+                "<p>“a _”b_ “c” x:“d” e:“f”</p>\n",
+            ],
+            'apostrophe after a colon quote leaves a link opener alone' => [
+                "[word 'note](url):' can't\n",
+                "<p><a href=\"url\">word ’note</a>:’ can’t</p>\n",
+            ],
             'F10 trailing space in a term' => [
                 ": term \n\n  def\n",
                 "<dl>\n<dt>term</dt>\n<dd>\n<p>def</p>\n</dd>\n</dl>\n",

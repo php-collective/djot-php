@@ -1,0 +1,222 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Djot\Test\TestCase\Parser;
+
+use Djot\DjotConverter;
+use Djot\Node\Block\Paragraph;
+use Djot\Node\Inline\Text;
+use Djot\Node\Node;
+use Djot\Parser\BlockParser;
+use Djot\Parser\InlineParser;
+use Djot\Renderer\HtmlRenderer;
+use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\TestCase;
+use WeakReference;
+
+/**
+ * Cost and lifetime of the quote openers tracked for quotes after a colon.
+ */
+class SmartQuoteAfterColonTest extends TestCase
+{
+    /**
+     * @return array<string, array{string, string}>
+     */
+    public static function quoteRunProvider(): array
+    {
+        return [
+            'closers over openers djot.js never stacks' => ['" ', 'b" '],
+            'colon quotes over openers djot.js never stacks' => ['" ', 'x:" '],
+            'colon quotes over openers inside emphasis' => ["_'a_ ", "x:' "],
+            'colon quotes closing the opener they follow' => ['" ', '"a x:" '],
+            'openers dropped by finished links' => ["'a [b 'c](url) ", 'x '],
+        ];
+    }
+
+    #[DataProvider('quoteRunProvider')]
+    public function testQuoteRunsScaleLinearly(string $opener, string $closer): void
+    {
+        $time = static function (int $n, int $runs) use ($opener, $closer): float {
+            $source = str_repeat($opener, $n) . str_repeat($closer, $n);
+            $best = INF;
+            for ($run = 0; $run < $runs; $run++) {
+                $start = hrtime(true);
+                (new DjotConverter())->convert($source);
+                $best = min($best, hrtime(true) - $start);
+            }
+
+            return (float)$best;
+        };
+        $time(500, 1);
+        $small = $time(500, 3);
+        $large = $time(4000, 2);
+
+        // Eight times the input: linear work grows about 8x, quadratic work 64x.
+        self::assertLessThan(24, $large / $small);
+    }
+
+    /**
+     * @return array<string, array{string, string}>
+     */
+    public static function surroundingQuoteProvider(): array
+    {
+        return [
+            'closer after a slash' => ['Use "/usr/bin/" key:"value"', 'key:“value”'],
+            'closer over an opener djot.js never stacks' => ['"The symbol " means inches" key:"value"', 'key:“value”'],
+            'explicit pair' => ["{\"He said 'hello\"} X:' z'", '“He said ’hello” X:’ z’'],
+            'explicit opener inside a closed pair' => ["\"a {'b\" \"c'} _d_ x:\"", 'x:”'],
+            'table cell starting at its pipe' => ["|'Note:'|", '<td>’Note:’</td>'],
+            'table cell starting after a space' => ["| 'Note:' |", '<td>‘Note:’</td>'],
+            'table cell after its attributes and a space' => ["|{.x} 'Note:' |", '<td class="x">‘Note:’</td>'],
+            'table cell with a continuation row elsewhere' => ["| 'Note:' | b |\n+ | c |", '<td>‘Note:’</td>'],
+            'incomplete reference link' => ['["draft][ key:"value"', 'key:“value”'],
+            'brackets before attributes that do not parse' => ['["a]{key:"value"', 'key:“value”'],
+            'braced quote run keeping an explicit opener' => ["{''} \"a b'} x:\"hi\"", 'x:“hi”'],
+            'braced quote run closing an outer quote' => ["'a \"b {''''} key:\"value\" c'", 'key:“value”'],
+            'link left open before a later closer' => ['[draft]("open ]( key:"val"', 'key:“val”'],
+            'link left open over repeated destinations' => ['[draft]("open ]( "open ]( key:"val"', 'key:“val”'],
+            'link left open before a reference closer' => ['[a "b ]( "c ][ x:"v"', 'x:“v”'],
+            'quote in a destination before the link opener' => ['_a [a "b [d] "d ](":"v\' end', ':“v’'],
+            'destination bound to the inner bracket' => ['p [a "b [d] "d [d] c ]("e f:"v end', 'f:“v'],
+            'reference bracket left open' => ['[a "b [ ][ c [d] "d ](d:"v"', 'd:“v'],
+            'parenthesis outside a link destination' => ['[a "b ) x:"c"', 'x:”c'],
+            'reference ended after a link destination' => ['[a ]( "b ][ "c ] x:"d"', 'x:“d”'],
+            'quote closed inside a link left open' => ['"Read \'the [*note*\']( here:"', 'here:”'],
+            'attributed link after a link left open' => ['"See [draft]( [link](url){.x} *Note*:"', '</strong>:”'],
+            'image after a link left open' => ['"See [draft]( ![logo](url) *Note*:"', '</strong>:”'],
+            'quote in a reference label' => ['"See [foo][12"] model:"wide" and more...', 'model:“wide”'],
+            'literal reference brackets' => ['[a "b ][ x:"c"', 'x:“c”'],
+            'literal footnote bracket' => ['[^a "b x:"c"', 'x:“c”'],
+            'braced run closing an outer quote' => ['a "b {"""""} x:"c x:"d e', 'x:”c x:”d'],
+            'braced run leaving several openers' => ['a "b {""""""} x:"c x:"d x:"e f', 'x:”c x:”d x:”e'],
+        ];
+    }
+
+    /**
+     * Quotes outside the rule keep their glyphs, and the rule does not read their direction as djot.js's.
+     */
+    #[DataProvider('surroundingQuoteProvider')]
+    public function testColonQuotesFollowDjotJsAroundOtherQuotes(string $source, string $expected): void
+    {
+        self::assertStringContainsString($expected, (new DjotConverter())->convert($source));
+    }
+
+    public function testIncompleteReferenceLinkWithCustomPatterns(): void
+    {
+        // Custom patterns turn off the bulk text scan, so `]` goes through the per-character path.
+        $converter = new DjotConverter();
+        $converter->getParser()->getInlineParser()->addInlinePattern('/@never@/', static fn (): Text => new Text(''));
+
+        self::assertStringContainsString('key:“value”', $converter->convert('["draft][ key:"value"'));
+    }
+
+    public function testFastLayoutAndParserAgreeOnColonQuotes(): void
+    {
+        // Eligible for the fast layout: without its colon guard it renders `key:“d”` here.
+        $source = "a \" b\"c key:\"d\"\n";
+        $layout = (new DjotConverter())->convert($source);
+
+        self::assertSame((new DjotConverter(parser: new BlockParser()))->convert($source), $layout);
+    }
+
+    /**
+     * @return array<string, array{string, string, int}>
+     */
+    public static function bracketRunProvider(): array
+    {
+        return [
+            'text runs after a literal bracket' => ['[', 'a.', 80000],
+            'repeated link destinations' => ['[a "b ', '](  "c x:"d ', 20000],
+            'parentheses in a link destination' => ['[a "b ](', '( "c ) x:"d ', 20000],
+            'reference closers after a link destination' => ['[a "b ](', '[d] "c ][ x:"d ', 20000],
+        ];
+    }
+
+    #[DataProvider('bracketRunProvider')]
+    public function testTextRunsAfterALiteralBracketScaleLinearly(string $prefix, string $run, int $bytes): void
+    {
+        $time = static function (int $bytes, int $runs) use ($prefix, $run): float {
+            $source = $prefix . str_repeat($run, intdiv($bytes, strlen($run)));
+            $best = INF;
+            for ($attempt = 0; $attempt < $runs; $attempt++) {
+                gc_collect_cycles();
+                $start = hrtime(true);
+                (new DjotConverter())->convert($source);
+                $best = min($best, hrtime(true) - $start);
+            }
+
+            return (float)$best;
+        };
+        $time(intdiv($bytes, 8), 1);
+        $small = $time($bytes, 3);
+        $large = $time($bytes * 8, 3);
+
+        // Eight times the input: linear work grows about 8x (more with memory effects); a rescan of the rest of the text grows 60x.
+        self::assertLessThan(24, $large / $small);
+    }
+
+    /**
+     * @return array<string, array{int}>
+     */
+    public static function bracedRunSizeProvider(): array
+    {
+        return ['50k' => [50000], '100k' => [100000], '200k' => [200000]];
+    }
+
+    #[DataProvider('bracedRunSizeProvider')]
+    public function testBracedQuoteRunsCostAboutAsMuchAsOtherBracedRuns(int $length): void
+    {
+        $measure = static function (string $source): array {
+            gc_collect_cycles();
+            memory_reset_peak_usage();
+            $before = memory_get_usage();
+            $best = INF;
+            for ($attempt = 0; $attempt < 3; $attempt++) {
+                $start = hrtime(true);
+                (new DjotConverter())->convert($source);
+                $best = min($best, hrtime(true) - $start);
+            }
+
+            return [(float)$best, memory_get_peak_usage() - $before];
+        };
+        $hyphens = $measure('key:"v" x {' . str_repeat('-', $length) . '} text');
+        $quotes = $measure('key:"v" x {' . str_repeat('"', $length) . '} text');
+
+        // An object per quote in the run costs ten times the time and memory and more.
+        self::assertLessThan(3, $quotes[0] / $hyphens[0]);
+        self::assertLessThan(8, $quotes[1] / max($hyphens[1], 1));
+    }
+
+    public function testParseKeepsItsSignatureForSubclasses(): void
+    {
+        $parser = new class (new BlockParser()) extends InlineParser {
+            public function parse(
+                Node $parent,
+                string $text,
+                int $sourceLine = 0,
+                ?array $sourceLineMap = null,
+                ?int $sourceColumn = null,
+                bool $endsLine = true,
+                ?array $segmentBreaks = null,
+            ): void {
+                parent::parse($parent, $text, $sourceLine, $sourceLineMap, $sourceColumn, $endsLine, $segmentBreaks);
+            }
+        };
+        $paragraph = new Paragraph();
+        $parser->parse($paragraph, 'key:"value"');
+
+        $this->assertStringContainsString('key:“value”', (new HtmlRenderer())->renderNodeFragment($paragraph));
+    }
+
+    public function testParsedDocumentIsNotRetainedByTheParser(): void
+    {
+        $converter = new DjotConverter();
+        $document = $converter->parse("\"a\" key:\"b\" 'c' x:'d'\n");
+        $reference = WeakReference::create($document);
+        unset($document);
+        gc_collect_cycles();
+
+        self::assertNull($reference->get());
+    }
+}

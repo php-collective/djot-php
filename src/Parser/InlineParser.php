@@ -323,6 +323,95 @@ class InlineParser
      */
     private array $singleQuoteOpeners = [];
 
+    /*
+     * djot.js's quote matching, kept apart from the direction heuristics above: a quote after `:`,
+     * and the quotes that run on from it, take the glyph djot.js gives them, and so does an opener
+     * such a quote closes. The heuristics never read this state, so every other quote renders as before.
+     */
+
+    /**
+     * Order of each djot.js opener.
+     *
+     * @var \WeakMap<\Djot\Node\Inline\Text, int>
+     */
+    private WeakMap $quoteOpenerOrder;
+
+    private int $quoteOpenerCount = 0;
+
+    /**
+     * djot.js's opener stack per quote, oldest first; a closed pair, an explicit pair or a finished
+     * container drops the openers inside it, which are always the newest.
+     *
+     * @var array<string, list<\Djot\Node\Inline\Text>>
+     */
+    private array $liveQuoteOpeners = ['"' => [], "'" => []];
+
+    /**
+     * djot.js's explicit (`{"`, `{'`) opener stack per quote: the order each opened at, oldest first.
+     *
+     * @var array<string, list<int>>
+     */
+    private array $explicitQuoteOpeners = ['"' => [], "'" => []];
+
+    /**
+     * Root offset of each djot.js opener: a `[` or `]` between it and a closer leaves that quote to the heuristics.
+     *
+     * @var \WeakMap<\Djot\Node\Inline\Text, int>
+     */
+    private WeakMap $quoteOpenerOffset;
+
+    /**
+     * How many synthetic openers a braced run's entry stands for, when more than one.
+     *
+     * @var \WeakMap<\Djot\Node\Inline\Text, int>
+     */
+    private WeakMap $syntheticOpeners;
+
+    /**
+     * Root offsets of every `[` and `]`, ascending.
+     *
+     * @var list<int>
+     */
+    private array $bracketOffsets = [];
+
+    /**
+     * False when the text has no quote right after a colon: then no quote follows djot.js and the model is skipped.
+     */
+    private bool $quoteModel = false;
+
+    /**
+     * Set once a literal `](`, `][`, `]{` or `[^` passes: djot.js's link openers then change its quote
+     * matching in ways not modeled here, so later quotes keep the heuristics.
+     */
+    private bool $bracketsDiverge = false;
+
+    /**
+     * Quotes whose glyph follows djot.js; the heuristics leave them alone.
+     *
+     * @var \WeakMap<\Djot\Node\Inline\Text, true>
+     */
+    private WeakMap $djotQuoteNodes;
+
+    /**
+     * Single quotes opened under the djot.js rule, oldest first: a left quote only while djot.js keeps them.
+     *
+     * @var list<\Djot\Node\Inline\Text>
+     */
+    private array $djotSingleOpeners = [];
+
+    private string $rootText = '';
+
+    /**
+     * The source character before the parsed text, as djot.js sees it: '' for whitespace or the document start.
+     */
+    private string $fragmentPrecededBy = '';
+
+    private string $nextPrecededBy = '';
+
+    private ?Text $lastQuoteNode = null;
+
+    private bool $lastQuoteFollowsDjot = false;
+
     protected int $lastQuoteEnd = -1;
 
     protected string $lastQuoteContext = '';
@@ -434,6 +523,8 @@ class InlineParser
         bool $endsLine = true,
         ?array $segmentBreaks = null,
     ): void {
+        $this->fragmentPrecededBy = $this->nextPrecededBy;
+        $this->nextPrecededBy = '';
         $this->textEndsLine = $endsLine;
         $this->abbreviationSegments = new WeakMap();
         $this->apostropheNodes = new WeakMap();
@@ -449,6 +540,25 @@ class InlineParser
         $this->explicitSingleQuoteDepths = [];
         $this->explicitDoubleQuoteDepths = [];
         $this->singleQuoteOpeners = [];
+        $this->quoteOpenerOrder = new WeakMap();
+        $this->quoteOpenerCount = 0;
+        $this->liveQuoteOpeners = ['"' => [], "'" => []];
+        $this->explicitQuoteOpeners = ['"' => [], "'" => []];
+        $this->quoteOpenerOffset = new WeakMap();
+        $this->syntheticOpeners = new WeakMap();
+        $this->quoteModel = str_contains($text, ':"') || str_contains($text, ":'");
+        $this->bracketOffsets = [];
+        $this->bracketsDiverge = false;
+        if ($this->quoteModel) {
+            for ($at = strcspn($text, '[]'), $length = strlen($text); $at < $length; $at += 1 + strcspn($text, '[]', $at + 1)) {
+                $this->bracketOffsets[] = $at;
+            }
+        }
+        $this->djotQuoteNodes = new WeakMap();
+        $this->djotSingleOpeners = [];
+        $this->rootText = $text;
+        $this->lastQuoteNode = null;
+        $this->lastQuoteFollowsDjot = false;
         $this->lastQuoteEnd = -1;
         $this->lastQuoteContext = '';
         $this->delimiterStack = [];
@@ -492,13 +602,27 @@ class InlineParser
             }
         }
         $this->parseInlines($parent, $text, 0);
-        if ($this->singleQuoteOpen && $this->demoteSingleQuote && $this->singleQuoteOpener !== null) {
+        if (
+            $this->singleQuoteOpen && $this->demoteSingleQuote && $this->singleQuoteOpener !== null
+            && !isset($this->djotQuoteNodes[$this->singleQuoteOpener])
+        ) {
             $this->singleQuoteOpener->setContent($this->apostrophe);
         }
         // An unmatched single quote is an apostrophe, as in djot.js.
         foreach ($this->singleQuoteOpeners as $opener) {
+            if (!isset($this->djotQuoteNodes[$opener])) {
+                $opener->setContent($this->apostrophe);
+            }
+        }
+        foreach ($this->djotSingleOpeners as $opener) {
             $opener->setContent($this->apostrophe);
         }
+        $this->djotSingleOpeners = [];
+        $this->liveQuoteOpeners = ['"' => [], "'" => []];
+        $this->explicitQuoteOpeners = ['"' => [], "'" => []];
+        $this->bracketOffsets = [];
+        $this->rootText = '';
+        $this->lastQuoteNode = null;
         if ($this->blockParser->getAbbreviations() !== []) {
             $this->resolveAbbreviationSegments($parent);
         }
@@ -532,6 +656,7 @@ class InlineParser
         $outerQuotePairsWithDelimiters = $this->quotePairsWithDelimiters;
         $outerBracedCloserByOpener = $this->bracedCloserByOpener;
         $outerDoubleQuoteCount = count($this->doubleQuoteOpeners);
+        $outerQuoteOpenerCount = $this->quoteOpenerCount;
         $outerExplicitSingleCount = count($this->explicitSingleQuoteDepths);
         $outerExplicitDoubleCount = count($this->explicitDoubleQuoteDepths);
         $outerAttributeText = $this->attributeScanText;
@@ -571,6 +696,8 @@ class InlineParser
             $this->quotePairEnds = $outerQuotePairEnds;
             $this->quotePairsWithDelimiters = $outerQuotePairsWithDelimiters;
             $this->bracedCloserByOpener = $outerBracedCloserByOpener;
+            // djot.js clears the quote openers inside a finished link, span or emphasis.
+            $this->encloseQuoteOpeners($outerQuoteOpenerCount);
             // Keep the measured direction of a lone quote in emphasis (PR #304).
             if (count($this->doubleQuoteOpeners) > $outerDoubleQuoteCount && !($parent instanceof Emphasis && $text === '"')) {
                 array_splice($this->doubleQuoteOpeners, $outerDoubleQuoteCount);
@@ -724,6 +851,7 @@ class InlineParser
             if ($this->customPatterns === []) {
                 $plain = strcspn($text, self::INLINE_SPECIAL_CHARS, $pos);
                 if ($plain > 0) {
+                    $this->noteLiteralBrackets($text, $pos, $pos + $plain);
                     $textBuffer .= substr($text, $pos, $plain);
                     $pos += $plain;
                     if ($pos >= $length) {
@@ -907,6 +1035,7 @@ class InlineParser
                         $parent->appendChild(new Text('['));
                         $this->parseInlines($parent, $result['link_text'], $this->textOrigin + $pos + 1);
                         $parent->appendChild(new Text(']('));
+                        $this->bracketsDiverge = true;
                         $pos = $result['continue_pos'];
 
                         continue;
@@ -916,6 +1045,9 @@ class InlineParser
                     $pos = $result['pos'];
 
                     continue;
+                }
+                if (($text[$pos + 1] ?? '') === '^') {
+                    $this->bracketsDiverge = true;
                 }
             }
 
@@ -1076,6 +1208,7 @@ class InlineParser
             }
 
             // Regular character
+            $this->noteLiteralBrackets($text, $pos, $pos + 1);
             $textBuffer .= $char;
             $pos++;
         }
@@ -2145,7 +2278,10 @@ class InlineParser
                         array_pop($this->doubleQuoteOpeners);
                     }
                 }
+                $this->braceQuoteRun($marker, $quoteCount, $this->textOrigin + $quotePos);
                 $this->lastQuoteEnd = $this->textOrigin + $quotePos + 1;
+                $this->lastQuoteNode = null;
+                $this->lastQuoteFollowsDjot = false;
                 $this->lastQuoteContext = $marker === '"'
                     ? ($endsOpen ? '“' : '”') : ($endsOpen ? '‘' : '’');
 
@@ -2393,6 +2529,8 @@ class InlineParser
         }
         $next = $this->charAt($text, $pos + 1);
         $space = static fn (string $c): bool => $c !== '' && str_contains(" \t\n\r\u{00A0}", $c);
+        // djot.js counts only these as whitespace around a quote.
+        $djotSpace = static fn (string $c): bool => $c === '' || str_contains(" \t\n\r", $c);
         $alnum = static fn (string $c): bool => preg_match('/^[\p{L}\p{N}]$/u', $c) === 1;
         $opening = $prev === '' || $space($prev) || str_contains('([{-–—/=:', $prev)
             || $prev === '“' || $prev === '‘';
@@ -2452,17 +2590,64 @@ class InlineParser
             $glyph = $this->openDoubleQuote;
             $opening = true;
         }
+        // What djot.js does with this quote: close its innermost opener unless that ends right before,
+        // else open if the quote can, else take the default glyph.
+        $offset = $this->textOrigin + $pos;
+        $rawPrev = $offset > 0 ? ($this->rootText[$offset - 1] ?? '') : $this->fragmentPrecededBy;
+        $rawNext = $this->rootText[$offset + 1] ?? '';
+        $adjacent = $this->lastQuoteEnd === $offset;
+        $djotCloser = null;
+        $djotOpens = false;
+        if ($forced === null && $this->quoteModel) {
+            $djotCloser = $this->innermostLiveQuoteOpener($quote);
+            if ($djotSpace($rawPrev) || ($adjacent && $djotCloser === $this->lastQuoteNode)) {
+                $djotCloser = null;
+            }
+            $djotOpens = $djotCloser === null && !$djotSpace($rawNext)
+                && ($quote === '"' || $djotSpace($rawPrev) || str_contains("\"'-([", $rawPrev));
+        }
+        // After `:`, and in a quote run that starts there, the glyph follows djot.js, unless a bracket lies
+        // between the quote and the opener it closes: links keep the heuristics.
+        $djotRule = $forced === null && $this->quoteModel && !$this->bracketsDiverge && ($rawPrev === ':' || ($adjacent && $this->lastQuoteFollowsDjot))
+            && ($djotCloser === null || !$this->bracketBetween($this->quoteOpenerOffset[$djotCloser], $offset));
+        if ($djotRule) {
+            $glyph = match (true) {
+                $djotCloser !== null => $quote === '"' ? $this->closeDoubleQuote : $this->closeSingleQuote,
+                $djotOpens => $quote === '"' ? $this->openDoubleQuote : $this->openSingleQuote,
+                default => $quote === '"' ? $this->openDoubleQuote : $this->apostrophe,
+            };
+        }
         $this->flushText($parent, $buffer, true);
         $buffer = '';
         $node = new Text($glyph);
         $parent->appendChild($node);
+        if ($djotRule) {
+            $this->djotQuoteNodes[$node] = true;
+            if ($quote === "'" && $djotOpens) {
+                $this->djotSingleOpeners[] = $node;
+            }
+            // The opener it closes is a left quote in djot.js, whatever the heuristics made of it.
+            if ($djotCloser !== null) {
+                $djotCloser->setContent($quote === '"' ? $this->openDoubleQuote : $this->openSingleQuote);
+                $this->djotQuoteNodes[$djotCloser] = true;
+            }
+        }
+        if ($djotCloser !== null) {
+            $this->closeQuoteOpener($djotCloser, $quote);
+        } elseif ($djotOpens) {
+            $this->quoteOpenerOrder[$node] = ++$this->quoteOpenerCount;
+            $this->quoteOpenerOffset[$node] = $offset;
+            $this->liveQuoteOpeners[$quote][] = $node;
+        }
         if ($quote === '"') {
             if ($forced === true) {
                 $this->explicitDoubleQuoteOpeners[] = $node;
                 $this->explicitDoubleQuoteDepths[] = count($this->doubleQuoteOpeners);
+                $this->pushExplicitQuoteOpener('"');
             } elseif ($forced === false) {
                 array_pop($this->explicitDoubleQuoteOpeners);
                 $depth = array_pop($this->explicitDoubleQuoteDepths);
+                $this->closeExplicitQuote('"');
                 if ($depth !== null && count($this->doubleQuoteOpeners) > $depth) {
                     array_splice($this->doubleQuoteOpeners, $depth);
                 }
@@ -2473,8 +2658,10 @@ class InlineParser
             }
         } elseif ($forced === true) {
             $this->explicitSingleQuoteDepths[] = count($this->doubleQuoteOpeners);
+            $this->pushExplicitQuoteOpener("'");
         } elseif ($forced === false) {
             $depth = array_pop($this->explicitSingleQuoteDepths);
+            $this->closeExplicitQuote("'");
             if ($depth !== null && count($this->doubleQuoteOpeners) > $depth) {
                 array_splice($this->doubleQuoteOpeners, $depth);
             }
@@ -2504,8 +2691,153 @@ class InlineParser
                 && $this->textOrigin + $pos !== 0 && $prev !== '“';
         }
         $this->lastQuoteEnd = $this->textOrigin + $pos + 1;
+        $this->lastQuoteNode = $node;
+        $this->lastQuoteFollowsDjot = $djotRule;
         $this->lastQuoteContext = $opening && ($quote === '"' || !$apostrophe)
             ? ($quote === '"' ? '“' : '‘') : ($quote === '"' ? '”' : '’');
+    }
+
+    /**
+     * What djot.js does with a braced quote run such as `{''}`: the first quote is an explicit opener, the inner
+     * ones close or open as usual, and the last closes the newest explicit opener unless it is right before it.
+     */
+    private function braceQuoteRun(string $quote, int $count, int $offset): void
+    {
+        if (!$this->quoteModel) {
+            return;
+        }
+        $this->pushExplicitQuoteOpener($quote);
+        if ($count < 3) {
+            return;
+        }
+        $inner = $count - 2;
+        // Inner quotes close the live openers until one is right before them; from then on each opens.
+        while ($inner > 0 && ($top = $this->innermostLiveQuoteOpener($quote)) !== null) {
+            $this->closeQuoteOpener($top, $quote);
+            $inner--;
+        }
+        if ($inner > 0) {
+            // One entry stands for the whole run of openers, which all sit inside one text node.
+            $run = new Text('');
+            $this->quoteOpenerOrder[$run] = ++$this->quoteOpenerCount;
+            $this->quoteOpenerOffset[$run] = $offset;
+            $this->liveQuoteOpeners[$quote][] = $run;
+            if ($inner > 1) {
+                $this->syntheticOpeners[$run] = $inner;
+            }
+        }
+        $this->closeExplicitQuote($quote);
+    }
+
+    private function pushExplicitQuoteOpener(string $quote): void
+    {
+        if ($this->quoteModel) {
+            $this->explicitQuoteOpeners[$quote][] = ++$this->quoteOpenerCount;
+        }
+    }
+
+    /**
+     * Literal text from $from to $to: a `]` there before `(`, `[` or `{` makes djot.js's quote matching diverge.
+     */
+    private function noteLiteralBrackets(string $text, int $from, int $to): void
+    {
+        if (!$this->quoteModel || $this->bracketsDiverge) {
+            return;
+        }
+        for ($at = $from + strcspn($text, ']', $from, $to - $from); $at < $to; $at += 1 + strcspn($text, ']', $at + 1, $to - $at - 1)) {
+            if (str_contains('([{', $text[$at + 1] ?? ' ')) {
+                $this->bracketsDiverge = true;
+
+                return;
+            }
+        }
+    }
+
+    /**
+     * Whether a `[` or `]` lies between the two root offsets.
+     */
+    private function bracketBetween(int $from, int $to): bool
+    {
+        $low = 0;
+        $high = count($this->bracketOffsets);
+        while ($low < $high) {
+            $middle = ($low + $high) >> 1;
+            if ($this->bracketOffsets[$middle] <= $from) {
+                $low = $middle + 1;
+            } else {
+                $high = $middle;
+            }
+        }
+
+        return ($this->bracketOffsets[$low] ?? PHP_INT_MAX) < $to;
+    }
+
+    /**
+     * Sets the source character right before the text of the next parse() call ('' for whitespace or none), for quote matching.
+     *
+     * @internal
+     */
+    public function precedeNextParseWith(string $character): void
+    {
+        $this->nextPrecededBy = $character;
+    }
+
+    private function innermostLiveQuoteOpener(string $quote): ?Text
+    {
+        $opener = end($this->liveQuoteOpeners[$quote]);
+
+        return $opener === false ? null : $opener;
+    }
+
+    /**
+     * djot.js closes the opener and drops every opener inside the pair.
+     */
+    private function closeQuoteOpener(Text $opener, string $quote): void
+    {
+        $order = $this->quoteOpenerOrder[$opener];
+        $this->encloseQuoteOpeners($order);
+        $left = ($this->syntheticOpeners[$opener] ?? 1) - 1;
+        if ($left > 0) {
+            $this->syntheticOpeners[$opener] = $left;
+
+            return;
+        }
+        array_pop($this->liveQuoteOpeners[$quote]);
+        // A single quote opened under the djot.js rule keeps its left glyph once closed.
+        if (end($this->djotSingleOpeners) === $opener) {
+            array_pop($this->djotSingleOpeners);
+        }
+    }
+
+    /**
+     * An explicit closer (`"}`, `'}`) closes djot.js's innermost explicit opener and drops every opener inside.
+     */
+    private function closeExplicitQuote(string $quote): void
+    {
+        $order = array_pop($this->explicitQuoteOpeners[$quote]);
+        if ($order !== null) {
+            $this->encloseQuoteOpeners($order);
+        }
+    }
+
+    /**
+     * Drops every opener newer than the given order: they are the tops of the stacks, so this is amortized constant.
+     */
+    private function encloseQuoteOpeners(int $after): void
+    {
+        foreach (['"', "'"] as $quote) {
+            while (($opener = end($this->liveQuoteOpeners[$quote])) !== false && $this->quoteOpenerOrder[$opener] > $after) {
+                array_pop($this->liveQuoteOpeners[$quote]);
+            }
+            while (($order = end($this->explicitQuoteOpeners[$quote])) !== false && $order > $after) {
+                array_pop($this->explicitQuoteOpeners[$quote]);
+            }
+        }
+        // djot.js gives a dropped rule-opened single its default glyph.
+        while (($opener = end($this->djotSingleOpeners)) !== false && $this->quoteOpenerOrder[$opener] > $after) {
+            array_pop($this->djotSingleOpeners);
+            $opener->setContent($this->apostrophe);
+        }
     }
 
     /**
