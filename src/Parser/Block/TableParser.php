@@ -6,6 +6,7 @@ namespace Djot\Parser\Block;
 
 use Djot\Node\Block\TableCell;
 use Djot\Parser\Utility\AttributeParser;
+use ReflectionMethod;
 
 /**
  * Parser for table blocks.
@@ -282,18 +283,23 @@ class TableParser
      *
      * @param string $line The table row line
      *
-     * @return array<array{content: string, attributes: array<string, string>, offset: int}> Array of cell data;
-     *     offset is the byte offset in the row where the content after the attributes starts
+     * @return array<array{content: string, attributes: array<string, string>, offset: int, start: int}> Array of cell data;
+     *     start is the byte offset in the row where the cell starts, offset where its content after the attributes starts
      */
     public function parseTableCellsWithAttributes(string $line): array
     {
         $split = $this->splitTableCells($line);
+        if ((new ReflectionMethod($this, 'parseTableCells'))->getDeclaringClass()->getName() !== self::class) {
+            // Keep a subclass's own cell splitting; the offsets only place warnings.
+            $split['cells'] = $this->parseTableCells($line);
+        }
         $result = [];
 
         foreach ($split['cells'] as $index => $cellContent) {
             $attributes = [];
             $content = $cellContent;
-            $offset = $split['offsets'][$index];
+            $offset = $split['offsets'][$index] ?? 0;
+            $start = $offset;
 
             // Check for cell attribute at start: {.class} content
             // Attribute must be immediately at start (no leading whitespace)
@@ -319,6 +325,7 @@ class TableParser
                 'content' => $content,
                 'attributes' => $attributes,
                 'offset' => $offset,
+                'start' => $start,
             ];
         }
 

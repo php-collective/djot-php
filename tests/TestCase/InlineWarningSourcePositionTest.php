@@ -138,6 +138,10 @@ final class InlineWarningSourcePositionTest extends TestCase
                 "| `[a|b][r]` | [a\\|b][r] | [^m] | `[a|b][r] [^m]` |\n\n[r]: /url\n",
                 [[1, 28]],
             ],
+            'reference split across continuation segments' => [
+                "| [a | [a | [a b][r] |\n+ b][r] | b][r] |\n",
+                [[1, 3], [1, 8], [1, 13]],
+            ],
             'vertical tab before continuation content' => ["| a | b |\n+ `[^m]` |\x0Bhello [^m] |\n", [[2, 18]]],
             'vertical tab before merged base content' => ["| a |\x0Bb [^m] |\n+ `[^m]` | c |\n", [[1, 9]]],
         ];

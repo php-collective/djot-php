@@ -215,6 +215,21 @@ class BlockParser
     protected array $warningColumnCursors = [];
 
     /**
+     * Per source line, the byte offsets of the table cell delimiters, so a cell's
+     * warning search stops at its own cell.
+     *
+     * @var array<int, list<int>>
+     */
+    protected array $tableCellEnds = [];
+
+    /**
+     * Per source line, the byte offset where warning marker searches stop.
+     *
+     * @var array<int, int>
+     */
+    protected array $warningColumnLimits = [];
+
+    /**
      * Custom block patterns: array of [pattern => callback]
      * Callback receives (array $lines, int $startIndex, Node $parent, BlockParser $parser)
      * and should return number of lines consumed, or null if not matched
@@ -596,6 +611,8 @@ class BlockParser
         $lines = $this->splitLines($input);
         $this->sourceLines = $lines;
         $this->warningColumnCursors = [];
+        $this->tableCellEnds = [];
+        $this->warningColumnLimits = [];
 
         // Gate document-wide collectors by syntax family. The predicates only
         // skip impossible families; false positives merely retain the existing
@@ -4304,7 +4321,7 @@ class BlockParser
                         $this->tableLineOffset + $i,
                         $continuationLine,
                         array_map(
-                            static fn (string $content, int $offset): array => ['content' => $content, 'offset' => $offset],
+                            static fn (string $content, int $offset): array => ['content' => $content, 'offset' => $offset, 'start' => $offset],
                             $split['cells'],
                             $split['offsets'],
                         ),
@@ -5935,7 +5952,7 @@ class BlockParser
      *
      * @param int $localLine
      * @param string $row
-     * @param array<array{content: string, offset: int}> $cells
+     * @param array<array{content: string, offset: int, start: int}> $cells
      * @param string $whitespace Leading characters trimmed from each cell's content
      *
      * @return array<int, int|null>
@@ -5949,9 +5966,14 @@ class BlockParser
             return array_fill(0, count($cells), null);
         }
         $columns = [];
-        foreach ($cells as $cell) {
+        $ends = [];
+        foreach ($cells as $index => $cell) {
             $columns[] = $rowStart + $cell['offset'] + strspn($cell['content'], $whitespace) + 1;
+            if ($index > 0) {
+                $ends[] = $rowStart + $cell['start'] - 1;
+            }
         }
+        $this->tableCellEnds[$sourceLine] = $ends;
 
         return $columns;
     }
@@ -5982,17 +6004,44 @@ class BlockParser
      */
     public function setWarningColumnCursor(int $sourceLine, int $column): void
     {
-        $this->warningColumnCursors[$sourceLine] = min($column - 1, strlen($this->sourceLines[$sourceLine] ?? ''));
+        $cursor = min($column - 1, strlen($this->sourceLines[$sourceLine] ?? ''));
+        $this->warningColumnCursors[$sourceLine] = $cursor;
+        unset($this->warningColumnLimits[$sourceLine]);
+        // The cell ends at the first delimiter after its start.
+        $ends = $this->tableCellEnds[$sourceLine] ?? [];
+        $low = 0;
+        $high = count($ends);
+        while ($low < $high) {
+            $mid = intdiv($low + $high, 2);
+            if ($ends[$mid] < $cursor) {
+                $low = $mid + 1;
+            } else {
+                $high = $mid;
+            }
+        }
+        if (isset($ends[$low])) {
+            $this->warningColumnLimits[$sourceLine] = $ends[$low];
+        }
     }
 
     public function sourceWarningColumn(int $sourceLine, string $marker, int $fallback): int
     {
         $source = $this->sourceLines[$sourceLine] ?? '';
         $cursor = $this->warningColumnCursors[$sourceLine] ?? 0;
+        $limit = $this->warningColumnLimits[$sourceLine] ?? null;
         $fallbackOffset = $fallback - 1;
-        $offset = $fallbackOffset >= $cursor && substr($source, $fallbackOffset, strlen($marker)) === $marker
-            ? $fallbackOffset
-            : strpos($source, $marker, $cursor);
+        if (
+            $fallbackOffset >= $cursor && ($limit === null || $fallbackOffset + strlen($marker) <= $limit)
+            && substr($source, $fallbackOffset, strlen($marker)) === $marker
+        ) {
+            $offset = $fallbackOffset;
+        } elseif ($limit === null) {
+            $offset = strpos($source, $marker, $cursor);
+        } else {
+            // In a table cell, search the cell's own bytes only.
+            $found = $cursor < $limit ? strpos(substr($source, $cursor, $limit - $cursor), $marker) : false;
+            $offset = $found === false ? false : $cursor + $found;
+        }
         if ($offset === false) {
             return $fallback;
         }
