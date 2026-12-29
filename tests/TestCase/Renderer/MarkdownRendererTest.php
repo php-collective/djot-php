@@ -1120,4 +1120,16 @@ DJOT;
     {
         $this->assertSame("[a](/u \"a&#9;b\")\n", $this->renderer->render($this->converter->parse("[a](/u){title=\"a\tb\"}")));
     }
+
+    public function testBrokenUrlInLinkTextKeepsACharacterReferenceLiteral(): void
+    {
+        $this->assertSame("[https\\://e.x/a\\&copy;b \\#](/u)\n", $this->renderer->render($this->converter->parse('[https://e.x/a&copy;b #](/u)')));
+    }
+
+    public function testUnresolvedLabelIsReservedAsItIsWritten(): void
+    {
+        $result = $this->renderer->render($this->converter->parse("x[^f\x01n] y[^ä]\n\n[^ä]: hi"));
+
+        $this->assertSame("x[^fn] y[^fn_2]\n\n[^fn_2]: hi\n", $result);
+    }
 }

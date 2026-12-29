@@ -2028,5 +2028,7 @@
 {"id":"d05b4814cb50","djot":"[x][r]{TITLE=last}\n\n{title=first}\n[r]: /u\n","markdown":"[x](/u \"last\")\n","gfm":"<p><a href=\"/u\" title=\"last\">x</a></p>"}
 {"id":"1137a0ed2d8b","djot":"[[https]{.x}://e.x/a&copy;](/u)\n","markdown":"[https://e.x/a&copy;](/u)\n","gfm":"<p><a href=\"/u\">https://e.x/a&amp;copy;</a></p>"}
 {"id":"32d367873a62","djot":"| h | i |\n|:-:|---|\n| [[https]{.x}://e.x/a&copy;](/u) | x |\n","markdown":"| h | i |\n| :---: | --- |\n| [https://e.x/a&copy;](/u) | x |\n","gfm":"<table><tr><th align=\"center\">h</th><th>i</th></tr><tr><td align=\"center\"><a href=\"/u\">https://e.x/a&amp;copy;</a></td><td>x</td></tr></table>"}
+{"id":"054db6830c22","djot":"[https://e.x/a&copy;b #](/u)\n","markdown":"[https\\://e.x/a\\&copy;b \\#](/u)\n","gfm":"<p><a href=\"/u\">https://e.x/a&amp;copy;b #</a></p>"}
+{"id":"66fb26cebb7c","djot":"| h | i |\n|:-:|---|\n| [https://e.x/a&copy;b #](/u) | x |\n","markdown":"| h | i |\n| :---: | --- |\n| [https\\://e.x/a\\&copy;b \\#](/u) | x |\n","gfm":"<table><tr><th align=\"center\">h</th><th>i</th></tr><tr><td align=\"center\"><a href=\"/u\">https://e.x/a&amp;copy;b #</a></td><td>x</td></tr></table>"}
 {"id":"143297d9a5cc","djot":"1. a\n\na. b\n\n::: d\n\n3) x\n\n:::\n","markdown":"1. a\n\n1) b\n\n3. x\n","gfm":"<ol><li>a</li></ol><ol><li>b</li></ol><ol start=\"3\"><li>x</li></ol>"}
 {"id":"b00b5ceaaed7","djot":"::: d\n\n1) a\n\n:::\n\na) x\n","markdown":"1) a\n\n1. x\n","gfm":"<ol><li>a</li></ol><ol><li>x</li></ol>"}

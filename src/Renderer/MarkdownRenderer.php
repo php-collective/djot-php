@@ -672,7 +672,8 @@ class MarkdownRenderer implements RendererInterface
         foreach (array_keys(array_diff_key($labels, $defined)) as $label) {
             $label = (string)$label;
             $map[$label] = $label;
-            $used[$this->foldFootnoteLabel($label)] = true;
+            // Reserved as written: render() strips control characters from the output.
+            $used[$this->foldFootnoteLabel(StringUtil::stripControlCharacters($label))] = true;
         }
         foreach (array_keys($labels) as $label) {
             $label = (string)$label;
@@ -1120,7 +1121,13 @@ class MarkdownRenderer implements RendererInterface
             return $text;
         }
 
-        return preg_replace('/(?<=[A-Za-z0-9]):(?=\/\/)/', '\\:', $escaped) ?? $escaped;
+        $broken = preg_replace('/(?<=[A-Za-z0-9]):(?=\/\/)/', '\\:', $escaped) ?? $escaped;
+        if ($broken === $escaped) {
+            return $escaped;
+        }
+
+        // No longer an autolink, the text decodes character references, so a literal one keeps its `&`.
+        return preg_replace('/&(?=#?[A-Za-z0-9]+;)/', '\\&', $broken) ?? $broken;
     }
 
     protected function escapeText(string $text): string

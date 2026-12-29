@@ -96,6 +96,7 @@ class DjotCaseGenerator
         '[https://e.x/[a&copy;]{.c}](/u)' => ['p', 'cell'],
         '[x][r]{TITLE=last}' => ['reference'],
         '[[https]{.x}://e.x/a&copy;](/u)' => ['p', 'cell'],
+        '[https://e.x/a&copy;b #](/u)' => ['p', 'cell'],
         'x' => ['list into div', 'div into list'],
     ];
 
