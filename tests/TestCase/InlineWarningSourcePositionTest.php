@@ -766,6 +766,15 @@ final class InlineWarningSourcePositionTest extends TestCase
         $this->assertSame([7, 7], array_map(static fn ($warning): int => $warning->getColumn(), $parser->getWarnings()));
     }
 
+    public function testReparsedRowWithAnEscapedPipeKeepsItsColumn(): void
+    {
+        $parser = new BlockParser(collectWarnings: true);
+        $document = $parser->parse("| \\| [^m] |\n");
+        $parser->parseBlockContent($document, ['| \| [^m] |']);
+
+        $this->assertSame([6, 6], array_map(static fn ($warning): int => $warning->getColumn(), $parser->getWarnings()));
+    }
+
     public function testRepeatedTableCellTextUsesEachCellsColumn(): void
     {
         $converter = new DjotConverter(warnings: true);

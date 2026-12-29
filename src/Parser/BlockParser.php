@@ -6087,10 +6087,9 @@ class BlockParser
     /**
      * Warning column in the claimed table cell, mapping escaped pipes back to the source.
      *
-     * The exact position goes through sourceWarningColumn() as its fallback, so an override
-     * still applies. Outside that cell (another frame, a line it does not cover), where the
-     * source does not hold the marker there, or before the line's search cursor,
-     * sourceWarningColumn() searches as before.
+     * Only used while sourceWarningColumn() is not overridden. Outside that cell (another
+     * frame, a line it does not cover) or where the source does not hold the marker at the
+     * exact position, sourceWarningColumn() searches as before, within the cell.
      *
      * @internal
      *
@@ -6110,7 +6109,7 @@ class BlockParser
             return $this->tableCellFrame['columns'][$sourceLine][$key];
         }
         $offset = $this->tableCellSourceOffset($sourceLine, $fallback - 1);
-        $authored = isset($this->tableCellFrame['searched'][$sourceLine]) || $offset < ($this->warningColumnCursors[$sourceLine] ?? 0)
+        $authored = isset($this->tableCellFrame['searched'][$sourceLine])
             ? null
             : $this->authoredMarker($this->sourceLines[$sourceLine] ?? '', $offset, $lineMarker ?? $marker);
         if ($authored === null) {
@@ -6122,7 +6121,9 @@ class BlockParser
                 ? $this->sourceWarningColumn($sourceLine, $marker, $found + 1)
                 : $fallback;
         } else {
-            $column = $this->sourceWarningColumn($sourceLine, $authored, $offset + 1);
+            // The marker is verified there; an earlier parse of the line may have left the cursor past it.
+            $column = $offset + 1;
+            $this->warningColumnCursors[$sourceLine] = max($this->warningColumnCursors[$sourceLine] ?? 0, $column);
         }
         $this->tableCellFrame['columns'][$sourceLine][$key] = $column;
 
