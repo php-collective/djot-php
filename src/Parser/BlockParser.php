@@ -4054,6 +4054,7 @@ class BlockParser
                 }
 
                 $termLines = [$termContent];
+                $termHasText = $termContent !== '';
                 $termSourceLine = $this->sourceLineFor($lineMap, $i);
                 $termLineMap = [$termSourceLine];
                 $termAttributes = [];
@@ -4075,9 +4076,11 @@ class BlockParser
                     ) {
                         break;
                     }
-                    // Text that fills an empty term starts it rather than continuing it.
-                    $continuesTerm = $termLines !== [''];
-                    if (!$continuesTerm) {
+                    // Text that fills an empty term starts it rather than continuing it; a lone
+                    // attribute or comment line opens no paragraph to continue.
+                    $continuesTerm = $termHasText;
+                    $termHasText = $termHasText || preg_match('/^\{.*\}[ \t]*$/', ltrim($nextLine, " \t")) !== 1;
+                    if ($termLines === ['']) {
                         $termLines = [];
                         $termLineMap = [];
                     }
@@ -4220,6 +4223,8 @@ class BlockParser
                     $lazyCandidates = [];
                     $probedLines = 0;
                     $trackerCuts = [];
+                    $oneSpaceLine = false;
+                    $deeperLine = false;
                     if ($defLines !== []) {
                         $allDefBlocks[] = ['lines' => $defLines, 'map' => $defLineMap, 'openFence' => $lazyState['inFence']];
                         $defLines = [];
@@ -4261,6 +4266,8 @@ class BlockParser
                 } elseif (
                     $defLines !== [] && $defLines[array_key_last($defLines)] !== ''
                     && !$this->isBlockElementStart($defLine)
+                    // isBlockElementStart() misses breaks that mix `-` and `*`.
+                    && preg_match('/^(?:[-*][ \t]*){3,}$/', $defLine) !== 1
                     && !preg_match('/^\[([^\]]*)\]:(?=[ \t]|$)|^\{/', $defLine)
                 ) {
                     // A lazy line that interrupts a heading starts a paragraph.

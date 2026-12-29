@@ -108,6 +108,22 @@ class LazyLineContainerEndTest extends TestCase
                 "- x\n\n :\nafter\n",
                 "<ul>\n<li>\nx\n<dl>\n<dt></dt>\n<dd>\n</dd>\n</dl>\n</li>\n</ul>\n<p>after</p>\n",
             ],
+            'comment in an empty term does not take the lazy line' => [
+                "- x\n\n  :\n    {% hi %}\nlazy\n",
+                "<ul>\n<li>\nx\n<dl>\n<dt></dt>\n<dd>\n</dd>\n</dl>\n</li>\n</ul>\n<p>lazy</p>\n",
+            ],
+            'definition: break interrupts a lazy run' => [
+                ": t\n\n  - first\n\n    ~~~\n  - next\nlazy\n-*-\nend\n",
+                "<dl>\n<dt>t</dt>\n<dd>\n<ul>\n<li>\n<p>first</p>\n<pre><code></code></pre>\n</li>\n<li>\n<p>next\nlazy</p>\n</li>\n</ul>\n</dd>\n</dl>\n<hr>\n<p>end</p>\n",
+            ],
+            'definition: break interrupts the body paragraph' => [
+                ": t\n\n  x\n-*-\nend\n",
+                "<dl>\n<dt>t</dt>\n<dd>\n<p>x</p>\n</dd>\n</dl>\n<hr>\n<p>end</p>\n",
+            ],
+            'definition: continuation description indent is its own' => [
+                ": t\n\n text\n: +\n\n  - a\n  ~~~\n  code\noutside\n",
+                "<dl>\n<dt>t</dt>\n<dd>\n<p>text</p>\n</dd>\n<dd>\n<ul>\n<li>\na\n</li>\n</ul>\n<pre><code>code\n</code></pre>\n</dd>\n</dl>\n<p>outside</p>\n",
+            ],
         ];
     }
 
