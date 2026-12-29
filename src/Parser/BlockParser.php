@@ -1102,16 +1102,33 @@ class BlockParser
             return 1;
         }
 
-        // Try multi-line attributes: { on first line, } on a later line
-        // Collect lines until we find the closing }
+        $multiLine = $this->scanMultiLineBlockAttribute($lines, $start);
+        if ($multiLine === null) {
+            return null;
+        }
+        $this->parseAttributeString($multiLine['attributes']);
+        array_push($this->pendingAttributeSourceLines, ...array_slice($lines, $start, $multiLine['length']));
+
+        return $multiLine['length'];
+    }
+
+    /**
+     * Find a multi-line block attribute: `{` on the first line, `}` on a later one.
+     *
+     * @param array<string> $lines
+     * @param int $start
+     * @param int $lead Spaces the block parser strips from every line first.
+     *
+     * @return array{length: int, attributes: string}|null
+     */
+    private function scanMultiLineBlockAttribute(array $lines, int $start, int $lead = 0): ?array
+    {
         $count = count($lines);
-        $attrContent = substr($line, 1); // Remove opening {
-        $sourceLines = [$line];
+        $attrContent = substr($lines[$start], $lead + 1); // Remove opening {
         $i = $start + 1;
 
         while ($i < $count) {
-            $nextLine = $lines[$i];
-            $sourceLines[] = $nextLine;
+            $nextLine = $lead > 0 ? substr($lines[$i], min($lead, strspn($lines[$i], ' '))) : $lines[$i];
 
             // Check if this line ends the attribute block
             if (preg_match('/^(.*)\}\s*$/', $nextLine, $closeMatch)) {
@@ -1126,10 +1143,8 @@ class BlockParser
                 if (!AttributeParser::isValid($attrStr)) {
                     return null;
                 }
-                $this->parseAttributeString($attrStr);
-                array_push($this->pendingAttributeSourceLines, ...$sourceLines);
 
-                return $i - $start + 1;
+                return ['length' => $i - $start + 1, 'attributes' => $attrStr];
             }
 
             // Continuation line (must be indented)
@@ -3556,7 +3571,11 @@ class BlockParser
         $canOpen = true;
         $nested = false;
         $inHeading = false;
-        foreach ($lines as $line) {
+        $inTable = false;
+        $lines = array_values($lines);
+        $count = count($lines);
+        for ($index = 0; $index < $count; $index++) {
+            $line = $lines[$index];
             if ($fence !== null) {
                 if ($this->fencedBlockParser->isCodeFenceCloser($line, $fence['char'], $fence['length'])) {
                     $fence = null;
@@ -3626,6 +3645,25 @@ class BlockParser
             if ($canOpen && $this->isSingleLineBlockAttribute(ltrim($line, ' '))) {
                 continue;
             }
+            if ($canOpen && str_starts_with(ltrim($line, ' '), '{')) {
+                $attribute = $this->scanMultiLineBlockAttribute($lines, $index, strspn($line, ' '));
+                if ($attribute !== null) {
+                    $index += $attribute['length'] - 1;
+
+                    continue;
+                }
+            }
+            // A table holds no paragraph either; its rows and continuation rows leave a fence free to open.
+            $row = ltrim($line, ' ');
+            if (
+                ($canOpen && $this->tableParser->isTableRow($row))
+                || ($inTable && $this->tableParser->isContinuationRow($row))
+            ) {
+                $inTable = true;
+
+                continue;
+            }
+            $inTable = false;
             $nested = $nested || $first === '>' || str_starts_with($trimmed, '[^')
                 || $this->listParser->parseListItemMarker($trimmed) !== null;
             $canOpen = IndentationHelper::isBlankLine($line);
@@ -3890,6 +3928,20 @@ class BlockParser
                 // Definition content is indented past the `:` marker. The lines keep
                 // their indent until the body's common indent is known.
                 if ($defLine[0] === ' ' || $defLine[0] === "\t") {
+                    // A multi-line attribute opens no paragraph, so a fence after it opens.
+                    $attribute = !$lazyState['paragraphOpen'] && !$lazyState['inFence'] && !$lazyState['inComment']
+                        && str_starts_with(ltrim($defLine, ' '), '{')
+                        && !$this->isSingleLineBlockAttribute(ltrim($defLine, ' '))
+                        ? $this->scanMultiLineBlockAttribute($lines, $i, strspn($defLine, ' '))
+                        : null;
+                    if ($attribute !== null) {
+                        for ($end = $i + $attribute['length']; $i < $end; $i++) {
+                            $defLines[] = $lines[$i];
+                            $defLineMap[] = $this->sourceLineFor($lineMap, $i);
+                        }
+
+                        continue;
+                    }
                     $this->trackDefinitionLazyState($this->stripDefinitionIndent($defLine), $lazyState, $divFences, $quoteDepth);
                     $defLines[] = $defLine;
                     $defLineMap[] = $this->sourceLineFor($lineMap, $i);
@@ -3941,8 +3993,10 @@ class BlockParser
                     $blockCount = count($block);
                     // A last line inside an unclosed fence or comment is no attribute block.
                     // Braced inline markup (`{+added+}`, `{"quoted"}`) and braces that parse to no attribute are text.
+                    // Only a line the block parser would take as a whole attribute block qualifies.
                     $lineAttributes = $blockCount > 0 && preg_match('/^\{([^{}]+)\}\s*$/', $block[$blockCount - 1], $attrMatch)
                         && preg_match('/^([-+=^~*_"\'])(?s:.*)\1$/', $attrMatch[1]) !== 1
+                        && $this->isSingleLineBlockAttribute($block[$blockCount - 1])
                         ? AttributeParser::parse($attrMatch[1])
                         : [];
                     if ($lineAttributes !== [] && !$this->endsInOpenBodyFence($block)) {
