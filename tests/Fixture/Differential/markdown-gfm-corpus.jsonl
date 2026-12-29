@@ -2039,3 +2039,7 @@
 {"id":"ce269c40e7c1","djot":"[www.e.x/&copy;](/u)\n","markdown":"[www\\.e.x/\\&copy;](/u)\n","gfm":"<p><a href=\"/u\">www.e.x/&amp;copy;</a></p>"}
 {"id":"72b9bedd8ef1","djot":"| h | i |\n|---|---|\n| [www.e.x/&copy;](/u) | x |\n","markdown":"| h | i |\n| --- | --- |\n| [www\\.e.x/\\&copy;](/u) | x |\n","gfm":"<table><tr><th>h</th><th>i</th></tr><tr><td><a href=\"/u\">www.e.x/&amp;copy;</a></td><td>x</td></tr></table>"}
 {"id":"e58f6c00eb9e","djot":"a&copy;b\n\n*[a&copy;b]: T\n","markdown":"<abbr title=\"T\">a&amp;copy;b</abbr>\n","gfm":"<p><abbr>a&amp;copy;b</abbr></p>"}
+{"id":"f3ec58c0d5c5","djot":"[https://e.x/[a&copy;]{.c}](/u)\n","markdown":"[https\\://e.x/a\\&copy;](/u)\n","gfm":"<p><a href=\"/u\">https://e.x/a&amp;copy;</a></p>"}
+{"id":"2a2cfef3eb94","djot":"| h | i |\n|:--|---|\n| [https://e.x/[a&copy;]{.c}](/u) | x |\n","markdown":"| h | i |\n| :--- | --- |\n| [https\\://e.x/a\\&copy;](/u) | x |\n","gfm":"<table><tr><th align=\"left\">h</th><th>i</th></tr><tr><td align=\"left\"><a href=\"/u\">https://e.x/a&amp;copy;</a></td><td>x</td></tr></table>"}
+{"id":"7110c03f6f41","djot":"[www.e.x/a\\*b](/u)\n","markdown":"[www\\.e.x/a\\*b](/u)\n","gfm":"<p><a href=\"/u\">www.e.x/a*b</a></p>"}
+{"id":"d05b4814cb50","djot":"[x][r]{TITLE=last}\n\n{title=first}\n[r]: /u\n","markdown":"[x](/u \"last\")\n","gfm":"<p><a href=\"/u\" title=\"last\">x</a></p>"}

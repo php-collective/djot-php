@@ -115,6 +115,18 @@ class MarkdownRenderer implements RendererInterface
      */
     private bool $inRawHtml = false;
 
+    /**
+     * Link text has an escape somewhere, so a URL in it must not be autolinked from the raw source.
+     */
+    private bool $guardLinkText = false;
+
+    /**
+     * Bytes of titles taken from the title attribute; a reference definition repeats its title at every use.
+     */
+    private int $attributeTitleBytes = 0;
+
+    private int $attributeTitleBudget = 0;
+
     protected int $listDepth = 0;
 
     protected bool $inBlockQuote = false;
@@ -150,6 +162,7 @@ class MarkdownRenderer implements RendererInterface
             $this->siblingBoundaries, $this->footnoteLabels, $this->linkDepth, $this->atLineStart,
             $this->precedingListMarker, $this->renderedListMarker, $this->endsWithCode,
             $this->codeFollowsCode, $this->listDepth, $this->inBlockQuote, $this->inRawHtml,
+            $this->guardLinkText, $this->attributeTitleBytes, $this->attributeTitleBudget,
         ];
         $this->siblingBoundaries = new WeakMap();
         $this->footnoteLabels = $this->mapFootnoteLabels($document);
@@ -162,6 +175,10 @@ class MarkdownRenderer implements RendererInterface
         $this->listDepth = 0;
         $this->inBlockQuote = false;
         $this->inRawHtml = false;
+        $this->guardLinkText = false;
+        $this->attributeTitleBytes = 0;
+        // The same bound as abbreviation expansion.
+        $this->attributeTitleBudget = max(self::ABBREVIATION_BUDGET_BASE, self::ABBREVIATION_BUDGET_FACTOR * $document->getSourceLength());
 
         try {
             $markdown = StringUtil::stripControlCharacters($this->renderChildren($document));
@@ -170,6 +187,7 @@ class MarkdownRenderer implements RendererInterface
                 $this->siblingBoundaries, $this->footnoteLabels, $this->linkDepth, $this->atLineStart,
                 $this->precedingListMarker, $this->renderedListMarker, $this->endsWithCode,
                 $this->codeFollowsCode, $this->listDepth, $this->inBlockQuote, $this->inRawHtml,
+                $this->guardLinkText, $this->attributeTitleBytes, $this->attributeTitleBudget,
             ] = $outer;
         }
 
@@ -518,6 +536,7 @@ class MarkdownRenderer implements RendererInterface
         $headerAlignments = [];
         $width = 0;
         $alignments = [];
+        $shiftedAlignments = [];
 
         foreach ($node->getChildren() as $child) {
             if ($child instanceof TableRow) {
@@ -540,6 +559,8 @@ class MarkdownRenderer implements RendererInterface
                             if (!$child->isHeader() && !isset($alignments[$column])) {
                                 $alignments[$column] = $cell->getAlignment();
                             }
+                        } else {
+                            $shiftedAlignments[$column] ??= $cell->getAlignment();
                         }
                         // GFM has no spans: a spanned column becomes an empty cell, so later cells keep their column.
                         for ($span = 1; $span < $cell->getColspan(); $span++) {
@@ -566,7 +587,7 @@ class MarkdownRenderer implements RendererInterface
 
             $separators = [];
             for ($index = 0; $index < $width; $index++) {
-                $separators[] = match ($alignments[$index] ?? $headerAlignments[$index] ?? null) {
+                $separators[] = match ($alignments[$index] ?? $headerAlignments[$index] ?? $shiftedAlignments[$index] ?? null) {
                     TableCell::ALIGN_LEFT => ':---',
                     TableCell::ALIGN_CENTER => ':---:',
                     TableCell::ALIGN_RIGHT => '---:',
@@ -614,11 +635,15 @@ class MarkdownRenderer implements RendererInterface
     protected function mapFootnoteLabels(Document $document): array
     {
         $labels = [];
+        $defined = [];
         $stack = [$document];
         while ($stack) {
             $node = array_pop($stack);
             if ($node instanceof Footnote || $node instanceof FootnoteRef) {
                 $labels[$node->getLabel()] = true;
+            }
+            if ($node instanceof Footnote) {
+                $defined[$node->getLabel()] = true;
             }
             foreach (array_reverse($node->getChildren()) as $child) {
                 $stack[] = $child;
@@ -627,8 +652,17 @@ class MarkdownRenderer implements RendererInterface
 
         $map = [];
         $used = [];
+        // A reference without a note stays literal, and no renamed note may take its label.
+        foreach (array_keys(array_diff_key($labels, $defined)) as $label) {
+            $label = (string)$label;
+            $map[$label] = $label;
+            $used[strtolower($label)] = true;
+        }
         foreach (array_keys($labels) as $label) {
             $label = (string)$label;
+            if (isset($map[$label])) {
+                continue;
+            }
             $key = strtolower($label);
             if (preg_match('/^[A-Za-z0-9_-]{1,100}$/', $label) === 1 && !isset($used[$key])) {
                 $map[$label] = $label;
@@ -880,14 +914,16 @@ class MarkdownRenderer implements RendererInterface
 
             return $opener . $text . '</a>';
         }
+        $outerGuard = $this->guardLinkText;
+        $this->guardLinkText = $this->hasEscapedText($node);
         $this->linkDepth++;
         try {
             $text = $this->renderChildren($node);
         } finally {
             $this->linkDepth--;
+            $this->guardLinkText = $outerGuard;
         }
         $url = UrlSafety::sanitize($node->getDestination() ?? '');
-        $title = $node->getTitle();
 
         if ($url === '' && $node instanceof Mention) {
             $prefix = $node->getKind() === Mention::KIND_TAG ? '#' : '@';
@@ -895,16 +931,52 @@ class MarkdownRenderer implements RendererInterface
             return $prefix . $node->getName();
         }
 
-        return '[' . $text . '](' . $this->destination($url, $title ?? $node->getAttribute('title')) . ')';
+        return '[' . $text . '](' . $this->destination($url, $this->title($node)) . ')';
+    }
+
+    /**
+     * Whether any text in the link gets a Markdown escape when rendered.
+     */
+    protected function hasEscapedText(Node $node): bool
+    {
+        foreach ($node->getChildren() as $child) {
+            if (
+                $child instanceof EscapedText
+                || ($child instanceof Text && $this->escapeCharacters($child->getContent()) !== $child->getContent())
+                || $this->hasEscapedText($child)
+            ) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * The title of a link or image. One from the title attribute counts against the
+     * expansion budget, as a reference definition repeats it at every use.
+     */
+    protected function title(Link|Image $node): ?string
+    {
+        $title = $node->getTitle();
+        if ($title !== null) {
+            return $title;
+        }
+        $title = $node->getFoldedAttribute('title');
+        if ($title === null) {
+            return null;
+        }
+        $this->attributeTitleBytes += strlen($title);
+
+        return $this->attributeTitleBytes > $this->attributeTitleBudget ? null : $title;
     }
 
     protected function renderImage(Image $node): string
     {
         $alt = $node->getAlt();
         $src = UrlSafety::sanitize($node->getSource());
-        $title = $node->getTitle();
 
-        return '![' . $alt . '](' . $this->destination($src, $title ?? $node->getAttribute('title')) . ')';
+        return '![' . $alt . '](' . $this->destination($src, $this->title($node)) . ')';
     }
 
     /**
@@ -1061,8 +1133,8 @@ class MarkdownRenderer implements RendererInterface
     protected function escapeLinkText(string $text): string
     {
         $escaped = $this->escapeCharacters($text);
-        if ($escaped === $text) {
-            return $text;
+        if (!$this->guardLinkText) {
+            return $escaped;
         }
 
         return preg_replace(['/(?<=[A-Za-z0-9]):(?=\/\/)/', '/(?<![A-Za-z0-9])(www)\./i'], ['\\:', '$1\\.'], $escaped) ?? $escaped;

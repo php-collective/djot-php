@@ -1063,4 +1063,45 @@ DJOT;
             $this->renderer->render($this->converter->parse("| `foo` | `bar` |\n|---|---|\n| `x` | y |")),
         );
     }
+
+    public function testRepeatedAttributeTitleOutputStaysBounded(): void
+    {
+        $size = function (int $count): int {
+            $djot = str_repeat('[x][r] ', $count) . "\n\n{title=\"" . str_repeat('t', 20000) . "\"}\n[r]: /u\n";
+
+            return strlen($this->renderer->render($this->converter->parse($djot)));
+        };
+
+        // Without a bound every reference repeats the 20 kB title, so 4x the references give about 4x the output.
+        $this->assertLessThan(2.0, $size(400) / $size(100));
+    }
+
+    public function testEscapeAnywhereInLinkTextBreaksTheUrlInIt(): void
+    {
+        $this->assertSame("[https\\://e.x/a\\&copy;](/u)\n", $this->renderer->render($this->converter->parse('[https://e.x/[a&copy;]{.c}](/u)')));
+        $this->assertSame("[www\\.e.x/a\\*b](/u)\n", $this->renderer->render($this->converter->parse('[www.e.x/a\\*b](/u)')));
+    }
+
+    public function testAlignmentFallsBackToAShiftedCell(): void
+    {
+        $result = $this->renderer->render($this->converter->parse("| A | < | C |\n|:--|--:|--:|\n| X | < | Z |"));
+
+        $this->assertSame("| A |  | C |\n| :--- | --- | ---: |\n| X |  | Z |\n", $result);
+    }
+
+    public function testTitleAttributeMatchesCaseInsensitively(): void
+    {
+        $result = $this->renderer->render($this->converter->parse("[x][r]{TITLE=last}\n\n{title=first}\n[r]: /u"));
+
+        $this->assertSame("[x](/u \"last\")\n", $result);
+    }
+
+    public function testUnresolvedFootnoteLabelStaysLiteral(): void
+    {
+        $this->assertSame("x[^東京]\n", $this->renderer->render($this->converter->parse('x[^東京]')));
+        $this->assertSame(
+            "x[^a] y[^A_2]\n\n[^A_2]: one\n",
+            $this->renderer->render($this->converter->parse("x[^a] y[^A]\n\n[^A]: one")),
+        );
+    }
 }
