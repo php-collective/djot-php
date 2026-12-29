@@ -142,6 +142,11 @@ class BlockParser
      */
     private int $lazyProbeBudget = 100000;
 
+    /**
+     * Bytes probe parses may still copy into shifted views of their lines in this document.
+     */
+    private int $lazyProbeByteBudget = 0;
+
     private bool $mayHaveTableRowspans = true;
 
     protected InlineParser $inlineParser;
@@ -551,6 +556,7 @@ class BlockParser
         $this->lazyProbeCache = null;
         $this->lazyProbe = null;
         $this->lazyProbeBudget = $this->lazyProbeBudget(count($lines));
+        $this->lazyProbeByteBudget = self::lazyProbeByteBudget($lines);
         $this->parseBlocks($parent, $lines, 0, array_fill(0, count($lines), -1));
     }
 
@@ -671,6 +677,7 @@ class BlockParser
         $lines = $this->splitLines($input);
         $this->sourceLines = $lines;
         $this->lazyProbeBudget = $this->lazyProbeBudget(count($lines));
+        $this->lazyProbeByteBudget = self::lazyProbeByteBudget($lines);
         $this->warningColumnCursors = [];
         $this->tableCellFrame = null;
 
@@ -900,6 +907,17 @@ class BlockParser
     }
 
     /**
+     * Bytes lazy-line probes may copy into shifted views in a document of these lines: about
+     * the document's own size, so probes at most double its memory.
+     *
+     * @param array<string> $lines
+     */
+    private static function lazyProbeByteBudget(array $lines): int
+    {
+        return 65536 + array_sum(array_map('strlen', $lines));
+    }
+
+    /**
      * Lines lazy-line probes may parse in a document of this many lines.
      */
     protected function lazyProbeBudget(int $lineCount): int
@@ -1108,11 +1126,21 @@ class BlockParser
      * @param int $lead
      * @param array<int, array<string>> $cache
      *
+     * @throws \UnderflowException When a lazy-line probe spends its byte budget.
+     *
      * @return array<string>
      */
     private function dedentedLines(array $lines, int $lead, array &$cache): array
     {
         if (!isset($cache[$lead])) {
+            // A probe keeps a copy per indent width; past its byte budget the lazy-line tracker decides.
+            if ($this->continuationLines !== null) {
+                $root = $this->lazyProbeRoot ?? $this;
+                $root->lazyProbeByteBudget -= array_sum(array_map('strlen', $lines));
+                if ($root->lazyProbeByteBudget < 0) {
+                    throw new UnderflowException('Lazy-line probe budget spent');
+                }
+            }
             $cache[$lead] = array_map(
                 static fn (string $l): string => substr($l, min($lead, strspn($l, ' '))),
                 $lines,
@@ -4359,7 +4387,8 @@ class BlockParser
                     $i++;
                 } elseif (
                     $defLines !== [] && $defLines[array_key_last($defLines)] !== ''
-                    && !$this->isBlockElementStart($defLine)
+                    // A `>` opens a quote only before a space, a tab or the line end; `>5` is text.
+                    && (!$this->isBlockElementStart($defLine) || ($defLine[0] === '>' && !$this->isQuotePrefixAt($defLine, 0)))
                     // isBlockElementStart() misses breaks that mix `-` and `*`.
                     && preg_match('/^(?:[-*][ \t]*){3,}$/', $defLine) !== 1
                     && !preg_match('/^\[([^\]]*)\]:(?=[ \t]|$)|^\{/', $defLine)
@@ -4381,7 +4410,8 @@ class BlockParser
                     // Only an open paragraph takes a lazy line; the body parse decides for each.
                     $lazyRun = true;
                     $lazyCandidates[count($defLines)] = $i;
-                    if (!$lazyState['paragraphOpen']) {
+                    // The tracker ends the body at `>` text as it always has; only the probe reads it as prose.
+                    if (!$lazyState['paragraphOpen'] || $defLine[0] === '>') {
                         $trackerCuts[count($defLines)] = $i;
                     }
                     $defLines[] = $defLine;

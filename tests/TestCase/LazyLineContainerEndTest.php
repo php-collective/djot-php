@@ -191,6 +191,10 @@ class LazyLineContainerEndTest extends TestCase
                 ": t\n\n  - ~~~\n  {#a\ntext\n  }\n",
                 "<dl>\n<dt>t</dt>\n<dd>\n<ul>\n<li>\n<pre><code></code></pre>\n</li>\n</ul>\n<p>{#a</p>\n</dd>\n</dl>\n<p>text\n}</p>\n",
             ],
+            'quote-like prose continues a nested definition paragraph' => [
+                "- x\n\n  : t\n\n    definition\n>5 units\n- y\n",
+                "<ul>\n<li>\nx\n<dl>\n<dt>t</dt>\n<dd>\n<p>definition\n&gt;5 units</p>\n</dd>\n</dl>\n</li>\n<li>\ny\n</li>\n</ul>\n",
+            ],
             'definition: break interrupts a lazy run' => [
                 ": t\n\n  - first\n\n    ~~~\n  - next\nlazy\n-*-\nend\n",
                 "<dl>\n<dt>t</dt>\n<dd>\n<ul>\n<li>\n<p>first</p>\n<pre><code></code></pre>\n</li>\n<li>\n<p>next\nlazy</p>\n</li>\n</ul>\n</dd>\n</dl>\n<hr>\n<p>end</p>\n",
@@ -327,6 +331,33 @@ class LazyLineContainerEndTest extends TestCase
 
         // Linear memory grows about 4x, quadratic memory 16x.
         $this->assertLessThan(8, $large / $small, "1k: {$small} bytes, 4k: {$large} bytes");
+    }
+
+    /**
+     * Probing an empty term over many indent widths must not copy the input once per width.
+     */
+    public function testEmptyTermProbeOverManyIndentWidthsUsesBoundedMemory(): void
+    {
+        $memory = function (int $rows, bool $lazy): int {
+            $djot = "- x\n\n  :\n";
+            for ($row = 0; $row < $rows; $row++) {
+                $indent = str_repeat(' ', 4 + $row);
+                $djot .= $indent . "| a |\n" . $indent . "---\n";
+            }
+            $djot .= '    ' . str_repeat('w', $rows * 400) . "\n" . ($lazy ? "lazy\n" : '');
+            gc_collect_cycles();
+            memory_reset_peak_usage();
+            $before = memory_get_usage();
+            (new DjotConverter())->convert($djot);
+
+            return memory_get_peak_usage() - $before;
+        };
+        $memory(10, true);
+        foreach ([100, 200, 400] as $rows) {
+            $without = $memory($rows, false);
+            $with = $memory($rows, true);
+            $this->assertLessThan(2, $with / $without, "$rows rows: {$without} bytes without the lazy line, {$with} with it");
+        }
     }
 
     public function testCustomInlinePatternKeepsTrackerAnswer(): void
