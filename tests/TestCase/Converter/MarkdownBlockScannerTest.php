@@ -106,13 +106,13 @@ class MarkdownBlockScannerTest extends TestCase
         $this->assertFalse($scans[1]['top']);
     }
 
-    public function testVeryLongFenceIsLengthened(): void
+    public function testVeryLongFenceSwitchesCharacter(): void
     {
         $fence = str_repeat('`', 70000);
         $scans = (new MarkdownBlockScanner())->scan([$fence, '    ' . $fence, $fence]);
 
-        $this->assertSame('`' . $fence, $scans[0]['line']);
+        $this->assertSame('~~~', $scans[0]['line']);
         $this->assertSame('    ' . $fence, $scans[1]['line']);
-        $this->assertSame('`' . $fence, $scans[2]['line']);
+        $this->assertSame('~~~', $scans[2]['line']);
     }
 }

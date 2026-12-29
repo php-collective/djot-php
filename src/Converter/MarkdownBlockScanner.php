@@ -53,6 +53,13 @@ class MarkdownBlockScanner
     public const CLOSE = 'close';
 
     /**
+     * The longest fence the Djot parser closes (#438).
+     *
+     * @var int
+     */
+    protected const MAX_FENCE = 65535;
+
+    /**
      * Open containers: `width` is the indent a line needs to continue an item or footnote, relative
      * to its parent; `strip` the indent before its marker, dropped from Djot lines; `piece` its Djot continuation prefix.
      *
@@ -96,16 +103,22 @@ class MarkdownBlockScanner
     protected bool $continued = false;
 
     /**
-     * Fenced blocks: opener line, closer line, fence, the longest same-char run among the code lines.
+     * Whether the previous line ended a Markdown paragraph that Djot continues.
+     */
+    protected bool $djotParagraph = false;
+
+    /**
+     * Fenced blocks: opener line, closer line, fence, the longest same-char and other-char run starting a code line.
      *
-     * @var list<array{open: int, close: int|null, char: string, length: int, run: int}>
+     * @var list<array{open: int, close: int|null, char: string, length: int, run: int, other: int}>
      */
     protected array $fences = [];
 
     /**
-     * Indented code blocks: first and last non-blank line, the opener's prefix, the longest backtick run.
+     * Indented code blocks: first and last non-blank line, the opener's prefix, the longest backtick run,
+     * the longest tilde run starting a line.
      *
-     * @var list<array{open: int, last: int, prefix: string, run: int}>
+     * @var list<array{open: int, last: int, prefix: string, run: int, tilde: int}>
      */
     protected array $indented = [];
 
@@ -135,6 +148,7 @@ class MarkdownBlockScanner
         $this->leaf = '';
         $this->indented = [];
         $this->fences = [];
+        $this->djotParagraph = false;
         $result = [];
         foreach ($lines as $this->lineIndex => $line) {
             $result[] = $this->scanLine($line);
@@ -143,10 +157,10 @@ class MarkdownBlockScanner
         $closers = array_column($result, 'closer');
         // A code line that Markdown keeps but Djot would read as the closer: lengthen the fence.
         foreach ($this->fences as $fence) {
-            if ($fence['run'] < $fence['length']) {
+            if ($fence['run'] < $fence['length'] && $fence['length'] <= self::MAX_FENCE) {
                 continue;
             }
-            $longer = str_repeat($fence['char'], $fence['run'] + 1);
+            $longer = $this->fence($fence['char'], max($fence['length'] - 1, $fence['run']), $fence['other']);
             $text[$fence['open']] = $this->replaceRun($text[$fence['open']], $fence['char'], $fence['length'], $longer);
             $close = $fence['close'];
             if ($close === null) {
@@ -161,7 +175,7 @@ class MarkdownBlockScanner
         // Djot has no indented code: wrap each block in a fence longer than any backtick run in it,
         // closed after its last non-blank line.
         foreach ($this->indented as $block) {
-            $fence = str_repeat('`', max(3, $block['run'] + 1));
+            $fence = $this->fence('`', $block['run'], $block['tilde']);
             $text[$block['open']] = $block['prefix'] . $fence . "\n" . $text[$block['open']];
             $text[$block['last']] .= "\n" . $this->blank($block['prefix']) . $fence;
         }
@@ -227,8 +241,12 @@ class MarkdownBlockScanner
                     $kind = self::CLOSE;
                     $this->leaf = '';
                     $this->fences[$last]['close'] = $this->lineIndex;
-                } elseif ($run >= $this->fenceLength) {
-                    $this->fences[$last]['run'] = max($this->fences[$last]['run'], $run);
+                } else {
+                    if ($run >= $this->fenceLength) {
+                        $this->fences[$last]['run'] = max($this->fences[$last]['run'], $run);
+                    }
+                    $other = strspn($text, $this->fenceChar === '`' ? '~' : '`', $pos + $indent);
+                    $this->fences[$last]['other'] = max($this->fences[$last]['other'], $other);
                 }
                 // Markdown drops up to the opener's indent from every fence line.
                 $head = $this->head($text, $pos, $strips);
@@ -242,7 +260,7 @@ class MarkdownBlockScanner
         }
         if ($this->leaf === 'indented') {
             if ($allMatched && ($pos >= $end || strspn($text, ' ', $pos) >= 4)) {
-                return $this->result(self::INDENTED, $this->indentedLine($line, $map, $pos, $end, $this->containerPrefix()));
+                return $this->result(self::INDENTED, $this->indentedLine($line, $text, $map, $pos, $end, $this->containerPrefix()));
             }
             $this->leaf = '';
         }
@@ -251,6 +269,12 @@ class MarkdownBlockScanner
         $matchedEnd = $pos;
         $opened = false;
         $separator = null;
+        // Djot still reads a paragraph that Markdown ended with a setext underline or a break.
+        $djotParagraph = $this->djotParagraph;
+        $this->djotParagraph = false;
+        if ($djotParagraph && $pos < $end) {
+            $separator = rtrim($this->containerPrefix($matched));
+        }
         $fenceStart = null;
         while (true) {
             $indent = strspn($text, ' ', $pos);
@@ -261,6 +285,10 @@ class MarkdownBlockScanner
             // CommonMark checks paragraph interruption against the last matched container only.
             $paragraphContext = $leafBefore === 'paragraph' && !$opened && $allMatched;
             if ($text[$start] === '>') {
+                // Djot quotes cannot interrupt a paragraph.
+                if ($paragraphContext) {
+                    $separator = rtrim($this->containerPrefix($matched));
+                }
                 $this->open($matched, $opened, ['type' => 'quote', 'width' => 0, 'strip' => 0, 'piece' => '> ']);
                 $pos = $start + 1 + (($text[$start + 1] ?? '') === ' ' ? 1 : 0);
                 if ($indent > 0) {
@@ -294,7 +322,9 @@ class MarkdownBlockScanner
                     break;
                 }
                 // A sibling item closes the previous one; Djot needs no blank line there.
-                if ($paragraphContext && ($this->stack[$matched]['type'] ?? '') !== 'item') {
+                if (($this->stack[$matched]['type'] ?? '') === 'item' && !$opened) {
+                    $separator = null;
+                } elseif ($paragraphContext) {
                     $separator = rtrim($this->containerPrefix($matched));
                 }
                 $content = $empty || $after > 4 ? $markerEnd + 1 : $markerEnd + $after;
@@ -324,7 +354,7 @@ class MarkdownBlockScanner
                 $this->fenceTop = $this->stack === [];
                 $this->fenceIndent = $indent;
                 $this->fencePrefix = $this->containerPrefix();
-                $this->fences[] = ['open' => $this->lineIndex, 'close' => null, 'char' => $this->fenceChar, 'length' => $this->fenceLength, 'run' => 0];
+                $this->fences[] = ['open' => $this->lineIndex, 'close' => null, 'char' => $this->fenceChar, 'length' => $this->fenceLength, 'run' => 0, 'other' => 0];
                 $fenceStart = $start;
 
                 break;
@@ -351,7 +381,12 @@ class MarkdownBlockScanner
         $indent = strspn($text, ' ', $pos);
         $start = $pos + $indent;
         $heading = ($text[$start] ?? '') === '#' && preg_match('/\G#{1,6}(?:[ \t]|\r?$)/', $text, $match, 0, $start) === 1;
-        $closesParagraph = $indent < 4 && ($heading || $this->isThematicBreak($text, $start, $end));
+        $underline = $leafBefore === 'paragraph' && !$opened && $allMatched && $indent < 4
+            && ($text[$start] === '=' || $text[$start] === '-') && strspn($text, $text[$start], $start) + $start >= $end;
+        $closesParagraph = $indent < 4 && ($heading || $underline || $this->isThematicBreak($text, $start, $end));
+        if ($closesParagraph && $leafBefore === 'paragraph' && !$heading) {
+            $this->djotParagraph = true;
+        }
         if ($leafBefore === 'paragraph' && !$opened && !$closesParagraph) {
             $this->continued = true;
             $rest = $this->tail($line, $map, $pos);
@@ -373,9 +408,9 @@ class MarkdownBlockScanner
         if ($indent >= 4) {
             $this->leaf = 'indented';
             $prefix = $opened ? $this->spaceQuotes($head, '`') : $this->containerPrefix();
-            $this->indented[] = ['open' => $this->lineIndex, 'last' => $this->lineIndex, 'prefix' => $prefix, 'run' => 0];
+            $this->indented[] = ['open' => $this->lineIndex, 'last' => $this->lineIndex, 'prefix' => $prefix, 'run' => 0, 'tilde' => 0];
 
-            return $this->result(self::INDENTED, $this->indentedLine($line, $map, $pos, $end, $prefix), false, $separator);
+            return $this->result(self::INDENTED, $this->indentedLine($line, $text, $map, $pos, $end, $prefix), false, $separator);
         }
         $this->leaf = $closesParagraph ? '' : 'paragraph';
 
@@ -457,12 +492,13 @@ class MarkdownBlockScanner
      * An indented code line without its four columns of indent, behind its container prefix with markers blanked.
      *
      * @param string $line
+     * @param string $text
      * @param array<int, int> $map
      * @param string $prefix
      * @param int $end
      * @param int $pos
      */
-    protected function indentedLine(string $line, array $map, int $pos, int $end, string $prefix): string
+    protected function indentedLine(string $line, string $text, array $map, int $pos, int $end, string $prefix): string
     {
         $prefix = $this->blank($prefix);
         if ($pos >= $end) {
@@ -474,6 +510,7 @@ class MarkdownBlockScanner
         if (preg_match_all('/`+/', $line, $runs) > 0) {
             $block['run'] = max($block['run'], ...array_map('strlen', $runs[0]));
         }
+        $block['tilde'] = max($block['tilde'], strspn($text, '~', $pos + 4 + strspn($text, ' ', $pos + 4)));
         $this->indented[$last] = $block;
 
         return $prefix . $this->tail($line, $map, $pos + 4);
@@ -530,6 +567,19 @@ class MarkdownBlockScanner
         }
 
         return null;
+    }
+
+    /**
+     * A fence longer than $run $char characters; past the parser's limit, one of the other
+     * character longer than $other.
+     */
+    protected function fence(string $char, int $run, int $other): string
+    {
+        if ($run < self::MAX_FENCE) {
+            return str_repeat($char, max(3, $run + 1));
+        }
+
+        return str_repeat($char === '`' ? '~' : '`', min(self::MAX_FENCE, max(3, $other + 1)));
     }
 
     /**

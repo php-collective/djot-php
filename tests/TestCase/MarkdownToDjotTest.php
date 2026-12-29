@@ -872,11 +872,27 @@ DJOT;
         ];
     }
 
+    public function testSubclassCanOverrideCollectReferenceLabels(): void
+    {
+        $converter = new class extends MarkdownToDjot {
+            protected function collectReferenceLabels(string $markdown): void
+            {
+                parent::collectReferenceLabels($markdown);
+            }
+        };
+
+        $this->assertSame("[a][x]\n\n[x]: /u", $converter->convert("[a][x]\n\n[x]: /u"));
+    }
+
     public function testVeryLongFenceCloses(): void
     {
         $fence = str_repeat('`', 70000);
 
-        $this->assertSame("$fence\ncode\n$fence\n\n- [x] a", $this->converter->convert("$fence\ncode\n$fence\n-  [x] a"));
+        $djot = $this->converter->convert("$fence\ncode\n$fence\n-  [x] a");
+
+        // Past the parser's fence limit the importer switches to the other fence character.
+        $this->assertSame("~~~\ncode\n~~~\n\n- [x] a", $djot);
+        $this->assertStringStartsWith("<pre><code>code\n</code></pre>", (new DjotConverter())->convert($djot));
     }
 
     /**
@@ -940,6 +956,11 @@ DJOT;
             'indented code before a final newline' => ["    code\n", "```\ncode\n```\n"],
             'indented code before a blank line' => ["    code\n\nmore", "```\ncode\n```\n\nmore"],
             'fence indent taken from a tab' => ["  ~~~\n\tcode\n  ~~~", "~~~\n  code\n~~~"],
+            'quote with indented code after a paragraph' => ["para\n>     code", "para\n\n> ```\n> code\n> ```"],
+            'blank lines in an indented fence' => ["  ~~~\n  a\n  \n  \n  b\n  ~~~", "~~~\na\n\n\nb\n~~~"],
+            'blank lines in a top-level fence' => ["~~~\na\n\n\nb\n~~~", "~~~\na\n\n\nb\n~~~"],
+            'setext heading before an ordered item' => ["Heading\n===\n2. -  [x] foo", "Heading\n===\n\n2. - [x] foo"],
+            'setext heading before a paragraph' => ["Heading\n---\ntext **b**", "Heading\n---\n\ntext *b*"],
             'quote end closes a lengthened fence' => ["> ```\n>     ```\n\nafter **b**", "> ````\n>     ```\n> ````\n\nafter *b*"],
             'item with indented code interrupting a paragraph' => ["para\n-     code **b**", "para\n\n- ```\n  code **b**\n  ```"],
             'tab after a quote marker before an item' => ["> \t+ text **b**", '> + text *b*'],

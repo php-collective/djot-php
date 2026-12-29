@@ -24,6 +24,11 @@ class MarkdownToDjot
      */
     protected array $referenceLabels = [];
 
+    /**
+     * @var array{string, list<array{kind: string, top: bool, line: string, separator: string|null, closer: string|null, quoted: bool, continued: bool}>}|null
+     */
+    private ?array $scanned = null;
+
     public function __construct(protected bool $trustedRawHtml = false)
     {
     }
@@ -34,8 +39,10 @@ class MarkdownToDjot
     public function convert(string $markdown): string
     {
         $lines = explode("\n", $markdown);
-        $scans = (new MarkdownBlockScanner())->scan($lines);
-        $this->collectReferenceLabels($markdown, $scans);
+        $scans = $this->scan($markdown);
+        $this->collectReferenceLabels($markdown);
+        // An empty code line is marked so the blank-line cleanup below cannot drop it.
+        $emptyCode = str_contains($markdown, "\x00") ? '' : "\x00";
         $result = [];
         $prevLineType = 'blank';
         $prevIndent = 0;
@@ -89,7 +96,7 @@ class MarkdownToDjot
                 if ($scan['separator'] !== null && $result !== [] && preg_match('/^[\s>]*$/', (string)end($result)) !== 1) {
                     $result[] = $scan['separator'];
                 }
-                $result[] = $scan['line'];
+                $result[] = $scan['line'] === '' ? $emptyCode : $scan['line'];
                 $prevLineType = $trimmed === '' ? 'blank' : $this->lineType(trim($scan['line']));
 
                 continue;
@@ -98,7 +105,7 @@ class MarkdownToDjot
             if ($scan['kind'] === MarkdownBlockScanner::CODE || $scan['kind'] === MarkdownBlockScanner::CLOSE) {
                 if (!$scan['top']) {
                     // Code inside a blockquote or list item: keep it as is.
-                    $result[] = $scan['line'];
+                    $result[] = $scan['line'] === '' ? $emptyCode : $scan['line'];
                     $prevLineType = $trimmed === '' ? 'blank' : $this->lineType($trimmed);
 
                     continue;
@@ -112,7 +119,7 @@ class MarkdownToDjot
                     }
                     $prevLineType = 'code_fence';
                 } else {
-                    $result[] = $line;
+                    $result[] = $line === '' ? $emptyCode : $line;
                     $prevLineType = 'code';
                 }
 
@@ -197,10 +204,12 @@ class MarkdownToDjot
             }
         }
 
+        $this->scanned = null;
         $output = implode("\n", $result);
 
         // Clean up excessive blank lines (more than 2 consecutive)
         $output = preg_replace('/\n{3,}/', "\n\n", $output) ?? $output;
+        $output = $emptyCode === '' ? $output : str_replace($emptyCode, '', $output);
 
         return $output;
     }
@@ -472,14 +481,24 @@ class MarkdownToDjot
     }
 
     /**
-     * @param string $markdown
-     * @param list<array{kind: string, top: bool, line: string, separator: string|null, closer: string|null, quoted: bool, continued: bool}>|null $scans
+     * Block scan of a document, kept for the document converted last.
+     *
+     * @return list<array{kind: string, top: bool, line: string, separator: string|null, closer: string|null, quoted: bool, continued: bool}>
      */
-    protected function collectReferenceLabels(string $markdown, ?array $scans = null): void
+    private function scan(string $markdown): array
+    {
+        if ($this->scanned === null || $this->scanned[0] !== $markdown) {
+            $this->scanned = [$markdown, (new MarkdownBlockScanner())->scan(explode("\n", $markdown))];
+        }
+
+        return $this->scanned[1];
+    }
+
+    protected function collectReferenceLabels(string $markdown): void
     {
         $this->referenceLabels = [];
         $lines = explode("\n", $markdown);
-        $scans ??= (new MarkdownBlockScanner())->scan($lines);
+        $scans = $this->scan($markdown);
         foreach ($lines as $i => $line) {
             $kind = $scans[$i]['kind'] ?? MarkdownBlockScanner::TEXT;
             if ($kind !== MarkdownBlockScanner::TEXT) {
