@@ -67,6 +67,14 @@ class InlineParityTest extends TestCase
                 "![a]( b )\n",
                 "<p><img alt=\"a\" src=\" b \"></p>\n",
             ],
+            'escaped characters in image alt text' => [
+                "![a\\]b \\*c\\` d](/u)\n",
+                "<p><img alt=\"a]b *c` d\" src=\"/u\"></p>\n",
+            ],
+            'code in image alt text' => [
+                "![a `c` b](/u)\n",
+                "<p><img alt=\"a c b\" src=\"/u\"></p>\n",
+            ],
             'F11 indentation after a break in a destination' => [
                 "[x](y \n  z)\n",
                 "<p><a href=\"y z\">x</a></p>\n",

@@ -91,6 +91,98 @@ class MarkdownRendererTest extends TestCase
         $this->assertStringContainsString('![Alt text](image.png)', $this->renderer->render($document));
     }
 
+    /**
+     * @return array<string, array{string, string}>
+     */
+    public static function imageAltProvider(): array
+    {
+        return [
+            'escaped backticks in two images' => ['![a\\`b](/a) and ![c\\`d](/b)', "![a&#96;b](/a) and ![c&#96;d](/b)\n"],
+            'escaped emphasis markers' => ['![\\*x\\*](/u)', "![`*`x`*`](/u)\n"],
+            'code span with link syntax' => ['![`[a](b)`](/u)', "![\\[a\\]\\(b\\)](/u)\n"],
+            'code span with a line break' => ["![`a\n# b`](/u)", "![a \\# b](/u)\n"],
+            'dollars' => ['![Price: \$\$](/u)', "![Price\\: `$$`](/u)\n"],
+            'unmatched closing bracket' => ['![a\\]b](/u)', "![a\\]b](/u)\n"],
+            'nested brackets' => ['![a \\[b \\[c\\]\\] d](/u)', "![a \\[b \\[c\\]\\] d](/u)\n"],
+            'trailing backslash' => ['![a\\\\](/u)', "![a\\\\](/u)\n"],
+            'pipe before a delimiter-like line' => ["![a\\|b](/u)\n-|-", "![a\\|b](/u)\n-|-\n"],
+            'pipe in a table cell' => ["| h |\n|---|\n| ![x\\|y `p|q`](/u) |", "| h |\n| --- |\n| ![x\\|y p\\|q](/u) |\n"],
+            'autolink shapes' => ['![www.e.x a@b.cd](/u)', "![www\\.e\\.x a\\@b\\.cd](/u)\n"],
+            'caret' => ['![^a](/u)', "![\\^a](/u)\n"],
+            'dollar in two images' => ['![Cost \$](/a) and ![Cost \$](/b)', "![Cost `$`](/a) and ![Cost `$`](/b)\n"],
+            'two asterisks' => ['![\\*\\*](/u)', "![`**`](/u)\n"],
+        ];
+    }
+
+    /**
+     * Alt text is written as literal text that GFM and MarkdownToDjot read back.
+     */
+    #[DataProvider('imageAltProvider')]
+    public function testImageAltIsLiteralText(string $djot, string $markdown): void
+    {
+        $this->assertSame($markdown, $this->renderer->render($this->converter->parse($djot)));
+
+        $images = static function (string $html): array {
+            preg_match_all('/<img alt="([^"]*)" src="([^"]*)">/', $html, $matches, PREG_SET_ORDER);
+
+            return array_map(static fn (array $m): array => [str_replace("\n", ' ', $m[1]), $m[2]], $matches);
+        };
+        $expected = $images($this->converter->convert($djot));
+        $this->assertNotSame([], $expected);
+        $this->assertSame($expected, $images($this->converter->convert((new MarkdownToDjot())->convert($markdown))));
+    }
+
+    /**
+     * MarkdownToDjot pairs any backtick on the line with one a code span would add.
+     *
+     * @return array<string, array{string, string}>
+     */
+    public static function imageAltAfterBacktickProvider(): array
+    {
+        return [
+            'escaped backtick' => ['\\` ![Price \\$5](/a) or ![x\\*](/b)', "\\` ![Price \\$5](/a) or ![x\\*](/b)\n"],
+            'code span' => ['`c` ![\\*\\*](/u)', "`c` ![\\*\\*](/u)\n"],
+            'next line' => ["a \\`\n![\\$](/u)", "a \\`\n![`$`](/u)\n"],
+            'inside a link' => ['[\\` ![\\$](/i)](/l)', "[\\` ![\\$](/i)](/l)\n"],
+            'before a link' => ['\\` [![\\$](/i)](/l)', "\\` [![\\$](/i)](/l)\n"],
+            'earlier table cell' => ["| \\` | ![\\$](/u) |\n|--|--|", "| \\` | ![\\$](/u) |\n| --- | --- |\n"],
+        ];
+    }
+
+    #[DataProvider('imageAltAfterBacktickProvider')]
+    public function testImageAltAfterBacktickEscapes(string $djot, string $markdown): void
+    {
+        $this->assertSame($markdown, $this->renderer->render($this->converter->parse($djot)));
+    }
+
+    public function testBacktickCheckScalesWithTheCellsOfARow(): void
+    {
+        $time = function (int $count): float {
+            $document = $this->converter->parse('|' . str_repeat(' x |', $count));
+            $best = INF;
+            for ($run = 0; $run < 3; $run++) {
+                $usage = getrusage();
+                $this->renderer->render($document);
+                $after = getrusage();
+                $best = min($best, ($after['ru_utime.tv_sec'] - $usage['ru_utime.tv_sec']) + ($after['ru_utime.tv_usec'] - $usage['ru_utime.tv_usec']) / 1e6);
+            }
+
+            return $best;
+        };
+        $small = $time(8000);
+        $large = $time(16000);
+
+        // Linear work about doubles; a scan of the row per cell grows about 4x.
+        $this->assertLessThan(3.0, $large / max($small, 0.0001));
+    }
+
+    public function testTableCellStateEndsWithTheCell(): void
+    {
+        $this->renderer->render($this->converter->parse("| h |\n|---|\n| ![a\\|b](/u) |"));
+
+        $this->assertSame("![a\\|b](/u)\n", $this->renderer->render($this->converter->parse('![a\\|b](/u)')));
+    }
+
     public function testCodeBlock(): void
     {
         $djot = "```php\necho \"Hello\";\n```";

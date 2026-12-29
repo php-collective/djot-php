@@ -503,7 +503,7 @@ class HtmlToDjot
                 // Flush any accumulated inline content as an implicit paragraph
                 $inlineText = trim($inlineBuffer);
                 if ($inlineText !== '') {
-                    $content .= $inlineText . "\n\n";
+                    $content .= $this->escapeImplicitParagraph($node, $inlineText) . "\n\n";
                 }
                 $inlineBuffer = '';
 
@@ -518,13 +518,22 @@ class HtmlToDjot
         // Flush any remaining inline content
         $inlineText = trim($inlineBuffer);
         if ($inlineText !== '') {
-            $content .= $inlineText . "\n\n";
+            $content .= $this->escapeImplicitParagraph($node, $inlineText) . "\n\n";
         }
 
         $content = trim($content);
 
         // Keep the block boundary so a following sibling is not glued on.
         return $content === '' ? '' : $content . "\n\n";
+    }
+
+    /**
+     * Escape the start of inline content that becomes a paragraph between blocks.
+     */
+    protected function escapeImplicitParagraph(DOMNode $node, string $content): string
+    {
+        // A table cell is one line, and escapes its pipes itself.
+        return $content[0] === '|' && $node instanceof DOMElement && $this->isInsideTableCell($node) ? $content : $this->escapeBlockStart($content);
     }
 
     /**
@@ -1401,8 +1410,15 @@ class HtmlToDjot
             // Skip src, alt and data-djot-ref since they're in the reference syntax
             $attrs = $this->formatInlineAttributes($node, ['src', 'alt', 'data-djot-ref']);
 
+            // Without a usable label the image is written inline, with a plain text alt.
             if (!$this->isSafeReferenceLabel($refLabel === '' ? $alt : $refLabel)) {
-                return '![' . $alt . ']' . $this->formatLinkDestination($src) . $attrs;
+                return '![' . $this->escapeImageAlt($rawAlt) . ']' . $this->formatLinkDestination($src) . $attrs;
+            }
+
+            // An explicit label is separate from the alt, which is plain text as for
+            // inline images; a collapsed label is the alt itself and stays as it was.
+            if ($refLabel !== '') {
+                $alt = $this->escapeImageAlt($rawAlt);
             }
 
             // Collect reference definition
@@ -1421,6 +1437,8 @@ class HtmlToDjot
             return '![' . $alt . '][' . $refLabel . ']' . $attrs;
         }
 
+        // Inline alt text is plain text, escaped so no inline syntax forms in it.
+        $alt = $this->escapeImageAlt($rawAlt);
         // Skip src and alt since they're in the image syntax; the title stays an attribute.
         $attrs = $this->formatInlineAttributes($node, ['src', 'alt']);
 
@@ -1751,6 +1769,15 @@ class HtmlToDjot
                     // attributes after a paragraph on the marker line, as on master.
                     $offMarker = $offMarker || preg_grep('/^\s*\{[^{}]+\}\s*$/', $firstPartLines) !== [];
 
+                    // A second space keeps content that ListParser would read as a task box (`[x]`, a
+                    // one-character span) a plain item.
+                    if (!$isOrdered && $checkbox === '' && preg_match('/^\[.\](?:\{[^{}]+\})?(?:[ \t]|$)/', $firstLine) === 1) {
+                        $prefix = $marker . '  ';
+                        $continuation = $indent . str_repeat(' ', strlen($prefix));
+                    }
+                    // `* ---` would be a thematic break instead of an item with one.
+                    $offMarker = $offMarker || preg_match('/^(?:[-*][ \t]*){3,}$/', $prefix . $firstLine) === 1;
+
                     // Inline content with hard breaks stays a paragraph on the marker line.
                     if ($offMarker || (!$firstIsInline && $this->isListItemBlockPart($firstPart))) {
                         // The bare marker line is a block of its own.
@@ -1767,11 +1794,6 @@ class HtmlToDjot
                         }
                         $output .= $this->indentListItemPart($firstPart, $continuation) . "\n";
                     } else {
-                        // djot-php reads `- [c]` and `- [c]{attrs}` as a task item; an empty
-                        // attribute set in front keeps a span or link there.
-                        if (!$isOrdered && $checkbox === '' && preg_match('/^\[.\](?:\{[^{}]+\})?(?:[ \t]|$)/', $firstLine) === 1) {
-                            $firstLine = '{}' . $firstLine;
-                        }
                         $output .= $indent . $prefix . $firstLine . "\n";
                         foreach ($firstPartLines as $line) {
                             if (trim($line) !== '') {
@@ -2867,6 +2889,18 @@ class HtmlToDjot
     }
 
     /**
+     * Alt text is plain text: every ASCII punctuation character is escaped, so no
+     * inline syntax (symbols, smart punctuation, code, math) forms, and other
+     * characters stay literal. A newline would end up as a break in the label.
+     */
+    protected function escapeImageAlt(string $alt): string
+    {
+        $alt = str_replace(["\r\n", "\r", "\n"], ' ', $alt);
+
+        return (string)preg_replace('/[!-\/:-@\[-`{-~]/', '\\\\$0', $alt);
+    }
+
+    /**
      * Escape text extracted from HTML so Djot-significant characters survive as
      * literal text on the next Djot parse.
      *
@@ -3057,7 +3091,7 @@ class HtmlToDjot
      */
     protected function holdCodeBlock(string $content): string
     {
-        $parts = explode("\n", $content, 2);
+        $parts = explode("\n", str_replace(["\r\n", "\r"], "\n", $content), 2);
         $held = [];
         foreach ($parts as $part) {
             $this->codeBlocks[] = $part;

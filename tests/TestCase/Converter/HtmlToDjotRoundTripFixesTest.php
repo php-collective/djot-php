@@ -142,7 +142,7 @@ class HtmlToDjotRoundTripFixesTest extends TestCase
             ],
             'span that looks like a task marker' => [
                 "<ul>\n<li>\n<span class=\"c\">x</span>\n</li>\n</ul>",
-                "- {}[x]{.c}\n",
+                "-  [x]{.c}\n",
             ],
             'superscript at the start of a link' => [
                 '<p><a href="/u"><sup>a</sup></a></p>',
@@ -423,5 +423,29 @@ class HtmlToDjotRoundTripFixesTest extends TestCase
             $this->normalizeHtml('<p title="x > a b">t</p>'),
         );
         $this->assertSame('<p>a b</p>', $this->normalizeHtml("<p>\n a\n  b </p>\n"));
+    }
+
+    public function testInlineTextBetweenBlocksInADivStaysText(): void
+    {
+        $djot = (new HtmlToDjot())->convert('<div class="outer"><p>intro</p>—<p>more</p>#<p>end</p></div>');
+        $html = (new DjotConverter())->convert($djot);
+
+        $this->assertStringNotContainsString('<hr', $html);
+        $this->assertStringContainsString('<p>—</p>', $html);
+        $this->assertStringContainsString('<p>#</p>', $html);
+    }
+
+    public function testCarriageReturnInListItemCodeKeepsTheBlockInTheItem(): void
+    {
+        $djot = (new HtmlToDjot())->convert('<ul><li><pre><code>abc&#13;def</code></pre></li></ul>');
+
+        $this->assertMatchesRegularExpression('~<li>\s*<pre><code>abc\ndef\n</code></pre>\s*</li>~', (new DjotConverter())->convert($djot));
+    }
+
+    public function testThematicBreakFirstInAnAdjacentListItem(): void
+    {
+        $djot = (new HtmlToDjot())->convert('<ul><li>a</li></ul><ul><li id="t"><hr></li></ul>');
+
+        $this->assertMatchesRegularExpression('~<li id="t">\s*<hr>\s*</li>~', (new DjotConverter())->convert($djot));
     }
 }
