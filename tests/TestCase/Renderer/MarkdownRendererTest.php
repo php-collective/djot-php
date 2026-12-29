@@ -132,6 +132,29 @@ class MarkdownRendererTest extends TestCase
         $this->assertSame($expected, $images($this->converter->convert((new MarkdownToDjot())->convert($markdown))));
     }
 
+    /**
+     * MarkdownToDjot pairs any backtick on the line with one a code span would add.
+     *
+     * @return array<string, array{string, string}>
+     */
+    public static function imageAltAfterBacktickProvider(): array
+    {
+        return [
+            'escaped backtick' => ['\\` ![Price \\$5](/a) or ![x\\*](/b)', "\\` ![Price \\$5](/a) or ![x\\*](/b)\n"],
+            'code span' => ['`c` ![\\*\\*](/u)', "`c` ![\\*\\*](/u)\n"],
+            'next line' => ["a \\`\n![\\$](/u)", "a \\`\n![`$`](/u)\n"],
+            'inside a link' => ['[\\` ![\\$](/i)](/l)', "[\\` ![\\$](/i)](/l)\n"],
+            'before a link' => ['\\` [![\\$](/i)](/l)', "\\` [![\\$](/i)](/l)\n"],
+            'earlier table cell' => ["| \\` | ![\\$](/u) |\n|--|--|", "| \\` | ![\\$](/u) |\n| --- | --- |\n"],
+        ];
+    }
+
+    #[DataProvider('imageAltAfterBacktickProvider')]
+    public function testImageAltAfterBacktickEscapes(string $djot, string $markdown): void
+    {
+        $this->assertSame($markdown, $this->renderer->render($this->converter->parse($djot)));
+    }
+
     public function testTableCellStateEndsWithTheCell(): void
     {
         $this->renderer->render($this->converter->parse("| h |\n|---|\n| ![a\\|b](/u) |"));

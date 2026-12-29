@@ -131,6 +131,12 @@ class MarkdownRenderer implements RendererInterface
      */
     protected bool $inGfmTableCell = false;
 
+    /**
+     * The line written so far holds a backtick, escaped or not, which MarkdownToDjot
+     * could pair with one that an image alt writes. The alt spans themselves pair.
+     */
+    protected bool $backtickOnLine = false;
+
     protected SoftBreakMode $softBreakMode = SoftBreakMode::Newline;
 
     /**
@@ -163,6 +169,7 @@ class MarkdownRenderer implements RendererInterface
             $this->precedingListMarker, $this->renderedListMarker, $this->endsWithCode,
             $this->codeFollowsCode, $this->listDepth, $this->inBlockQuote,
             $this->attributeTitleBytes, $this->attributeTitleBudget, $this->inGfmTableCell,
+            $this->backtickOnLine,
         ];
         $this->siblingBoundaries = new WeakMap();
         $this->footnoteLabels = $this->mapFootnoteLabels($document);
@@ -174,6 +181,7 @@ class MarkdownRenderer implements RendererInterface
         $this->listDepth = 0;
         $this->inBlockQuote = false;
         $this->inGfmTableCell = false;
+        $this->backtickOnLine = false;
         $this->attributeTitleBytes = 0;
         // The same bound as abbreviation expansion.
         $this->attributeTitleBudget = max(self::ABBREVIATION_BUDGET_BASE, self::ABBREVIATION_BUDGET_FACTOR * $document->getSourceLength());
@@ -186,6 +194,7 @@ class MarkdownRenderer implements RendererInterface
                 $this->precedingListMarker, $this->renderedListMarker, $this->endsWithCode,
                 $this->codeFollowsCode, $this->listDepth, $this->inBlockQuote,
                 $this->attributeTitleBytes, $this->attributeTitleBudget, $this->inGfmTableCell,
+                $this->backtickOnLine,
             ] = $outer;
         }
 
@@ -297,9 +306,17 @@ class MarkdownRenderer implements RendererInterface
         $pending = 0;
         // An untitled div adds no Markdown of its own, so lists on either side of its edges still meet.
         $listMarker = $node instanceof Div ? $this->precedingListMarker : null;
+        $outerBacktick = $this->backtickOnLine;
+        // Tracked per piece: rescanning the output for each child is quadratic.
+        $lineBacktick = $outerBacktick;
         foreach ($node->getChildren() as $child) {
             $this->precedingListMarker = $listMarker;
-            $piece = $this->renderNode($child);
+            $this->backtickOnLine = !$child instanceof BlockNode && $pending === 0 && $lineBacktick;
+            try {
+                $piece = $this->renderNode($child);
+            } finally {
+                $this->backtickOnLine = $outerBacktick;
+            }
             if ($child instanceof ListBlock || $child instanceof Div) {
                 $listMarker = $this->renderedListMarker;
             } elseif (trim($piece) !== '') {
@@ -327,6 +344,12 @@ class MarkdownRenderer implements RendererInterface
             }
             $output .= str_repeat("\n", $separator) . $body;
             $pending = $trailing;
+            $lastBreak = strrpos($body, "\n");
+            if ($separator > 0 || $lastBreak !== false) {
+                $lineBacktick = $this->hasBacktick($lastBreak === false ? $body : substr($body, $lastBreak + 1));
+            } elseif (!$lineBacktick) {
+                $lineBacktick = $this->hasBacktick($body);
+            }
         }
         if ($node instanceof Div) {
             $this->renderedListMarker = $listMarker;
@@ -554,11 +577,15 @@ class MarkdownRenderer implements RendererInterface
                     if ($cell instanceof TableCell) {
                         $this->endsWithCode = false;
                         $outerCell = $this->inGfmTableCell;
+                        $outerBacktick = $this->backtickOnLine;
                         $this->inGfmTableCell = $gfmTable;
+                        // The row is one line: earlier cells count.
+                        $this->backtickOnLine = $this->hasBacktick(implode('', $cells));
                         try {
                             $content = trim($this->renderChildren($cell));
                         } finally {
                             $this->inGfmTableCell = $outerCell;
+                            $this->backtickOnLine = $outerBacktick;
                         }
                         $this->endsWithCode = false;
                         $column = count($cells);
@@ -997,23 +1024,33 @@ class MarkdownRenderer implements RendererInterface
     }
 
     /**
+     * A backtick outside the spans escapeImageAlt() writes, which pair with each other.
+     */
+    protected function hasBacktick(string $text): bool
+    {
+        return str_contains((string)preg_replace('/`[*$]+`/', '', $text), '`');
+    }
+
+    /**
      * Alt text is literal text, written so both GFM and MarkdownToDjot read it back:
      * ASCII punctuation is backslash-escaped and a line break becomes a space.
      * MarkdownToDjot reads neither an escaped nor an encoded `*` or `$` as literal,
      * so runs of them go in a code span, whose text both readers take as it is,
-     * and a backtick is a character reference so it cannot pair with one.
+     * and a backtick is a character reference so it cannot pair with one. After a
+     * backtick on the line a span could pair with it, so they are escaped instead.
      * In a table cell `|` is left to the cell writer, which escapes it.
      */
     protected function escapeImageAlt(string $alt): string
     {
         $alt = str_replace(["\r\n", "\r", "\n"], ' ', $alt);
         $pipe = $this->inGfmTableCell;
+        $span = !$this->backtickOnLine;
 
         return (string)preg_replace_callback(
             '/[*$]+|[!-\/:-@\[-`{-~]/',
-            static function (array $match) use ($pipe): string {
+            static function (array $match) use ($pipe, $span): string {
                 if ($match[0][0] === '*' || $match[0][0] === '$') {
-                    return '`' . $match[0] . '`';
+                    return $span ? '`' . $match[0] . '`' : (string)preg_replace('/./', '\\\\$0', $match[0]);
                 }
                 // An escaped backtick could pair with a span's own in MarkdownToDjot,
                 // which finds code spans before it decodes character references.
