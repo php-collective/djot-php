@@ -288,23 +288,29 @@ class TableParser
      *
      * @param string $line The table row line
      *
-     * @return array<array{content: string, attributes: array<string, string>, offset: int}> Array of cell data;
-     *     offset is the byte offset in the row where the content after the attributes starts
+     * @return array<array{content: string, attributes: array<string, string>, offset: int|null}> Array of cell data;
+     *     offset is the byte offset in the row where the content after the attributes starts, null if unknown
      */
     public function parseTableCellsWithAttributes(string $line): array
     {
         $split = $this->splitTableCells($line);
         $this->overridesCellSplitting ??= (new ReflectionMethod($this, 'parseTableCells'))->getDeclaringClass()->getName() !== self::class;
         if ($this->overridesCellSplitting) {
-            // Keep a subclass's own cell splitting; the offsets only place warnings.
-            $split['cells'] = $this->parseTableCells($line);
+            // Keep a subclass's own cell splitting; an offset only holds where its cell is unchanged.
+            $cells = $this->parseTableCells($line);
+            foreach ($cells as $index => $cell) {
+                if ($cell !== ($split['cells'][$index] ?? null)) {
+                    $split['offsets'][$index] = null;
+                }
+            }
+            $split['cells'] = $cells;
         }
         $result = [];
 
         foreach ($split['cells'] as $index => $cellContent) {
             $attributes = [];
             $content = $cellContent;
-            $offset = $split['offsets'][$index] ?? 0;
+            $offset = $split['offsets'][$index] ?? null;
 
             // Check for cell attribute at start: {.class} content
             // Attribute must be immediately at start (no leading whitespace)
@@ -320,7 +326,7 @@ class TableParser
                     // Remove the attribute from content
                     $content = substr($cellContent, strlen($matches[0]));
                     // The splitter turned each `\|` into `|`; walk the row to find where the attribute ends.
-                    for ($taken = strlen($matches[0]); $taken > 0; $taken--) {
+                    for ($taken = $offset === null ? 0 : strlen($matches[0]); $taken > 0; $taken--) {
                         $offset += ($line[$offset] ?? '') === '\\' && ($line[$offset + 1] ?? '') === '|' ? 2 : 1;
                     }
                 }

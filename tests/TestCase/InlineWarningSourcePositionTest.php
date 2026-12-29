@@ -5,8 +5,10 @@ declare(strict_types=1);
 namespace Djot\Test\TestCase;
 
 use Djot\DjotConverter;
+use Djot\Node\Node;
 use Djot\Parser\Block\TableParser;
 use Djot\Parser\BlockParser;
+use Djot\Parser\InlineParser;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use ReflectionProperty;
@@ -281,19 +283,19 @@ final class InlineWarningSourcePositionTest extends TestCase
         $tables = new class extends TableParser {
             public function parseTableCells(string $line): array
             {
-                return array_map(strtoupper(...), parent::parseTableCells($line));
+                return array_map(static fn (string $cell): string => str_replace(' a ', ' A ', $cell), parent::parseTableCells($line));
             }
         };
         $parser = new BlockParser(collectWarnings: true);
         (new ReflectionProperty(BlockParser::class, 'tableParser'))->setValue($parser, $tables);
         $converter = new DjotConverter(warnings: true, parser: $parser);
 
-        $html = $converter->convert("| `[^x]` | a [^x] |\n");
+        $html = $converter->convert("| a | `[^x]` | [^x] |\n");
 
-        $this->assertStringContainsString('<td>A ', $html);
+        $this->assertStringContainsString('<td>A</td>', $html);
         $warnings = $converter->getWarnings();
         $this->assertCount(1, $warnings);
-        $this->assertSame([1, 14], [$warnings[0]->getLine(), $warnings[0]->getColumn()]);
+        $this->assertSame([1, 16], [$warnings[0]->getLine(), $warnings[0]->getColumn()]);
     }
 
     public function testTableRowOutsideTheSourceKeepsTheFallbackColumn(): void
@@ -305,6 +307,120 @@ final class InlineWarningSourcePositionTest extends TestCase
         $warnings = $parser->getWarnings();
         $this->assertCount(1, $warnings);
         $this->assertSame([1, 1], [$warnings[0]->getLine(), $warnings[0]->getColumn()]);
+    }
+
+    public function testTrimmingCellOverrideKeepsTheRowSearch(): void
+    {
+        $tables = new class extends TableParser {
+            public function parseTableCells(string $line): array
+            {
+                return array_map(trim(...), parent::parseTableCells($line));
+            }
+        };
+        $parser = new BlockParser(collectWarnings: true);
+        (new ReflectionProperty(BlockParser::class, 'tableParser'))->setValue($parser, $tables);
+        $parser->parse("| a |  [^m] |\n| b | c |\n+  [^n] | |\n");
+
+        $this->assertSame(
+            [[1, 8], [3, 4]],
+            array_map(static fn ($warning): array => [$warning->getLine(), $warning->getColumn()], $parser->getWarnings()),
+        );
+    }
+
+    public function testCellsWithoutOffsetsKeepTheRowSearch(): void
+    {
+        $tables = new class extends TableParser {
+            public function parseTableCellsWithAttributes(string $line): array
+            {
+                return array_map(
+                    static fn (string $content): array => ['content' => $content, 'attributes' => []],
+                    $this->parseTableCells($line),
+                );
+            }
+        };
+        $parser = new BlockParser(collectWarnings: true);
+        (new ReflectionProperty(BlockParser::class, 'tableParser'))->setValue($parser, $tables);
+        $parser->parse("| a | [^m] |\n");
+
+        $warnings = $parser->getWarnings();
+        $this->assertCount(1, $warnings);
+        $this->assertSame([1, 7], [$warnings[0]->getLine(), $warnings[0]->getColumn()]);
+    }
+
+    public function testInlineParserSubclassWithTheEarlierParseSignatureStillWorks(): void
+    {
+        $parser = new BlockParser(collectWarnings: true);
+        $inline = new class ($parser) extends InlineParser {
+            public int $calls = 0;
+
+            public function parse(
+                Node $parent,
+                string $text,
+                int $sourceLine = 0,
+                ?array $sourceLineMap = null,
+                ?int $sourceColumn = null,
+                bool $endsLine = true,
+                ?array $segmentBreaks = null,
+            ): void {
+                $this->calls++;
+                parent::parse($parent, $text, $sourceLine, $sourceLineMap, $sourceColumn, $endsLine, $segmentBreaks);
+            }
+        };
+        (new ReflectionProperty(BlockParser::class, 'inlineParser'))->setValue($parser, $inline);
+        $parser->parse("| `[^m]` | [^m] |\n");
+
+        $this->assertGreaterThan(0, $inline->calls);
+        $warnings = $parser->getWarnings();
+        $this->assertCount(1, $warnings);
+        $this->assertSame([1, 12], [$warnings[0]->getLine(), $warnings[0]->getColumn()]);
+    }
+
+    public function testCellColumnDoesNotOutliveItsCell(): void
+    {
+        $parser = new BlockParser(collectWarnings: true);
+        $document = $parser->parse("| _a\\|b_ |\n");
+        $parser->parseBlockContent($document, ['| something [^x] |']);
+
+        $warnings = $parser->getWarnings();
+        $this->assertCount(1, $warnings);
+        $this->assertSame([1, 11], [$warnings[0]->getLine(), $warnings[0]->getColumn()]);
+    }
+
+    public function testManyEscapedPipesDoNotGrowWarningMemory(): void
+    {
+        $source = '| ' . str_repeat('\|', 200000) . " [^m] |\n";
+        $peaks = [];
+        foreach ([false, true] as $warnings) {
+            memory_reset_peak_usage();
+            $base = memory_get_usage();
+            $converter = new DjotConverter(warnings: $warnings);
+            $converter->convert($source);
+            $peaks[] = memory_get_peak_usage() - $base;
+            if ($warnings) {
+                $this->assertSame([400004], array_map(static fn ($warning): int => $warning->getColumn(), $converter->getWarnings()));
+            }
+            unset($converter);
+        }
+
+        $this->assertLessThan(2, $peaks[1] / $peaks[0]);
+    }
+
+    public function testCellOffsetsMapThroughEscapedPipesInAnyOrder(): void
+    {
+        $parser = new class (collectWarnings: true) extends BlockParser {
+            public function mapInCell(int $start, int $column): int
+            {
+                $this->tableCellStarts[0] = $start;
+
+                return $this->sourceWarningColumn(0, '', $column);
+            }
+        };
+        $parser->parse("| a \\| b \\| c |\n");
+
+        // The columns count each escaped pipe as one byte, as the cell text does; the second call goes back.
+        $this->assertSame(13, $parser->mapInCell(2, 11));
+        $this->assertSame(8, $parser->mapInCell(2, 7));
+        $this->assertSame(3, $parser->mapInCell(2, 3));
     }
 
     public function testRepeatedTableCellTextUsesEachCellsColumn(): void
