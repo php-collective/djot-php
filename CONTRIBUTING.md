@@ -114,6 +114,22 @@ public function testFeatureContains(): void
 }
 ```
 
+### Differential tests
+
+`tests/TestCase/Differential/` runs generated cases through two converters:
+
+- Markdown output: Djot -> HTML is compared with Djot -> Markdown -> HTML through a GFM reader (pandoc). The Markdown and reader output of every case are committed in `tests/Fixture/Differential/markdown-gfm-corpus.jsonl`, so CI needs no reader.
+- HtmlToDjot: generated HTML -> Djot -> HTML must give back the input.
+
+Cases that fail on master are listed in a baseline file next to the corpus. A change may shrink the baseline but must not add to it. When a change alters the Markdown output or fixes a case, regenerate the fixtures and commit the diff:
+
+```bash
+php tests/Differential/update-fixtures.php markdown  # needs pandoc
+php tests/Differential/update-fixtures.php html
+```
+
+The script refuses to add new failures to a baseline.
+
 ## Documentation Site
 
 The documentation is built with [VitePress](https://vitepress.dev/).
