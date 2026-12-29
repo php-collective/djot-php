@@ -1890,6 +1890,51 @@ DJOT;
         );
     }
 
+    public function testBracedInlineLineEndsHeadingAsParagraphInDefinition(): void
+    {
+        $converter = new DjotConverter();
+
+        $this->assertSame(
+            "<dl>\n<dt>t</dt>\n<dd>\n<h1 id=\"h\">h</h1>\n<p>{_key=value}\n~~~\nplain</p>\n</dd>\n</dl>\n",
+            $converter->convert(": t\n\n  # h\n  {_key=value}\n  ~~~\nplain\n"),
+        );
+    }
+
+    public function testFenceAfterHeadingInListItemEndsWithTheItemInDefinition(): void
+    {
+        $converter = new DjotConverter();
+
+        $this->assertSame(
+            "<dl>\n<dt>t</dt>\n<dd>\n<ul>\n<li>\n<h1 id=\"h\">h</h1>\n<pre><code>body\n</code></pre>\n</li>\n"
+            . "<li>\nnext\nlazy\n</li>\n</ul>\n</dd>\n</dl>\n",
+            $converter->convert(": t\n\n  - # h\n    ~~~\n    body\n  - next\nlazy\n"),
+        );
+    }
+
+    public function testTabIndentedHeadingOrAttributeInDefinitionIsText(): void
+    {
+        $converter = new DjotConverter();
+
+        $this->assertSame(
+            "<dl>\n<dt>t</dt>\n<dd id=\"data\">\n<p># h\n~~~</p>\n</dd>\n</dl>\n",
+            $converter->convert(": t\n\n  \t# h\n  ~~~\n  {#data}\n"),
+        );
+        $this->assertStringContainsString(
+            '<dd id="data">',
+            $converter->convert(": t\n\n  \t{.sample}\n  ~~~\n  {#data}\n"),
+        );
+    }
+
+    public function testLazyLineInterruptingHeadingInDefinitionStartsParagraph(): void
+    {
+        $converter = new DjotConverter();
+
+        $this->assertSame(
+            "<dl>\n<dt>t</dt>\n<dd>\n<h1 id=\"head\">head</h1>\n<p>^ caption\n~~~\nlazy</p>\n</dd>\n</dl>\n",
+            $converter->convert(": t\n\n  # head\n^ caption\n  ~~~\nlazy\n"),
+        );
+    }
+
     public function testWarningForUnattachedAttributeAtStartOfParagraph(): void
     {
         $converter = new DjotConverter(warnings: true);

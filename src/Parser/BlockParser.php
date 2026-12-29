@@ -2405,8 +2405,14 @@ class BlockParser
             // continuation lines still opens a code block; any other block
             // start ends the heading too.
             if (IndentationHelper::isBlankLine($content) || $this->startsHeadingBlock($content)) {
-                $state['paragraphOpen'] = false;
                 $state['headingOpen'] = false;
+                // A brace line the attribute parser rejects goes on as paragraph text.
+                if (
+                    !str_starts_with(ltrim($content, " \t"), '{')
+                    || $this->isSingleLineBlockAttribute(ltrim($content, ' '))
+                ) {
+                    $state['paragraphOpen'] = false;
+                }
             }
         }
         if ($state['inFence'] || $state['inComment']) {
@@ -2451,6 +2457,8 @@ class BlockParser
 
                 return;
             }
+            // Headings and attribute lines dedent spaces only; a tab keeps them text.
+            $spaceTrimmed = ltrim($content, ' ');
             // Indentation does not change which block a line opens.
             $content = ltrim($content, " \t");
             $divFence = $divFences !== [] ? $divFences[count($divFences) - 1] : null;
@@ -2476,8 +2484,9 @@ class BlockParser
                 }
                 // A heading takes lazy continuation lines, so an unindented
                 // plain line still belongs to it; headingOpen lets a fence
-                // right after the heading open a code block instead.
-                if (preg_match(self::HEADING_PATTERN, $content) === 1) {
+                // right after the heading open a code block instead. Nested
+                // containers are not tracked closely enough to end such a fence.
+                if ($level === 0 && preg_match(self::HEADING_PATTERN, $spaceTrimmed) === 1) {
                     $state['paragraphOpen'] = true;
                     $state['headingOpen'] = true;
 
@@ -3608,12 +3617,12 @@ class BlockParser
             }
             // A heading or a standalone attribute line opens no paragraph, so
             // a fence after it still opens.
-            if ($canOpen && preg_match(self::HEADING_PATTERN, $trimmed) === 1) {
+            if ($canOpen && preg_match(self::HEADING_PATTERN, ltrim($line, ' ')) === 1) {
                 $inHeading = true;
 
                 continue;
             }
-            if ($canOpen && $this->isSingleLineBlockAttribute($trimmed)) {
+            if ($canOpen && $this->isSingleLineBlockAttribute(ltrim($line, ' '))) {
                 continue;
             }
             $nested = $nested || $first === '>' || str_starts_with($trimmed, '[^')
@@ -3888,6 +3897,10 @@ class BlockParser
                     $lazyState['paragraphOpen'] && !$this->isBlockElementStart($defLine)
                     && !preg_match('/^\[([^\]]*)\]:(?=[ \t]|$)|^\{/', $defLine)
                 ) {
+                    // A lazy line that interrupts a heading starts a paragraph.
+                    if ($lazyState['headingOpen'] && $this->startsHeadingBlock($defLine)) {
+                        $lazyState['headingOpen'] = false;
+                    }
                     $defLines[] = $defLine;
                     $defLineMap[] = $this->sourceLineFor($lineMap, $i);
                     $i++;
