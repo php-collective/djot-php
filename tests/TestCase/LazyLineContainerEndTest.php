@@ -8,6 +8,7 @@ use Djot\DjotConverter;
 use Djot\Extension\LineBlockDivExtension;
 use Djot\Node\Document;
 use Djot\Node\Inline\Image;
+use Djot\Node\Node;
 use Djot\Parser\BlockParser;
 use Djot\Renderer\HtmlRenderer;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -203,6 +204,14 @@ class LazyLineContainerEndTest extends TestCase
                 "- x\n\n  : term\n>5 text\n- y\n",
                 "<ul>\n<li>\nx\n<dl>\n<dt>term\n&gt;5 text</dt>\n<dd>\n</dd>\n</dl>\n</li>\n<li>\ny\n</li>\n</ul>\n",
             ],
+            'quote-like prose after a comment-only term starts a paragraph' => [
+                ": {% hi %}\n>5 text\n",
+                "<dl>\n<dt></dt>\n<dd>\n</dd>\n</dl>\n<p>&gt;5 text</p>\n",
+            ],
+            'quote-like prose continues a term whose text starts on the next line' => [
+                ":\n  d\n>5 text\n",
+                "<dl>\n<dt>d\n&gt;5 text</dt>\n<dd>\n</dd>\n</dl>\n",
+            ],
             'definition: break interrupts a lazy run' => [
                 ": t\n\n  - first\n\n    ~~~\n  - next\nlazy\n-*-\nend\n",
                 "<dl>\n<dt>t</dt>\n<dd>\n<ul>\n<li>\n<p>first</p>\n<pre><code></code></pre>\n</li>\n<li>\n<p>next\nlazy</p>\n</li>\n</ul>\n</dd>\n</dl>\n<hr>\n<p>end</p>\n",
@@ -395,6 +404,22 @@ class LazyLineContainerEndTest extends TestCase
             $probed = $memory($lines, new BlockParser());
             $this->assertLessThan(2, $probed / $tracker, "$lines lines: {$tracker} bytes with the tracker only, {$probed} with the probe");
         }
+    }
+
+    public function testParserSubclassKeepsTrackerAnswer(): void
+    {
+        // The probe parses with a plain BlockParser, which would not run a subclass's overrides.
+        $parser = new class extends BlockParser {
+            protected function tryParseTable(Node $parent, array $lines, int $start): ?int
+            {
+                return null;
+            }
+        };
+
+        $this->assertSame(
+            "<dl>\n<dt>t</dt>\n<dd>\n<ul>\n<li>\nitem\n</li>\n</ul>\n<p>| text |\nlazy</p>\n</dd>\n</dl>\n",
+            (new DjotConverter(parser: $parser))->convert(": t\n\n  - item\n  | text |\nlazy\n"),
+        );
     }
 
     public function testCustomInlinePatternKeepsTrackerAnswer(): void

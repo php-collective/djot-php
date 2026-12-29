@@ -2897,9 +2897,12 @@ class BlockParser
      */
     private function probeContinuationLines(array $lines): array|false
     {
-        // The probe cannot run custom block or inline callbacks, which may hold state; an inline
-        // one may return the image a caption attaches to.
-        if ($this->customBlockPatterns !== [] || $this->inlineParser->getInlinePatterns() !== []) {
+        // The probe cannot run custom block or inline callbacks, which may hold state (an inline
+        // one may return the image a caption attaches to), nor a subclass's block parsing.
+        if (
+            $this->customBlockPatterns !== [] || $this->inlineParser->getInlinePatterns() !== []
+            || ($this->lazyProbeRoot ?? $this)::class !== self::class
+        ) {
             return false;
         }
         // An attribute block left open may close on a later line, which the probe does not see.
@@ -4211,6 +4214,8 @@ class BlockParser
                 }
 
                 $termLines = [$termContent];
+                $termOpensParagraph = $termContent !== '' && !$this->leavesNoParagraph($termContent);
+                $termBlocked = false;
                 // The term lines as written, for the block parser to decide which of them continue
                 // a paragraph: an indented line can be text where an unindented one opens a block.
                 $termRawLines = [str_repeat(' ', strlen($termLine) - strlen($termContent)) . $termContent];
@@ -4232,8 +4237,9 @@ class BlockParser
                     if (
                         !in_array($nextLine[0], [' ', "\t"], true)
                         && ($nextLine[0] === '{' || $this->opensBlock($nextLine)
-                            // A `>` opens a quote only before a space, a tab or the line end; `>5` is text.
-                            || ($this->isBlockElementStart($nextLine) && ($nextLine[0] !== '>' || $this->isQuotePrefixAt($nextLine, 0))))
+                            // A `>` opens a quote only before a space, a tab or the line end; `>5` is text
+                            // that continues a term whose marker line holds paragraph text.
+                            || ($this->isBlockElementStart($nextLine) && ($nextLine[0] !== '>' || $this->isQuotePrefixAt($nextLine, 0) || !$termOpensParagraph)))
                     ) {
                         break;
                     }
@@ -4243,6 +4249,13 @@ class BlockParser
                         $termLineMap = [];
                     }
                     $termLines[] = ltrim($nextLine, " \t");
+                    // A first text line under an empty or comment-only marker opens the term paragraph,
+                    // unless a block such as a fence opened before it.
+                    $termText = $termLines[array_key_last($termLines)];
+                    if (!$termOpensParagraph && !$termBlocked) {
+                        $termBlocked = $this->opensBlock($termText);
+                        $termOpensParagraph = !$termBlocked && !$this->leavesNoParagraph($termText);
+                    }
                     $termLineMap[] = $this->sourceLineFor($lineMap, $i);
                     $i++;
                 }
