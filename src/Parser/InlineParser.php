@@ -617,13 +617,13 @@ class InlineParser
             $this->bracedCloserByOpener = $outerBracedCloserByOpener;
             // Keep the measured direction of a lone quote in emphasis (PR #304).
             if (count($this->doubleQuoteOpeners) > $outerDoubleQuoteCount && !($parent instanceof Emphasis && $text === '"')) {
-                array_splice($this->doubleQuoteOpeners, $outerDoubleQuoteCount);
+                self::truncateStack($this->doubleQuoteOpeners, $outerDoubleQuoteCount);
             }
             if (count($this->explicitSingleQuoteDepths) > $outerExplicitSingleCount) {
-                array_splice($this->explicitSingleQuoteDepths, $outerExplicitSingleCount);
+                self::truncateStack($this->explicitSingleQuoteDepths, $outerExplicitSingleCount);
             }
             if (count($this->explicitDoubleQuoteDepths) > $outerExplicitDoubleCount) {
-                array_splice($this->explicitDoubleQuoteDepths, $outerExplicitDoubleCount);
+                self::truncateStack($this->explicitDoubleQuoteDepths, $outerExplicitDoubleCount);
             }
             $this->attributeScanText = $outerAttributeText;
             $this->attributeEnds = $outerAttributeEnds;
@@ -1800,6 +1800,75 @@ class InlineParser
         return null;
     }
 
+    /**
+     * End of the valid attribute block opened at $pos, or null.
+     */
+    private function validAttributeEnd(string $text, int $pos): ?int
+    {
+        $end = $this->findAttributeEnd($text, $pos);
+        if (
+            $end === null
+            || ($this->attributeScanText === $text && isset($this->invalidAttributeStarts[$pos]))
+            || !AttributeParser::isValid(substr($text, $pos + 1, $end - $pos - 1))
+        ) {
+            return null;
+        }
+
+        return $end;
+    }
+
+    /**
+     * @phpstan-template T of array<mixed>
+     *
+     * @phpstan-param T $stack
+     * @phpstan-param-out T $stack
+     *
+     * @param array<mixed> $stack
+     * @param int $length
+     *
+     * @return void
+     */
+    private static function truncateStack(array &$stack, int $length): void
+    {
+        // Pop rather than splice: a splice copies the whole stack.
+        for ($size = count($stack); $size > $length; $size--) {
+            array_pop($stack);
+        }
+    }
+
+    /**
+     * Drop the openers from $size up, as when they are matched or enclosed.
+     *
+     * @param int $size
+     * @param array<int, string> $types
+     * @param array<int, int> $positions
+     * @param array<int, int> $ends
+     * @param array<int, int> $delimiters
+     * @param array<int, int|null> $previous
+     * @param array<string, int|null> $lastByType
+     *
+     * @return void
+     */
+    private static function dropOpeners(
+        int $size,
+        array &$types,
+        array &$positions,
+        array &$ends,
+        array &$delimiters,
+        array &$previous,
+        array &$lastByType,
+    ): void {
+        // Pop rather than splice: a splice copies the whole stack every time.
+        for ($j = count($types) - 1; $j >= $size; $j--) {
+            $lastByType[$types[$j]] = $previous[$j];
+            array_pop($types);
+            array_pop($positions);
+            array_pop($ends);
+            array_pop($delimiters);
+            array_pop($previous);
+        }
+    }
+
     private function quotePairEnd(string $text, int $pos): ?int
     {
         if ($this->quotePairText !== $text) {
@@ -1819,6 +1888,7 @@ class InlineParser
             $lastByType = [];
             $delimiterCount = 0;
             $lastBracket = strrpos($text, ']');
+            $bracketOpeners = [];
             for ($i = 0; $i < $length; $i++) {
                 $char = $text[$i];
                 if ($char === '\\') {
@@ -1842,7 +1912,34 @@ class InlineParser
                         continue;
                     }
                 }
-                $explicitOpen = $char === '{' && isset($text[$i + 1]) && str_contains("_*^~+=-\"'", $text[$i + 1]);
+                // Only a `]` that closes a bracket can start a destination, a reference label or span attributes.
+                $bracketStart = null;
+                if ($char === '[') {
+                    $bracketOpeners[] = count($openerTypes);
+                } elseif ($char === ']' && $bracketOpeners !== []) {
+                    $bracketStart = array_pop($bracketOpeners);
+                }
+                $after = $text[$i + 1] ?? '';
+                $explicitOpen = $char === '{' && $after !== '' && str_contains("_*^~+=-\"'", $after);
+                // Quotes in attributes, autolinks, link destinations and reference labels are not text.
+                $opaqueEnd = match (true) {
+                    $char === '{' && !$explicitOpen => $this->validAttributeEnd($text, $i),
+                    $char === '<' => $this->findAutolinkEnd($text, $i),
+                    $bracketStart === null => null,
+                    $after === '(' => $this->findLinkDestinationEnd($text, $i + 1),
+                    $after === '[' && $lastBracket !== false && $lastBracket >= $i + 2 => (int)strpos($text, ']', $i + 2),
+                    default => null,
+                };
+                // As in djot.js, a link or span that forms drops the openers inside it.
+                if ($bracketStart !== null && ($opaqueEnd !== null || ($after === '{' && $this->validAttributeEnd($text, $i + 1) !== null))) {
+                    self::dropOpeners($bracketStart, $openerTypes, $openerPositions, $openerEnds, $openerDelimiters, $openerPrevious, $lastByType);
+                }
+                if ($opaqueEnd !== null) {
+                    // Attribute and label ends are the closing byte, the others the byte after it.
+                    $i = $char === '<' || $after === '(' ? $opaqueEnd - 1 : $opaqueEnd;
+
+                    continue;
+                }
                 if ($explicitOpen) {
                     $i++;
                     $char = $text[$i];
@@ -1885,14 +1982,7 @@ class InlineParser
                     } elseif ($explicitClose) {
                         $this->bracedCloserByOpener[$char][$start] = $i;
                     }
-                    for ($j = count($openerTypes) - 1; $j >= $matching; $j--) {
-                        $lastByType[$openerTypes[$j]] = $openerPrevious[$j];
-                    }
-                    array_splice($openerTypes, $matching);
-                    array_splice($openerPositions, $matching);
-                    array_splice($openerEnds, $matching);
-                    array_splice($openerDelimiters, $matching);
-                    array_splice($openerPrevious, $matching);
+                    self::dropOpeners($matching, $openerTypes, $openerPositions, $openerEnds, $openerDelimiters, $openerPrevious, $lastByType);
 
                     if ($explicitClose) {
                         $i++;
@@ -2012,12 +2102,8 @@ class InlineParser
 
             // Only valid attributes can hide delimiters inside their payload.
             if ($char === '{') {
-                $attrEnd = $this->findAttributeEnd($text, $searchPos);
-                if (
-                    $attrEnd !== null
-                    && !($this->attributeScanText === $text && isset($this->invalidAttributeStarts[$searchPos]))
-                    && AttributeParser::isValid(substr($text, $searchPos + 1, $attrEnd - $searchPos - 1))
-                ) {
+                $attrEnd = $this->validAttributeEnd($text, $searchPos);
+                if ($attrEnd !== null) {
                     $searchPos = $attrEnd + 1;
 
                     continue;
@@ -2523,7 +2609,7 @@ class InlineParser
                 array_pop($this->explicitDoubleQuoteOpeners);
                 $depth = array_pop($this->explicitDoubleQuoteDepths);
                 if ($depth !== null && count($this->doubleQuoteOpeners) > $depth) {
-                    array_splice($this->doubleQuoteOpeners, $depth);
+                    self::truncateStack($this->doubleQuoteOpeners, $depth);
                 }
             } elseif ($opening) {
                 $this->doubleQuoteOpeners[] = $node;
@@ -2535,7 +2621,7 @@ class InlineParser
         } elseif ($forced === false) {
             $depth = array_pop($this->explicitSingleQuoteDepths);
             if ($depth !== null && count($this->doubleQuoteOpeners) > $depth) {
-                array_splice($this->doubleQuoteOpeners, $depth);
+                self::truncateStack($this->doubleQuoteOpeners, $depth);
             }
             if ($depth === null) {
                 array_pop($this->singleQuoteOpeners);
