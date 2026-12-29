@@ -20,6 +20,9 @@ class GfmReader
 
     public static function locate(): ?self
     {
+        if (!function_exists('exec') || !function_exists('proc_open')) {
+            return null;
+        }
         $candidates = array_filter([getenv('DJOT_GFM_READER') ?: null, 'pandoc']);
         foreach ($candidates as $candidate) {
             $output = [];
