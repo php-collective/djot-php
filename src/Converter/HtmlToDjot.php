@@ -1350,12 +1350,29 @@ class HtmlToDjot
             // Skip src, alt, title, and data-djot-ref since they're in the reference syntax
             $attrs = $this->formatInlineAttributes($node, ['src', 'alt', 'title', 'data-djot-ref']);
 
+            // A backtick kept in the alt would pair with one in a later image and
+            // merge them; the collapsed form cannot escape it (its label is the alt).
+            if ($refLabel === '' && str_contains($rawAlt, '`')) {
+                $alt = $this->escapeImageAlt($rawAlt);
+                if ($title !== '') {
+                    return '![' . $alt . '](' . $src . ' ' . $this->quoteLinkTitle($title) . ')' . $attrs;
+                }
+
+                return '![' . $alt . '](' . $src . ')' . $attrs;
+            }
+
             if ($refLabel === '' && !$this->isSafeReferenceLabel($alt)) {
                 if ($title !== '') {
                     return '![' . $alt . '](' . $src . ' ' . $this->quoteLinkTitle($title) . ')' . $attrs;
                 }
 
                 return '![' . $alt . '](' . $src . ')' . $attrs;
+            }
+
+            // An explicit label is separate from the alt, which is plain text as for
+            // inline images; a collapsed label is the alt itself and stays as it was.
+            if ($refLabel !== '') {
+                $alt = $this->escapeImageAlt($rawAlt);
             }
 
             if ($refLabel !== '' && !$this->isSafeReferenceLabel($refLabel)) {
@@ -1382,6 +1399,9 @@ class HtmlToDjot
             return '![' . $alt . '][' . $refLabel . ']' . $attrs;
         }
 
+        // A reference image keeps its label as written above; inline alt text is
+        // plain text, escaped so no inline syntax forms in it.
+        $alt = $this->escapeImageAlt($rawAlt);
         // Skip src, alt, title since they're in the image syntax
         $attrs = $this->formatInlineAttributes($node, ['src', 'alt', 'title']);
 
@@ -2620,6 +2640,18 @@ class HtmlToDjot
             ['\\\\', '\[', '\]'],
             $text,
         );
+    }
+
+    /**
+     * Alt text is plain text: every ASCII punctuation character is escaped, so no
+     * inline syntax (symbols, smart punctuation, code, math) forms, and other
+     * characters stay literal. A newline would end up as a break in the label.
+     */
+    protected function escapeImageAlt(string $alt): string
+    {
+        $alt = str_replace(["\r\n", "\r", "\n"], ' ', $alt);
+
+        return (string)preg_replace('/[!-\/:-@\[-`{-~]/', '\\\\$0', $alt);
     }
 
     /**

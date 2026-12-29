@@ -1691,7 +1691,8 @@ class InlineParser
     {
         $text = '';
         foreach ($node->getChildren() as $child) {
-            if ($child instanceof Text) {
+            // Escaped characters and code are text in the alt attribute, as in djot.js.
+            if ($child instanceof Text || $child instanceof EscapedText || $child instanceof Code) {
                 $text .= $child->getContent();
             } else {
                 $text .= $this->extractText($child);

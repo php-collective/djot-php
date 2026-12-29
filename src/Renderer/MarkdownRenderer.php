@@ -126,6 +126,11 @@ class MarkdownRenderer implements RendererInterface
 
     protected bool $inBlockQuote = false;
 
+    /**
+     * Inside a GFM table cell, whose writer escapes every `|` itself.
+     */
+    protected bool $inGfmTableCell = false;
+
     protected SoftBreakMode $softBreakMode = SoftBreakMode::Newline;
 
     /**
@@ -157,7 +162,7 @@ class MarkdownRenderer implements RendererInterface
             $this->siblingBoundaries, $this->footnoteLabels, $this->atLineStart,
             $this->precedingListMarker, $this->renderedListMarker, $this->endsWithCode,
             $this->codeFollowsCode, $this->listDepth, $this->inBlockQuote,
-            $this->attributeTitleBytes, $this->attributeTitleBudget,
+            $this->attributeTitleBytes, $this->attributeTitleBudget, $this->inGfmTableCell,
         ];
         $this->siblingBoundaries = new WeakMap();
         $this->footnoteLabels = $this->mapFootnoteLabels($document);
@@ -168,6 +173,7 @@ class MarkdownRenderer implements RendererInterface
         $this->codeFollowsCode = false;
         $this->listDepth = 0;
         $this->inBlockQuote = false;
+        $this->inGfmTableCell = false;
         $this->attributeTitleBytes = 0;
         // The same bound as abbreviation expansion.
         $this->attributeTitleBudget = max(self::ABBREVIATION_BUDGET_BASE, self::ABBREVIATION_BUDGET_FACTOR * $document->getSourceLength());
@@ -179,7 +185,7 @@ class MarkdownRenderer implements RendererInterface
                 $this->siblingBoundaries, $this->footnoteLabels, $this->atLineStart,
                 $this->precedingListMarker, $this->renderedListMarker, $this->endsWithCode,
                 $this->codeFollowsCode, $this->listDepth, $this->inBlockQuote,
-                $this->attributeTitleBytes, $this->attributeTitleBudget,
+                $this->attributeTitleBytes, $this->attributeTitleBudget, $this->inGfmTableCell,
             ] = $outer;
         }
 
@@ -547,7 +553,13 @@ class MarkdownRenderer implements RendererInterface
                 foreach ($child->getChildren() as $cell) {
                     if ($cell instanceof TableCell) {
                         $this->endsWithCode = false;
-                        $content = trim($this->renderChildren($cell));
+                        $outerCell = $this->inGfmTableCell;
+                        $this->inGfmTableCell = $gfmTable;
+                        try {
+                            $content = trim($this->renderChildren($cell));
+                        } finally {
+                            $this->inGfmTableCell = $outerCell;
+                        }
                         $this->endsWithCode = false;
                         $column = count($cells);
                         // GFM splits the row before inline parsing and turns every `\|` back into `|`.
@@ -978,10 +990,41 @@ class MarkdownRenderer implements RendererInterface
 
     protected function renderImage(Image $node): string
     {
-        $alt = $node->getAlt();
+        $alt = $this->escapeImageAlt($node->getAlt());
         $src = UrlSafety::sanitize($node->getSource());
 
         return '![' . $this->escapeCaret($alt) . '](' . $this->destination($src, $this->title($node)) . ')';
+    }
+
+    /**
+     * Alt text is literal text, written so both GFM and MarkdownToDjot read it back:
+     * ASCII punctuation is backslash-escaped and a line break becomes a space.
+     * MarkdownToDjot reads neither an escaped nor an encoded `*` or `$` as literal,
+     * so runs of them go in a code span, whose text both readers take as it is,
+     * and a backtick is a character reference so it cannot pair with one.
+     * In a table cell `|` is left to the cell writer, which escapes it.
+     */
+    protected function escapeImageAlt(string $alt): string
+    {
+        $alt = str_replace(["\r\n", "\r", "\n"], ' ', $alt);
+        $pipe = $this->inGfmTableCell;
+
+        return (string)preg_replace_callback(
+            '/[*$]+|[!-\/:-@\[-`{-~]/',
+            static function (array $match) use ($pipe): string {
+                if ($match[0][0] === '*' || $match[0][0] === '$') {
+                    return '`' . $match[0] . '`';
+                }
+                // An escaped backtick could pair with a span's own in MarkdownToDjot,
+                // which finds code spans before it decodes character references.
+                if ($match[0] === '`') {
+                    return '&#96;';
+                }
+
+                return $pipe && $match[0] === '|' ? '|' : '\\' . $match[0];
+            },
+            $alt,
+        );
     }
 
     /**
