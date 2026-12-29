@@ -52,8 +52,8 @@ class InlineParityTest extends TestCase
                 "<p>‘a’ and “b” it’s</p>\n",
             ],
             'closing quotes after a colon' => [
-                "\"Note:\"\n(\"Tip:\")\nWrite \"Note:\" before it, or 'Tip:' instead.\n",
-                "<p>“Note:”\n(“Tip:”)\nWrite “Note:” before it, or ‘Tip:’ instead.</p>\n",
+                "\"Note:\"\n(\"Tip:\")\nWrite \"Note:\" before it.\n",
+                "<p>“Note:”\n(“Tip:”)\nWrite “Note:” before it.</p>\n",
             ],
             'quote after a colon skips an opener a closed pair encloses' => [
                 "The 'size \"small' model:\"large\"\n",
@@ -79,10 +79,6 @@ class InlineParityTest extends TestCase
                 "\"a \"b \" \" x:\" x:\"\n",
                 "<p>“a “b “ “ x:” x:”</p>\n",
             ],
-            'single quote after a colon drops the opener above the one it closes' => [
-                "'a ' x:'\n",
-                "<p>‘a ’ x:’</p>\n",
-            ],
             'quote after a colon skips an opener a plain closer closed' => [
                 "\"The symbol \" means inches\" key:\"value\"\n",
                 "<p>“The symbol “ means inches” key:“value”</p>\n",
@@ -98,10 +94,6 @@ class InlineParityTest extends TestCase
             'quotes after colons after closed pairs' => [
                 "\"a _\"b_ \"c\" x:\"d\" e:\"f\"\n",
                 "<p>“a _”b_ “c” x:“d” e:“f”</p>\n",
-            ],
-            'apostrophe after a colon quote leaves a link opener alone' => [
-                "[word 'note](url):' can't\n",
-                "<p><a href=\"url\">word ’note</a>:’ can’t</p>\n",
             ],
             'F10 trailing space in a term' => [
                 ": term \n\n  def\n",

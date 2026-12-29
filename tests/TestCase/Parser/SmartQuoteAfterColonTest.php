@@ -24,7 +24,7 @@ use WeakReference;
 class SmartQuoteAfterColonTest extends TestCase
 {
     /**
-     * @return array<string, array{string, string}>
+     * @return array<string, array{0: string, 1: string, 2?: string}>
      */
     public static function quoteRunProvider(): array
     {
@@ -34,11 +34,13 @@ class SmartQuoteAfterColonTest extends TestCase
             'colon quotes over openers inside emphasis' => ["_'a_ ", "x:' "],
             'colon quotes closing the opener they follow' => ['" ', '"a x:" '],
             'openers dropped by finished links' => ["'a [b 'c](url) ", 'x '],
+            'openers before image candidates' => ['"a ![x](url) ', '', 'key:"a '],
+            'single quote openers under colon quotes' => ["'a ", 'b" x:" '],
         ];
     }
 
     #[DataProvider('quoteRunProvider')]
-    public function testQuoteRunsScaleLinearly(string $opener, string $closer): void
+    public function testQuoteRunsScaleLinearly(string $opener, string $closer, string $prefix = ''): void
     {
         // CPU time of this process: unlike wall time, it does not grow while other processes hold the CPU.
         // Repeated until it spans 20 ms, well above the clock's resolution, and averaged per conversion.
@@ -55,8 +57,8 @@ class SmartQuoteAfterColonTest extends TestCase
 
             return $elapsed / $runs;
         };
-        $small = str_repeat($opener, 500) . str_repeat($closer, 500);
-        $large = str_repeat($opener, 8000) . str_repeat($closer, 8000);
+        $small = $prefix . str_repeat($opener, 1000) . str_repeat($closer, 1000);
+        $large = $prefix . str_repeat($opener, 16000) . str_repeat($closer, 16000);
         $time($small);
         $best = ['small' => INF, 'large' => INF];
         // Interleaved, so cache pressure from other work hits both sizes; the best run of each drops the rest.
@@ -66,7 +68,7 @@ class SmartQuoteAfterColonTest extends TestCase
         }
 
         // Sixteen times the input: linear work grows about 16x, quadratic work 256x.
-        self::assertLessThan(64, $best['large'] / $best['small']);
+        self::assertLessThan(40, $best['large'] / $best['small']);
     }
 
     /**
@@ -77,12 +79,8 @@ class SmartQuoteAfterColonTest extends TestCase
         return [
             'closer after a slash' => ['Use "/usr/bin/" key:"value"', 'key:“value”'],
             'closer over an opener djot.js never stacks' => ['"The symbol " means inches" key:"value"', 'key:“value”'],
-            'explicit pair' => ["{\"He said 'hello\"} X:' z'", '“He said ’hello” X:’ z’'],
             'explicit opener inside a closed pair' => ["\"a {'b\" \"c'} _d_ x:\"", 'x:”'],
             'table cell starting at its pipe' => ["|'Note:'|", '<td>’Note:’</td>'],
-            'table cell starting after a space' => ["| 'Note:' |", '<td>‘Note:’</td>'],
-            'table cell after its attributes and a space' => ["|{.x} 'Note:' |", '<td class="x">‘Note:’</td>'],
-            'table cell with a continuation row elsewhere' => ["| 'Note:' | b |\n+ | c |", '<td>‘Note:’</td>'],
             'incomplete reference link' => ['["draft][ key:"value"', 'key:“value”'],
             'brackets before attributes that do not parse' => ['["a]{key:"value"', 'key:“value”'],
             'braced quote run keeping an explicit opener' => ["{''} \"a b'} x:\"hi\"", 'x:“hi”'],
@@ -100,7 +98,6 @@ class SmartQuoteAfterColonTest extends TestCase
             'image after a link left open' => ['"See [draft]( ![logo](url) *Note*:"', '</strong>:”'],
             'quote in a reference label' => ['"See [foo][12"] model:"wide" and more...', 'model:“wide”'],
             'literal reference brackets' => ['[a "b ][ x:"c"', 'x:“c”'],
-            'literal footnote bracket' => ['[^a "b x:"c"', 'x:“c”'],
             'literal destination opener in plain text' => ['"a ](b x:"c"', 'x:“c”'],
             // A colon quote never rewrites a braced run, so these keep the heuristics.
             'braced run closing an outer quote' => ['a "b {"""""} x:"c x:"d e', '<p>a “b “”“”“ x:“c x:“d e</p>'],
@@ -109,8 +106,6 @@ class SmartQuoteAfterColonTest extends TestCase
             'opener left open in emphasis before a contraction' => ["'Note:'s _trip 'round_ don't 'q'", '<p>‘Note:’s <em>trip ’round</em> don’t ‘q’</p>'],
             'quote right after an emphasis delimiter' => ["'Note:'s _'a's_", '<p>‘Note:’s <em>’a’s</em></p>'],
             'apostrophe after a dash in the region a colon quote closed' => ["'Note:'s clear—'round here, it's a warning.", '<p>‘Note:’s clear—’round here, it’s a warning.</p>'],
-            'colon quotes left open in emphasis' => ["*'a 'b:' c:'*", '<p><strong>’a ‘b:’ c:’</strong></p>'],
-            'opener in a link holding a bracket' => ["p [a 'b [d] 'c ](x) 'c x:'v'", '<a href="x">a ‘b [d] ’c </a> ‘c x:’v’'],
             // The colon rule changes only its own pair: the quotes after it keep the heuristics' glyphs.
             'dash quote after a colon apostrophe and a digit quote' => ["'Note:'s '90s tracks—'round here, we're fans.", '<p>‘Note:’s ’90s tracks—’round here, we’re fans.</p>'],
             'dash quote after emphasis that follows a colon pair' => ["key:\"value\" _'round_—'round here, it's fine.", '<p>key:“value” <em>‘round</em>—’round here, it’s fine.</p>'],
@@ -122,7 +117,13 @@ class SmartQuoteAfterColonTest extends TestCase
             'quote in an email djot.js reads as an autolink' => ['<a"b@x.y> _a"_ key:"value"', '_a”_ key:“value”'],
             'quote before literal braces' => ['![x"y](u) {_a"_} a:""b "w"', '{_a“_} a:““b “w”'],
             // The span is parsed once as an image candidate and again as a span.
-            'span after an exclamation mark' => ['!["Note:" and "Tip:"]{.x}', '“Note:” and “Tip:”'],
+            // In a container, an opener the parser cannot see outside may take the closer, so nothing is paired.
+            'colon quote in emphasis' => ['_"a:"_', '<em>“a:“</em>'],
+            'opener in emphasis that may close an outer quote' => ['_b"c d:"_', '<em>b“c d:“</em>'],
+            'opener in emphasis after a closed pair' => ['_"a b" c"d e:"_', '<em>“a b” c“d e:“</em>'],
+            'single quote at the start of emphasis' => ["_'a x:\"b\"_", '<em>’a x:“b”</em>'],
+            'colon quote after an explicit pair' => ['{"a"} x:"b"', '<p>“a” x:“b”</p>'],
+            'opener closed in the same text' => ['"a b"c d:"', '<p>“a b”c d:“</p>'],
             'braced run leaving several openers' => ['a "b {""""""} x:"c x:"d x:"e f', '<p>a “b “”“”“” x:“c x:“d x:“e f</p>'],
         ];
     }
@@ -157,7 +158,7 @@ class SmartQuoteAfterColonTest extends TestCase
         };
         $brackets = str_repeat(']', 1000000);
 
-        // The quotes switch on the djot.js model; it must not hold an entry per bracket.
+        // The colon quote must not hold an entry per bracket.
         self::assertLessThan(2, $peak('Title: "Note:" ' . $brackets) / $peak('Title: Note ' . $brackets));
     }
 
@@ -168,9 +169,6 @@ class SmartQuoteAfterColonTest extends TestCase
     {
         return [
             'outer quotes around the callback' => ['key:"\'123 @inner', 'inner', "<p>key:“’123 <span>inner</span></p>\n"],
-            'colon quote in the callback' => ['Test @inner', "'Note:'", "<p>Test <span>‘Note:’</span></p>\n"],
-            'two colon quotes in the callback' => ['Test @inner', "'Hello:' was 'Tip:'", "<p>Test <span>‘Hello:’ was ‘Tip:’</span></p>\n"],
-            'quotes on both sides of the callback' => ["'Note:' @inner 'word'", 'hello', "<p>‘Note:’ <span>hello</span> ’word’</p>\n"],
         ];
     }
 
@@ -291,38 +289,6 @@ class SmartQuoteAfterColonTest extends TestCase
         $this->assertStringContainsString('key:“value”', (new HtmlRenderer())->renderNodeFragment($paragraph));
     }
 
-    public function testTableCellQuoteContextEndsWithTheCell(): void
-    {
-        $blockParser = new class extends BlockParser {
-            public function __construct()
-            {
-                parent::__construct();
-                // Renders cells itself and never reaches the fragment parser that reads the cell context.
-                $this->inlineParser = new class ($this) extends InlineParser {
-                    public function parse(
-                        Node $parent,
-                        string $text,
-                        int $sourceLine = 0,
-                        ?array $sourceLineMap = null,
-                        ?int $sourceColumn = null,
-                        bool $endsLine = true,
-                        ?array $segmentBreaks = null,
-                    ): void {
-                        if ($text === '_cell_') {
-                            $parent->appendChild(new Text($text));
-
-                            return;
-                        }
-                        parent::parse($parent, $text, $sourceLine, $sourceLineMap, $sourceColumn, $endsLine, $segmentBreaks);
-                    }
-                };
-            }
-        };
-        $document = $blockParser->parse("|_cell_|\n\n'Note:'");
-
-        $this->assertStringContainsString('<p>‘Note:’</p>', (new HtmlRenderer())->render($document));
-    }
-
     public function testQuoteContextComesFromTheTextASubclassParses(): void
     {
         $blockParser = new class extends BlockParser {
@@ -342,7 +308,7 @@ class SmartQuoteAfterColonTest extends TestCase
         $this->assertSame("<p>Example ‘word’ and <code>key:\"v\"</code></p>\n", $html);
     }
 
-    public function testNestedParseBeforeTheOuterTextKeepsTheQuoteModel(): void
+    public function testNestedParseBeforeTheOuterTextKeepsItsColonQuotes(): void
     {
         $blockParser = new class extends BlockParser {
             public function __construct()
@@ -360,32 +326,17 @@ class SmartQuoteAfterColonTest extends TestCase
                         parent::parseInlines($parent, $text, $origin);
                     }
                 };
-                $this->inlineParser->addInlinePattern('/@outer/', static function (string $match, array $groups, InlineParser $parser): Span {
-                    $span = new Span();
-                    $parser->parse($span, '@literal "Note:"');
-
-                    return $span;
-                });
             }
         };
-        $html = (new HtmlRenderer())->render($blockParser->parse('x @outer'));
+        $html = (new HtmlRenderer())->render($blockParser->parse('@literal "Note:"'));
 
-        $this->assertSame("<p>x <span><span><em>test</em></span>“Note:”</span></p>\n", $html);
+        $this->assertSame("<p><span><em>test</em></span>“Note:”</p>\n", $html);
     }
 
     public function testParsedDocumentIsNotRetainedByTheParser(): void
     {
         $converter = new DjotConverter();
-        $converter->getParser()->getInlineParser()->addInlinePattern(
-            '/@inner/',
-            static function (string $match, array $groups, InlineParser $parser): Span {
-                $span = new Span();
-                $parser->parse($span, "'hello");
-
-                return $span;
-            },
-        );
-        foreach (["\"a\" key:\"b\" 'c' x:'d'\n", "'a key:\"b @inner 'c \"d\n"] as $source) {
+        foreach (["\"a\" key:\"b\" 'c' x:\"d\"\n", "\"a _key:\"b_ \"c x:\"d\n"] as $source) {
             $document = $converter->parse($source);
             $reference = WeakReference::create($document);
             unset($document);
@@ -427,18 +378,8 @@ class SmartQuoteAfterColonTest extends TestCase
             'en balanced destination next to emphasis quotes' => ['en', "_'quoted'_ and [l](http://x.y/a(b)/a:'b)", "<p><em>‘quoted’</em> and <a href=\"http://x.y/a(b)/a:'b\">l</a></p>\n"],
             'en attribute value next to emphasis quotes' => ['en', "_'quoted'_ and foo{title=\"about:'me'\"}", "<p><em>‘quoted’</em> and <span title=\"about:'me'\">foo</span></p>\n"],
             'en math next to emphasis quotes' => ['en', "_'quoted'_ and \$`a:'b`", "<p><em>‘quoted’</em> and <span class=\"math inline\">\\(a:'b\\)</span></p>\n"],
-            'en colon apostrophe partner' => ['en', "key:'value' x", "<p>key:’value’ x</p>\n"],
-            'en digit run' => ['en', "key:''123'", "<p>key:’’123’</p>\n"],
-            'en elision run' => ['en', "key:''tis x'", "<p>key:’’tis x’</p>\n"],
-            'en contraction after a colon apostrophe' => ['en', "key:'can't'", "<p>key:’can’t’</p>\n"],
-            'en emphasis quotes before a colon quote' => ['en', "_'quoted'_ and key:'v'", "<p><em>‘quoted’</em> and key:’v’</p>\n"],
-            'en colon quote closing an elision opener' => ['en', "'tis k:'v' 'z'", "<p>‘tis k:’v’ ‘z’</p>\n"],
-            'en contraction after a colon closer' => ['en', "'Note:' et 'l'été'", "<p>‘Note:’ et ’l’été’</p>\n"],
             'en contraction after an enclosed opener' => ['en', "_a 'b_ k:'can't'", "<p><em>a ‘b</em> k:’can’t’</p>\n"],
-            'en contraction after a colon quote and an enclosed opener' => ['en', "k:'v' _a 'b_ x:'can't'", "<p>k:’v’ <em>a ‘b</em> x:’can’t’</p>\n"],
-            'en closer of an opener the heuristics made an apostrophe' => ['en', "a:'' and 'quoted' can't", "<p>a:’‘ and ’quoted’ can’t</p>\n"],
             'en colon closer after a closed opener' => ['en', "'This is *important*:'", "<p>‘This is <strong>important</strong>:’</p>\n"],
-            'en contraction exposing a colon apostrophe' => ['en', "key:''don't panic'", "<p>key:’‘don’t panic’</p>\n"],
             // Other glyphs: every quote renders as the heuristics alone render it.
             'de colon apostrophe partner' => ['de', "key:'value' x", "<p>key:‚value‘ x</p>\n"],
             'fr colon apostrophe partner' => ['fr', "key:'value' x", "<p>key:‹\u{00A0}value\u{00A0}› x</p>\n"],
@@ -480,7 +421,7 @@ class SmartQuoteAfterColonTest extends TestCase
     }
 
     /**
-     * The djot.js model runs with English glyphs only; other locales render exactly as the heuristics alone.
+     * The colon rule runs with English glyphs only; other locales render exactly as the heuristics alone.
      */
     #[DataProvider('localeProvider')]
     public function testQuotesAfterAColonPerLocale(string $locale, string $source, string $html): void

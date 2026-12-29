@@ -4291,7 +4291,6 @@ class BlockParser
             // Store cell contents and attributes for potential merging
             $mergedCells = array_map(fn ($c) => $c['content'], $cellsWithAttrs);
             $cellAttributes = array_map(fn ($c) => $c['attributes'], $cellsWithAttrs);
-            $cellPrecededBy = array_map(fn ($c) => $c['precededBy'] ?? '', $cellsWithAttrs);
             $baseLineForRow = $this->tableLineOffset + $i;
             // Per merged cell: the row line, the authored column of each joined segment and the offset of each joining space.
             /** @var array<int, array{lines: list<int>, breaks: list<int>, columns: list<array{int, int, int}|null>}> $cellSources */
@@ -4358,12 +4357,6 @@ class BlockParser
                     $cellSources[$idx]['breaks'][] = strlen($base);
                     $cellSources[$idx]['columns'][] = $continuationColumns[$idx] ?? null;
                 }
-                foreach ($continuationCells as $idx => $continuation) {
-                    // A cell empty so far starts with its continuation, which sets what its first quote follows.
-                    if (trim($mergedCells[$idx] ?? '') === '' && trim($continuation) !== '') {
-                        $cellPrecededBy[$idx] = $this->tableParser->precedingCharacter($continuation, '|');
-                    }
-                }
                 $mergedCells = $this->tableParser->mergeCellContents($mergedCells, $continuationCells);
                 $i++;
             }
@@ -4376,7 +4369,6 @@ class BlockParser
                     'attributes' => $cellAttributes[$idx] ?? [],
                     'source' => $cellSources[$idx] ?? null,
                     'column' => $cellColumns[$idx] ?? null,
-                    'precededBy' => $cellPrecededBy[$idx] ?? '',
                 ];
             }
 
@@ -4537,8 +4529,6 @@ class BlockParser
                             'columns' => [],
                         ];
                         try {
-                            // A cell that starts right at its `|` reads that pipe before its first quote.
-                            $this->inlineParser->precedeNextParseWith($cellData['precededBy'] ?? '');
                             $this->inlineParser->parse(
                                 $cell,
                                 $trimmedContent,
@@ -4548,8 +4538,6 @@ class BlockParser
                                 segmentBreaks: $source['breaks'] ?? null,
                             );
                         } finally {
-                            // A parse() override that never reaches the fragment parser must not pass the pipe on.
-                            $this->inlineParser->precedeNextParseWith('');
                             $this->tableCellFrame = $outerFrame;
                             if ($outerInlineState !== null) {
                                 $this->inlineParser->restoreWarningState($outerInlineState);

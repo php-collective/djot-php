@@ -899,8 +899,8 @@ final class BorrowedHtmlLayout
         }
 
         if (str_contains($withoutContractions, '"')) {
-            // An empty pair (`""`) is two openers in djot.js, not a quotation; a quote after `:` follows
-            // djot.js's opener stack, which only the full parser tracks.
+            // An empty pair (`""`) is two openers in djot.js, not a quotation; only the full parser pairs a
+            // quote after `:` with its opener.
             if (str_contains($text, '""') || str_contains($text, ':"') || $this->verbatimHoldsQuote($text)) {
                 return true;
             }
