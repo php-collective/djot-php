@@ -761,4 +761,12 @@ DJOT;
         $this->assertSame(1, $leadingCell->getRowspan());
         $this->assertCount(0, $leadingCell->getChildren());
     }
+
+    public function testAlignmentFollowsTheColumnAfterAColspan(): void
+    {
+        $html = (new DjotConverter())->convert("| x | < | z |\n|:--|:--:|--:|\n| a | < | c |\n");
+
+        $this->assertStringContainsString('<th style="text-align: right;">z</th>', $html);
+        $this->assertStringContainsString('<td style="text-align: right;">c</td>', $html);
+    }
 }

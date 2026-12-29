@@ -1288,4 +1288,32 @@ DJOT;
 
         $this->assertSame("x[^fn] [\\^fn]()\n\n[^fn]: t\n", $result);
     }
+
+    public function testRowspanLeavesAnEmptyCellSoLaterCellsKeepTheirColumn(): void
+    {
+        $result = $this->renderer->render($this->converter->parse("| h | i | j |\n|---|---|---|\n| a | < | b |\n| ^ | ^ | c |\n| d | ^ | e |\n"));
+
+        $this->assertStringContainsString("| a |  | b |\n|  |  | c |\n", $result);
+    }
+
+    public function testWideRowspanAddsNoCellsToRowsWithoutACellBehindIt(): void
+    {
+        $result = $this->renderer->render($this->converter->parse("| h |\n|---|\n| a |" . str_repeat(' < |', 50) . "\n" . str_repeat("| ^ |\n", 20)));
+
+        $this->assertStringEndsWith(str_repeat("\n|  |", 20) . "\n", rtrim($result) . "\n");
+    }
+
+    public function testUrlInLinkTextWithAnEscapeIsNotAutolinked(): void
+    {
+        $result = $this->renderer->render($this->converter->parse('[www.e.x/a\\*b](/u) [https://e.x/a_b](/u) [www.e.x/a](/u)'));
+
+        $this->assertSame("[www\\.e.x/a\\*b](/u) [https\\://e.x/a\\_b](/u) [www.e.x/a](/u)\n", $result);
+    }
+
+    public function testLabelInsideAnUnresolvedLabelIsReserved(): void
+    {
+        $result = $this->renderer->render($this->converter->parse("a[^ä] b[^see [^fn]\n\n[^ä]: t"));
+
+        $this->assertSame("a[^fn_2] b[^see [^fn]\n\n[^fn_2]: t\n", $result);
+    }
 }

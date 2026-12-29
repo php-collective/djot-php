@@ -4181,6 +4181,7 @@ class BlockParser
         $table = new Table();
         $i = $start;
         $alignments = [];
+        $rowCellData = [];
         $headerFound = false;
         $hasRowspans = false;
         $indexedSpans = $this::class === self::class && $this->mayHaveTableRowspans
@@ -4233,10 +4234,16 @@ class BlockParser
                         $headerRow = new TableRow(true);
                         // Preserve row attributes from original row
                         $headerRow->setAttributes($lastRow->getAttributes());
-                        $cellIndex = 0;
+                        // The row's own cell data still holds the column of each cell.
+                        $columns = [];
+                        foreach ($rowCellData as $cellInfo) {
+                            if ($cellInfo['type'] === 'cell') {
+                                $columns[spl_object_id($cellInfo['cell'])] = $cellInfo['colPosition'];
+                            }
+                        }
                         foreach ($lastRow->getChildren() as $cell) {
                             if ($cell instanceof TableCell) {
-                                $alignment = $alignments[$cellIndex] ?? TableCell::ALIGN_DEFAULT;
+                                $alignment = $alignments[$columns[spl_object_id($cell)] ?? -1] ?? TableCell::ALIGN_DEFAULT;
                                 // Preserve rowspan and colspan from original cell
                                 $headerCell = new TableCell(
                                     true,
@@ -4250,7 +4257,6 @@ class BlockParser
                                     $headerCell->appendChild($child);
                                 }
                                 $headerRow->appendChild($headerCell);
-                                $cellIndex++;
                             }
                         }
                         // Replace last row
@@ -4429,7 +4435,7 @@ class BlockParser
             $tableChildren = $table->getChildren();
             $currentRowIndex = count($tableChildren); // Index where current row will be added
 
-            foreach ($processedCells as $index => $cellData) {
+            foreach ($processedCells as $cellData) {
                 $colspan = $cellData['colspan'];
 
                 // Check for rowspan marker
@@ -4471,7 +4477,7 @@ class BlockParser
                     }
 
                     if ($cellAbove === null) {
-                        $alignment = $alignments[$index] ?? TableCell::ALIGN_DEFAULT;
+                        $alignment = $alignments[$colPosition] ?? TableCell::ALIGN_DEFAULT;
                         $cell = new TableCell(false, $alignment, 1, $colspan);
                         if (!$indexedSpans) {
                             $row->appendChild($cell);
@@ -4494,7 +4500,7 @@ class BlockParser
                     ];
                     $colPosition += $colspan;
                 } else {
-                    $alignment = $alignments[$index] ?? TableCell::ALIGN_DEFAULT;
+                    $alignment = $alignments[$colPosition] ?? TableCell::ALIGN_DEFAULT;
                     $cell = new TableCell(false, $alignment, 1, $colspan);
                     if ($cellData['attributes']) {
                         $cell->setAttributes($cellData['attributes']);

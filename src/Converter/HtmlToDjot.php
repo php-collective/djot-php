@@ -353,7 +353,7 @@ class HtmlToDjot
                 $text = preg_replace('/\s+/', ' ', $text) ?? $text;
             }
 
-            return $this->escapeDjotText($text, $this->isBlockLineStart($node), !$this->isInsideHeading($node));
+            return $this->escapeDjotText($text, $this->isBlockLineStart($node));
         }
 
         if (!($node instanceof DOMElement)) {
@@ -1035,17 +1035,6 @@ class HtmlToDjot
         return $attrs . $content . "\n\n";
     }
 
-    protected function isInsideHeading(DOMNode $node): bool
-    {
-        for ($parent = $node->parentNode; $parent instanceof DOMElement; $parent = $parent->parentNode) {
-            if (preg_match('/^h[1-6]$/i', $parent->tagName) === 1) {
-                return true;
-            }
-        }
-
-        return false;
-    }
-
     protected function isInsideTableCell(DOMElement $node): bool
     {
         for ($parent = $node->parentNode; $parent instanceof DOMElement; $parent = $parent->parentNode) {
@@ -1412,7 +1401,13 @@ class HtmlToDjot
             $attrs = $this->formatInlineAttributes($node, ['src', 'alt', 'data-djot-ref']);
 
             // Without a usable label the image is written inline, with a plain text alt.
-            if (!$this->isSafeReferenceLabel($refLabel === '' ? $alt : $refLabel)) {
+            // A collapsed label is also the alt, so it must read back as plain text.
+            $label = $refLabel === '' ? $alt : $refLabel;
+            if (
+                !$this->isSafeReferenceLabel($label)
+                || ($refLabel === '' && preg_match('/[`*_~^{}<>$:"\'\n]|--|\.\.\./', $label) === 1)
+                || ($this->referenceDefinitions[$label] ?? $src) !== $src
+            ) {
                 return '![' . $this->escapeImageAlt($rawAlt) . ']' . $this->formatLinkDestination($src) . $attrs;
             }
 
@@ -2910,15 +2905,14 @@ class HtmlToDjot
      * `-` as ordinary prose. Without escaping, the round-trip Djot would re-parse
      * them as emphasis, links or list markers and silently change the document.
      */
-    protected function escapeDjotText(string $text, bool $atLineStart, bool $escapeQuotes = true): string
+    protected function escapeDjotText(string $text, bool $atLineStart): string
     {
         // `]` is escaped alongside `[` so that a literal bracket in text never
         // closes an enclosing link/span label early on the next parse. Structural
         // `]` emitted by child-element processors is not text and is unaffected.
         // `}` too: after a quote it forms a forced closer (`"}`) that eats the brace.
-        // Straight quotes are escaped so they do not turn into curly ones, except in
-        // headings: the parser leaves escaped characters out of the heading id.
-        $escaped = preg_replace($escapeQuotes ? '/[\\\\`*\[\]{}~^<"\']/' : '/[\\\\`*\[\]{}~^<]/', '\\\\$0', $text) ?? $text;
+        // Straight quotes are escaped so they do not turn into curly ones.
+        $escaped = preg_replace('/[\\\\`*\[\]{}~^<"\']/', '\\\\$0', $text) ?? $text;
         $firstPunctuation = true;
         $escaped = preg_replace_callback(
             '/\x{2014}|\x{2013}|\x{2026}|---|--|\.\.\./u',

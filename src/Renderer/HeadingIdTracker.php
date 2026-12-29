@@ -7,6 +7,7 @@ namespace Djot\Renderer;
 use Closure;
 use Djot\Node\Block\Heading;
 use Djot\Node\Inline\Code;
+use Djot\Node\Inline\EscapedText;
 use Djot\Node\Inline\FootnoteRef;
 use Djot\Node\Inline\HardBreak;
 use Djot\Node\Inline\Image;
@@ -254,7 +255,7 @@ class HeadingIdTracker
                 continue;
             }
 
-            if ($child instanceof Text) {
+            if ($child instanceof Text || $child instanceof EscapedText) {
                 $text .= $child->getContent();
             } elseif ($child instanceof SoftBreak || $child instanceof HardBreak) {
                 $text .= ' ';

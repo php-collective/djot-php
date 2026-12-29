@@ -78,8 +78,8 @@ class HtmlToDjotDefaultRoundTripTest extends TestCase
     {
         return [
             'collapsed' => ['<p><img alt="logo" src="/a)b" data-djot-ref=""></p>', "![logo][]\n\n[logo]: /a)b\n"],
-            'collapsed with a title' => ['<p><img alt="a_b" src="/u" title="T" data-djot-ref=""></p>', "![a_b][]{title=T}\n\n[a_b]: /u\n"],
-            'collapsed with smart punctuation and a symbol' => ['<p><img alt="a...b :smile:" src="/u" data-djot-ref=""></p>', "![a...b :smile:][]\n\n[a...b :smile:]: /u\n"],
+            'collapsed with a title' => ['<p><img alt="a_b" src="/u" title="T" data-djot-ref=""></p>', "![a\\_b](/u){title=T}\n"],
+            'collapsed with smart punctuation and a symbol' => ['<p><img alt="a...b :smile:" src="/u" data-djot-ref=""></p>', "![a\\.\\.\\.b \\:smile\\:](/u)\n"],
             'unsafe collapsed label' => ['<p><img alt="a]b" src="/a b" title="T" data-djot-ref=""></p>', "![a\\]b](/a b){title=T}\n"],
             'two labels' => ['<p><img alt="a.b" src="/one" data-djot-ref=""> <img alt="a\\.b" src="/two" data-djot-ref=""></p>', "![a.b][] ![a\\\\\\.b](/two)\n\n[a.b]: /one\n"],
             'explicit' => ['<p><img alt="a`b" src="/u" data-djot-ref="x"></p>', "![a\\`b][x]\n\n[x]: /u\n"],
