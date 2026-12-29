@@ -837,14 +837,6 @@ class BlockParser
         } finally {
             $this->nestingDepth--;
         }
-        // A definition body that ends in a standalone attribute line gives it to the dd.
-        $body = $this->definitionBody;
-        if (
-            $body !== null && $body['last'] !== null && $this->nestingDepth + 1 === $body['depth']
-            && $this->pendingAttributes !== [] && end($this->pendingAttributeSourceLines) === $body['lines'][$body['last']]
-        ) {
-            $this->definitionBody['trailing'] = true;
-        }
         // Attributes with no block left in a container are dropped, not passed on (jgm/djot.js#175).
         if ($this->nestingDepth > 0) {
             $this->pendingAttributes = [];
@@ -1132,6 +1124,15 @@ class BlockParser
         // Check for single-line attribute: {.class} or {#id} or {key=value}
         $attrEnd = AttributeParser::findEnd($line);
         if ($attrEnd !== null) {
+            // A definition body that ends in a standalone attribute line gives it to the dd.
+            if (
+                $this->definitionBody !== null && $this->isDefinitionAttributeLine($lines, $start)
+                && $this->isSingleLineBlockAttribute($line)
+            ) {
+                $this->definitionBody['trailing'] = true;
+
+                return 1;
+            }
             if (!$this->isSingleLineBlockAttribute($line)) {
                 return null;
             }
@@ -2564,8 +2565,10 @@ class BlockParser
                 }
                 if (str_starts_with($content, '{')) {
                     $attrEnd = AttributeParser::findEnd($content);
+                    // Braced inline markers (`{_key=v}`) are paragraph text, as tryParseBlockAttributes() reads them.
                     if (
                         $attrEnd !== null && trim(substr($content, $attrEnd + 1)) === ''
+                        && preg_match('/^\{\s*[.#a-zA-Z%]/', $content) === 1
                         && AttributeParser::isValid(substr($content, 1, $attrEnd - 1))
                     ) {
                         $state['paragraphOpen'] = false;
@@ -3616,6 +3619,17 @@ class BlockParser
     }
 
     /**
+     * Whether $line is a whole attribute block a definition term or description takes. HtmlToDjot
+     * writes ids as they are, so any id characters are accepted here (`{#café .note}`).
+     */
+    private function isDefinitionAttributeText(string $line): bool
+    {
+        $line = preg_replace('/(?<=[{\s])#[^\s{}.#%"\'=]+/u', '#id', $line) ?? $line;
+
+        return $this->isSingleLineBlockAttribute($line);
+    }
+
+    /**
      * The lines a code fence opened at $start reads in a definition body. A fence on a line
      * indented by one space past the marker reads its code with one space stripped, not two,
      * so the code keeps its indentation relative to the fence.
@@ -3804,6 +3818,7 @@ class BlockParser
                     // A line the enclosing description takes as its attributes is no term attribute.
                     if (
                         preg_match('/^\{([^{}]+)\}\s*$/', $potentialAttrLine, $attrMatch)
+                        && $this->isDefinitionAttributeText($potentialAttrLine)
                         && !$this->isDefinitionAttributeLine($lines, $i)
                     ) {
                         $termAttributes = AttributeParser::parse($attrMatch[1]);
@@ -3999,9 +4014,19 @@ class BlockParser
                     // Only a line the block parser would take as a whole attribute block qualifies.
                     $lineAttributes = $blockCount > 0 && preg_match('/^\{([^{}]+)\}\s*$/', $block[$blockCount - 1], $attrMatch)
                         && preg_match('/^([-+=^~*_"\'])(?s:.*)\1$/', $attrMatch[1]) !== 1
-                        && $this->isSingleLineBlockAttribute($block[$blockCount - 1])
+                        && $this->isDefinitionAttributeText($block[$blockCount - 1])
                         ? AttributeParser::parse($attrMatch[1])
                         : [];
+                    // An id outside the block attribute grammar (`{#café}`) opens no attribute block
+                    // anywhere else, so the line is taken off before the body parse.
+                    $taken = $lineAttributes !== [] && !$blockData['openFence']
+                        && !$this->isSingleLineBlockAttribute($block[$blockCount - 1]);
+                    if ($taken) {
+                        array_pop($block);
+                        array_pop($rawBlock);
+                        array_pop($blockLineMap);
+                        $blockCount--;
+                    }
                     // The body parse decides whether the line stays a standalone attribute line.
                     $outerBody = $this->definitionBody;
                     $this->definitionBody = [
@@ -4012,7 +4037,7 @@ class BlockParser
                             static fn (string $line): string => $line !== '' && ($line[0] === ' ' || $line[0] === "\t") ? substr($line, 1) : $line,
                             $rawBlock,
                         ),
-                        'last' => $lineAttributes !== [] ? $blockCount - 1 : null,
+                        'last' => $lineAttributes !== [] && !$taken ? $blockCount - 1 : null,
                         'trailing' => false,
                     ];
 
@@ -4034,7 +4059,7 @@ class BlockParser
                         }
                     }
                     $this->definitionBody = $outerBody;
-                    if ($trailing) {
+                    if ($trailing || $taken) {
                         $defAttributes = $lineAttributes;
                     }
 

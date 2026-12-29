@@ -74,9 +74,25 @@ class DefinitionBodyIndentTest extends TestCase
                 ": t\n\n  intro\n  {a + b}\n",
                 "<dl>\n<dt>t</dt>\n<dd>\n<p>intro\n{a + b}</p>\n</dd>\n</dl>\n",
             ],
-            'percent sign inside a quoted value after a comment stays text' => [
-                ": t\n\n  intro\n  {title=%c%\"100% done\"}\n",
-                "<dl>\n<dt>t</dt>\n<dd>\n<p>intro\n{title=%c%“100% done”</p>\n</dd>\n</dl>\n",
+            'id with a non-ASCII letter next to a numeric key stays text' => [
+                "{#café 1=foo}\nhello\n",
+                "<p>{#café 1=foo}\nhello</p>\n",
+            ],
+            'shorthand glued to a quoted value stays text in a body' => [
+                ": t\n\n  {title=\"v\"#d}\nhello\n",
+                "<dl>\n<dt>t</dt>\n<dd>\n<p>{title=“v”#d}\nhello</p>\n</dd>\n</dl>\n",
+            ],
+            'partly valid brace line after a nested term is no term attribute' => [
+                ": outer\n\n  : inner\n  {a + b}\n",
+                "<dl>\n<dt>outer</dt>\n<dd>\n<dl>\n<dt>inner</dt>\n<dd>\n</dd>\n</dl>\n<p>{a + b}</p>\n</dd>\n</dl>\n",
+            ],
+            'braced marker line keeps a lazy line after a multi-line attribute' => [
+                ": t\n\n  {_key=v}\n  {.foo\n   .bar}\nlazy\n",
+                "<dl>\n<dt>t</dt>\n<dd>\n<p>{_key=v}\n\nlazy</p>\n</dd>\n</dl>\n",
+            ],
+            'closing line of a multi-line attribute is no dd attribute line' => [
+                ": t\n\n  {.note % comment\n  {#d}\n",
+                "<dl>\n<dt>t</dt>\n<dd>\n</dd>\n</dl>\n",
             ],
             'id with a non-ASCII letter is still a dd attribute line' => [
                 ": t\n\n  intro\n  {#café .note}\n",

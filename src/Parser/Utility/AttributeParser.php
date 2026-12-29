@@ -14,13 +14,6 @@ use Djot\Node\Node;
 class AttributeParser
 {
     /**
-     * Characters of a key, a class name and a bare value.
-     *
-     * @var string
-     */
-    private const NAME_CHARS = 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_:-';
-
-    /**
      * Find a closing attribute brace outside quoted values and escapes.
      */
     public static function findEnd(string $text, int $start = 0): ?int
@@ -159,84 +152,19 @@ class AttributeParser
      */
     public static function isValid(string $attrStr): bool
     {
-        // Follows the djot.js attribute scanner, plus the boolean attributes and
-        // single-quoted values djot-php also accepts.
-        $length = strlen($attrStr);
-        $i = 0;
-        // Right after a quoted value. djot.js reads a key there, but parse() would drop it.
-        $glued = false;
-        while ($i < $length) {
-            $char = $attrStr[$i];
-            if ($char === ' ' || $char === "\t" || $char === "\n" || $char === "\r") {
-                $glued = false;
-                $i++;
+        $stripped = self::removeComments($attrStr);
 
-                continue;
-            }
-            if ($char === '%') {
-                // A comment runs to the next `%`, or to the end of the block.
-                $close = strpos($attrStr, '%', $i + 1);
-                if ($close === false) {
-                    return true;
-                }
-                $i = $close + 1;
+        $name = '[a-zA-Z0-9_:-]+';
+        $token = '(?:'
+            . '\.' . $name
+            . '|#' . $name
+            . '|' . $name . '="[^"\\\\]*+(?:\\\\.[^"\\\\]*+)*+"'
+            . '|' . $name . "='[^'\\\\]*+(?:\\\\.[^'\\\\]*+)*+'"
+            . '|' . $name . '=' . $name
+            . '|[a-zA-Z][a-zA-Z0-9_-]*'
+            . ')';
 
-                continue;
-            }
-            if ($char === '#' || $char === '.') {
-                $name = $char === '#'
-                    ? strcspn($attrStr, "][~!@#$%^&*(){}`,.<>\\|=+/? \t\n\r\f\v", $i + 1)
-                    : strspn($attrStr, self::NAME_CHARS, $i + 1);
-                if ($name === 0) {
-                    return false;
-                }
-                $i += 1 + $name;
-            } else {
-                $key = strspn($attrStr, self::NAME_CHARS, $i);
-                if ($key === 0 || $glued) {
-                    return false;
-                }
-                $i += $key;
-                if (($attrStr[$i] ?? '') !== '=') {
-                    // A boolean attribute (djot-php): a key starting with a letter, without `:`.
-                    if (!ctype_alpha($char) || str_contains(substr($attrStr, $i - $key, $key), ':')) {
-                        return false;
-                    }
-                } else {
-                    $i++;
-                    $quote = $attrStr[$i] ?? '';
-                    if ($quote === '"' || $quote === "'") {
-                        $i++;
-                        while ($i < $length && $attrStr[$i] !== $quote) {
-                            // parse() reads no escaped line break, so it is no valid value.
-                            if ($attrStr[$i] === '\\' && ($attrStr[$i + 1] ?? '') === "\n") {
-                                return false;
-                            }
-                            $i += $attrStr[$i] === '\\' ? 2 : 1;
-                        }
-                        if ($i >= $length) {
-                            return false;
-                        }
-                        // A quoted value may run straight into the next token.
-                        $i++;
-                        $glued = true;
-
-                        continue;
-                    }
-                    $value = strspn($attrStr, self::NAME_CHARS, $i);
-                    if ($value === 0) {
-                        return false;
-                    }
-                    $i += $value;
-                }
-            }
-            // An id, class, bare value or key ends at whitespace or the block end.
-            if ($i < $length && !str_contains(" \t\n\r", $attrStr[$i])) {
-                return false;
-            }
-        }
-
-        return true;
+        return preg_match('/^\s*+(?:' . $token . '(?:\s++' . $token . ')*+)?\s*$/', $stripped) === 1;
     }
 
     /**
