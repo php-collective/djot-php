@@ -16,6 +16,24 @@ class SmartQuotePairScanTest extends TestCase
     /**
      * @return array<string, array{string, string}>
      */
+    public static function explicitCloseProvider(): array
+    {
+        // Expected output is djot.js's.
+        return [
+            'double quote opened inside an explicit double quote' => ['{"a "b"} c"', '<p>“a “b” c“</p>'],
+            'double quote opened inside an explicit single quote' => ["{'a \"b'} c\"", '<p>‘a “b’ c“</p>'],
+        ];
+    }
+
+    #[DataProvider('explicitCloseProvider')]
+    public function testExplicitCloseDropsQuotesOpenedInsideIt(string $source, string $html): void
+    {
+        self::assertSame($html, trim((new DjotConverter())->convert($source)));
+    }
+
+    /**
+     * @return array<string, array{string, string}>
+     */
     public static function quoteRunProvider(): array
     {
         return [
