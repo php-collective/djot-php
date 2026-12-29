@@ -86,8 +86,6 @@ class MarkdownRenderer implements RendererInterface
      */
     private array $footnoteLabels = [];
 
-    private int $linkDepth = 0;
-
     /**
      * Whether the next inline output starts a Markdown line, where a block marker would open a block.
      */
@@ -149,14 +147,13 @@ class MarkdownRenderer implements RendererInterface
         // A render listener may render another document with this renderer, so the
         // per-render state starts fresh and the outer render gets its own back.
         $outer = [
-            $this->siblingBoundaries, $this->footnoteLabels, $this->linkDepth, $this->atLineStart,
+            $this->siblingBoundaries, $this->footnoteLabels, $this->atLineStart,
             $this->precedingListMarker, $this->renderedListMarker, $this->endsWithCode,
             $this->codeFollowsCode, $this->listDepth, $this->inBlockQuote,
             $this->attributeTitleBytes, $this->attributeTitleBudget,
         ];
         $this->siblingBoundaries = new WeakMap();
         $this->footnoteLabels = $this->mapFootnoteLabels($document);
-        $this->linkDepth = 0;
         $this->atLineStart = false;
         $this->precedingListMarker = null;
         $this->renderedListMarker = null;
@@ -172,7 +169,7 @@ class MarkdownRenderer implements RendererInterface
             $markdown = StringUtil::stripControlCharacters($this->renderChildren($document));
         } finally {
             [
-                $this->siblingBoundaries, $this->footnoteLabels, $this->linkDepth, $this->atLineStart,
+                $this->siblingBoundaries, $this->footnoteLabels, $this->atLineStart,
                 $this->precedingListMarker, $this->renderedListMarker, $this->endsWithCode,
                 $this->codeFollowsCode, $this->listDepth, $this->inBlockQuote,
                 $this->attributeTitleBytes, $this->attributeTitleBudget,
@@ -232,11 +229,9 @@ class MarkdownRenderer implements RendererInterface
             $node instanceof Table => $this->renderTable($node),
             $node instanceof LineBlock => $this->renderLineBlock($node),
             $node instanceof Footnote => $this->renderFootnote($node),
-            $node instanceof Text => match (true) {
-                $this->linkDepth > 0 => $this->escapeLinkText($node->getContent()),
-                $atLineStart => $this->escapeLineStart($this->escapeText($node->getContent())),
-                default => $this->escapeText($node->getContent()),
-            },
+            $node instanceof Text => $atLineStart
+                ? $this->escapeLineStart($this->escapeText($node->getContent()))
+                : $this->escapeText($node->getContent()),
             // Keep the backslash so the literal stays literal when re-parsed as
             // Markdown: a bare `.` from `\.` would turn `1\. x` back into an
             // ordered list. EscapedText only ever holds escaped ASCII
@@ -629,16 +624,22 @@ class MarkdownRenderer implements RendererInterface
     }
 
     /**
-     * GFM's case fold for comparing labels. Besides ASCII, only these characters fold to ASCII,
-     * which is all a generated `[A-Za-z0-9_-]` label can collide with.
+     * The key GFM matches a label by, for the label as render() writes it: control
+     * characters stripped, Unicode whitespace trimmed and collapsed, case folded.
+     * Without ext-mbstring only ASCII and the characters that fold to ASCII are
+     * folded, which covers every collision with a generated `[A-Za-z0-9_-]` label.
      */
-    private function foldFootnoteLabel(string $label): string
+    private function footnoteLabelKey(string $label): string
     {
-        return strtolower(str_replace(
+        $label = StringUtil::stripControlCharacters($label);
+        $label = trim(preg_replace('/[\s\p{Zs}]+/u', ' ', $label) ?? $label);
+        $label = str_replace(
             ['ß', 'ẞ', 'ſ', "\u{212A}", 'ﬀ', 'ﬁ', 'ﬂ', 'ﬃ', 'ﬄ', 'ﬅ', 'ﬆ'],
             ['ss', 'ss', 's', 'k', 'ff', 'fi', 'fl', 'ffi', 'ffl', 'st', 'st'],
             $label,
-        ));
+        );
+
+        return function_exists('mb_convert_case') ? mb_convert_case($label, MB_CASE_FOLD, 'UTF-8') : strtolower($label);
     }
 
     /**
@@ -672,15 +673,14 @@ class MarkdownRenderer implements RendererInterface
         foreach (array_keys(array_diff_key($labels, $defined)) as $label) {
             $label = (string)$label;
             $map[$label] = $label;
-            // Reserved as written: render() strips control characters from the output.
-            $used[$this->foldFootnoteLabel(StringUtil::stripControlCharacters($label))] = true;
+            $used[$this->footnoteLabelKey($label)] = true;
         }
         foreach (array_keys($labels) as $label) {
             $label = (string)$label;
             if (isset($map[$label])) {
                 continue;
             }
-            $key = strtolower($label);
+            $key = $this->footnoteLabelKey($label);
             if (preg_match('/^[A-Za-z0-9_-]{1,100}$/', $label) === 1 && !isset($used[$key])) {
                 $map[$label] = $label;
                 $used[$key] = true;
@@ -694,15 +694,15 @@ class MarkdownRenderer implements RendererInterface
             }
             $base = substr(trim(preg_replace('/[^A-Za-z0-9_-]+/', '_', $label) ?? '', '_'), 0, 90);
             $base = $base !== '' ? $base : 'fn';
-            $baseKey = strtolower($base);
+            $baseKey = $this->footnoteLabelKey($base);
             $candidate = $base;
             $n = $nextSuffix[$baseKey] ?? 2;
-            while (isset($used[strtolower($candidate)])) {
+            while (isset($used[$this->footnoteLabelKey($candidate)])) {
                 $candidate = $base . '_' . $n++;
             }
             $nextSuffix[$baseKey] = $n;
             $map[$label] = $candidate;
-            $used[strtolower($candidate)] = true;
+            $used[$this->footnoteLabelKey($candidate)] = true;
         }
 
         return $map;
@@ -922,12 +922,7 @@ class MarkdownRenderer implements RendererInterface
 
     protected function renderLink(Link $node): string
     {
-        $this->linkDepth++;
-        try {
-            $text = $this->renderChildren($node);
-        } finally {
-            $this->linkDepth--;
-        }
+        $text = $this->renderChildren($node);
         $url = UrlSafety::sanitize($node->getDestination() ?? '');
 
         if ($url === '' && $node instanceof Mention) {
@@ -1107,27 +1102,6 @@ class MarkdownRenderer implements RendererInterface
         $title = htmlspecialchars($node->getTitle(), ENT_QUOTES, 'UTF-8');
 
         return '<abbr title="' . $title . '">' . $text . '</abbr>';
-    }
-
-    /**
-     * Some GFM readers autolink a bare URL in link text from the raw source, so
-     * escaped characters in it would show their backslashes. Escaping the scheme
-     * colon keeps such text from being read as a URL.
-     */
-    protected function escapeLinkText(string $text): string
-    {
-        $escaped = $this->escapeText($text);
-        if ($escaped === $text) {
-            return $text;
-        }
-
-        $broken = preg_replace('/(?<=[A-Za-z0-9]):(?=\/\/)/', '\\:', $escaped) ?? $escaped;
-        if ($broken === $escaped) {
-            return $escaped;
-        }
-
-        // No longer an autolink, the text decodes character references, so a literal one keeps its `&`.
-        return preg_replace('/&(?=#?[A-Za-z0-9]+;)/', '\\&', $broken) ?? $broken;
     }
 
     protected function escapeText(string $text): string

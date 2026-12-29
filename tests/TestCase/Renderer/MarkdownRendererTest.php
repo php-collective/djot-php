@@ -800,7 +800,8 @@ DJOT;
     {
         $result = $this->renderer->render($this->converter->parse('<https://e.x/a\\\\>'));
 
-        $this->assertSame("[https\\://e.x/a\\\\\\\\](<https://e.x/a\\\\\\\\>)\n", $result);
+        // The href keeps both backslashes; the link text is written as on master.
+        $this->assertSame("[https://e.x/a\\\\\\\\](<https://e.x/a\\\\\\\\>)\n", $result);
     }
 
     public function testTitleIsEscapedAndNeedsADestination(): void
@@ -1008,21 +1009,6 @@ DJOT;
         $this->assertSame("`a`<!-- -->`b`\n", $this->renderer->render($this->converter->parse('`a`[`b`]{.c}')));
     }
 
-    public function testNestedRenderInsideALinkEscapesAsText(): void
-    {
-        $nested = null;
-        $inner = $this->converter->parse('https://e.x/a*b');
-        $this->renderer->on('render.text', function () use ($inner, &$nested): void {
-            if ($nested === null) {
-                $nested = '';
-                $nested = $this->renderer->render($inner);
-            }
-        });
-        $this->renderer->render($this->converter->parse('[a](/u)'));
-
-        $this->assertSame("https://e.x/a\\*b\n", $nested);
-    }
-
     public function testCodeSpansInSeparateCellsNeedNoSeparator(): void
     {
         $this->assertSame(
@@ -1121,15 +1107,37 @@ DJOT;
         $this->assertSame("[a](/u \"a&#9;b\")\n", $this->renderer->render($this->converter->parse("[a](/u){title=\"a\tb\"}")));
     }
 
-    public function testBrokenUrlInLinkTextKeepsACharacterReferenceLiteral(): void
-    {
-        $this->assertSame("[https\\://e.x/a\\&copy;b \\#](/u)\n", $this->renderer->render($this->converter->parse('[https://e.x/a&copy;b #](/u)')));
-    }
-
     public function testUnresolvedLabelIsReservedAsItIsWritten(): void
     {
         $result = $this->renderer->render($this->converter->parse("x[^f\x01n] y[^ä]\n\n[^ä]: hi"));
 
         $this->assertSame("x[^fn] y[^fn_2]\n\n[^fn_2]: hi\n", $result);
+    }
+
+    public function testUrlInLinkTextIsWrittenAsOnMaster(): void
+    {
+        $this->assertSame("[\\# https://e.x/a&copy;](/u)\n", $this->renderer->render($this->converter->parse('[# https://e.x/a[&copy;]{.c}](/u)')));
+        $this->assertSame("[\\# https://e.x/ www.e.x/a&copy;](/u)\n", $this->renderer->render($this->converter->parse('[# https://e.x/ www.e.x/a&copy;](/u)')));
+    }
+
+    /**
+     * @return array<string, array{string}>
+     */
+    public static function whitespaceLabelProvider(): array
+    {
+        return [
+            'trailing nbsp' => ["fn\u{00A0}"],
+            'leading em space' => ["\u{2003}fn"],
+            'uppercase with trailing nbsp' => ["FN\u{00A0}"],
+        ];
+    }
+
+    #[DataProvider('whitespaceLabelProvider')]
+    public function testUnresolvedLabelIsReservedByGfmMatching(string $label): void
+    {
+        $result = $this->renderer->render($this->converter->parse('a[^ä]b[^' . $label . "]\n\n[^ä]: test"));
+
+        $this->assertStringStartsWith('a[^fn_2]b[^', $result);
+        $this->assertStringContainsString("\n[^fn_2]: test", $result);
     }
 }
