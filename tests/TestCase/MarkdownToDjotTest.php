@@ -972,6 +972,31 @@ DJOT;
             'autolink' => ["<https://example.com>\n---\n", "## <https://example.com>\n"],
             'after a list and a blank line' => ["- a\n\nHeading\n---\n", "- a\n\n## Heading\n"],
             'CRLF line endings' => ["Heading\r\n===\r\n\r\nText\r\n", "# Heading\n\r\nText\r\n"],
+            'hard break' => ["a  \nb\n---\n", "## a\\\n## b\n"],
+        ];
+    }
+
+    #[DataProvider('hardBreakProvider')]
+    public function testHardBreaks(string $markdown, string $expected): void
+    {
+        $this->assertSame($expected, $this->converter->convert($markdown));
+    }
+
+    /**
+     * @return array<string, array{string, string}>
+     */
+    public static function hardBreakProvider(): array
+    {
+        return [
+            'paragraph' => ["a  \nb\n", "a\\\nb\n"],
+            'list item' => ["- a   \n  b\n", "- a\\\n  b\n"],
+            'end of a paragraph' => ["a  \n\nb\n", "a  \n\nb\n"],
+            'before a heading' => ["a  \n# h\n", "a  \n\n# h\n"],
+            'one space' => ["a \nb\n", "a \nb\n"],
+            'escaped backslash before the spaces' => ["a\\  \nb\n", "a\\  \nb\n"],
+            'inside a code span' => ["`a  \nb`\n", "`a  \nb`\n"],
+            'indented code' => ["    a  \n    b\n", "    a  \n    b\n"],
+            'table row' => ["a | b  \nc | d\n", "a | b  \nc | d\n"],
         ];
     }
 
@@ -1110,7 +1135,13 @@ DJOT;
             'label-like code with an escaped bracket' => ['[See `a\\]b]: *v* c`](/u)', '[See `a\\]b]: *v* c`](/u)'],
             'escaped bracket in a definition label' => ["[x][a\\[*f*`b`]\n\n[a\\[*f*`b`]: /u", "[x][a\\[*f*`b`]\n\n[a\\[*f*`b`]: /u"],
             'link over two lines' => ["[x\ny](a`b) *em* `code`", "[x\ny](a`b) _em_ `code`"],
-            'run in a link title' => ["[x](/u \"a`b\")\n`z` *e*", "[x](/u \"a`b\")\n`z` _e_"],
+            'run in a link title' => ["[x](/u \"a`b\")\n`z` *e*", "[x](/u){title=\"a`b\"}\n`z` _e_"],
+            'bracket in a code span before a link end' => ["Use `[`\n](`foo)bar`)", "Use `[`\n](`foo)bar`)"],
+            'emphasis markers in a destination' => ['[x](/a/*c*/_d_) *e*', '[x](/a/*c*/_d_) _e_'],
+            'emphasis markers in an image source' => ['![x](/a/*c*)', '![x](/a/*c*)'],
+            'link title' => ['[x](/u "t *e*") *f*', '[x](/u){title="t *e*"} _f_'],
+            'single-quoted image title' => ["![i](p.png 'a \"b')", '![i](p.png){title="a \\"b"}'],
+            'title-like text without a link' => ['a](/u "t")', 'a](/u "t")'],
             'link in a code span' => ['`[x](/u "a` *b*', '`[x](/u "a` _b_'],
             'runs in two table rows' => ["|h|\n|-|\n|a ` b|\n|*c* ` d|", "|h|\n|-|\n|a ` b|\n|_c_ ` d|"],
             'comment between code spans' => ['`a`<!-- -->`b`', '`a`{}`b`'],
