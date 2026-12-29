@@ -32,11 +32,10 @@ class IndentationHelper
      * A tab counts as TAB_COLUMNS columns.
      *
      * @param string $line The line to examine
-     * @param int $tabColumns Columns a tab counts for
      *
      * @return int The space-equivalent count of leading whitespace
      */
-    public static function getLeadingSpaces(string $line, int $tabColumns = self::TAB_COLUMNS): int
+    public static function getLeadingSpaces(string $line): int
     {
         $count = 0;
         $len = strlen($line);
@@ -45,7 +44,7 @@ class IndentationHelper
             if ($line[$i] === ' ') {
                 $count++;
             } elseif ($line[$i] === "\t") {
-                $count += $tabColumns;
+                $count += self::TAB_COLUMNS;
             } else {
                 break;
             }
@@ -61,11 +60,10 @@ class IndentationHelper
      *
      * @param string $line The line to strip
      * @param int $amount Maximum space-equivalent amount to strip
-     * @param int $tabColumns Columns a tab counts for
      *
      * @return string The line with leading whitespace stripped
      */
-    public static function stripLeadingIndent(string $line, int $amount, int $tabColumns = self::TAB_COLUMNS): string
+    public static function stripLeadingIndent(string $line, int $amount): string
     {
         $stripped = 0;
         $len = strlen($line);
@@ -76,7 +74,7 @@ class IndentationHelper
                 $stripped++;
                 $i++;
             } elseif ($line[$i] === "\t") {
-                $stripped += $tabColumns;
+                $stripped += self::TAB_COLUMNS;
                 $i++;
             } else {
                 break;

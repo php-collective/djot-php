@@ -108,7 +108,7 @@ class TabIndentationTest extends TestCase
     public function testNestedListWithTabsNoBlankLine(): void
     {
         $converter = DjotConverter::withNestedBlocksInLists();
-        $input = "- Level 1\n\t- Level 2";
+        $input = "- Level 1\n\t\t- Level 2";
         $result = $converter->convert($input);
 
         $this->assertSame(2, substr_count($result, '<ul>'));
@@ -117,7 +117,7 @@ class TabIndentationTest extends TestCase
     public function testNestedBlockquoteWithTabsNoBlankLine(): void
     {
         $converter = DjotConverter::withNestedBlocksInLists();
-        $input = "- Level 1\n\t> quoted\n\t> continued";
+        $input = "- Level 1\n\t\t> quoted\n\t\t> continued";
         $result = $converter->convert($input);
 
         $this->assertStringContainsString('<blockquote>', $result);
@@ -361,6 +361,10 @@ class TabIndentationTest extends TestCase
                 ": t\n\n - b\n\n\t text",
                 "<dl>\n<dt>t</dt>\n<dd>\n<ul>\n<li>\n<p>b</p>\n<p>text</p>\n</li>\n</ul>\n</dd>\n</dl>\n",
             ],
+            'definition body fence with a tab and a space in either order' => [
+                ": a\n\n\t ~~~\n \tfoo\n  ~~~",
+                "<dl>\n<dt>a</dt>\n<dd>\n<pre><code>foo\n</code></pre>\n</dd>\n</dl>\n",
+            ],
             'definition body code keeps the spaces after a tab' => [
                 ": t\n\n\t```\n\t x\n\t```",
                 "<dl>\n<dt>t</dt>\n<dd>\n<pre><code> x\n</code></pre>\n</dd>\n</dl>\n",
@@ -381,21 +385,32 @@ class TabIndentationTest extends TestCase
         $this->assertSame($expected, $this->converter->convert($input));
     }
 
-    public function testTabIndentedSiblingsStaySiblingsWithNestedListsWithoutBlankLine(): void
+    /**
+     * @return array<string, array{string}>
+     */
+    public static function nestingModeTabProvider(): array
+    {
+        return [
+            'tab-indented siblings' => ["\t\t- a\n\t\t- b"],
+            'one tab under a bullet' => ["- a\n\t- b"],
+            'two tabs under a bullet' => ["- a\n\t\t- b"],
+            'marker-line sublist' => ["- - a\n\t- b"],
+            'attribute line before a sublist' => ["- a\n\t{.foo}\n\t- b"],
+            'tab-indented item and a space-indented sublist' => ["\t- a\n   - b"],
+        ];
+    }
+
+    /**
+     * The list nesting modes read a tab as one column too, the same as a space.
+     */
+    #[DataProvider('nestingModeTabProvider')]
+    public function testNestingModesReadATabAsOneSpace(string $djot): void
     {
         $converter = new DjotConverter(parser: new BlockParser(nestedListsWithoutBlankLine: true));
 
         $this->assertSame(
-            "<ul>\n<li>\na\n</li>\n<li>\nb\n</li>\n</ul>\n",
-            $converter->convert("\t\t- a\n\t\t- b"),
-        );
-        $this->assertSame(
-            "<ul>\n<li>\na\n<ul>\n<li>\nb\n</li>\n</ul>\n</li>\n</ul>\n",
-            $converter->convert("\t- a\n\t\t- b"),
-        );
-        $this->assertSame(
-            "<ul>\n<li>\na\n- b\n</li>\n</ul>\n",
-            $converter->convert("\t- a\n   - b"),
+            $converter->convert(str_replace("\t", ' ', $djot)),
+            $converter->convert($djot),
         );
     }
 }

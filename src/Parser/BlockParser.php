@@ -933,7 +933,7 @@ class BlockParser
             // Indentation before a block start is insignificant (djot syntax:
             // "Indentation is only significant for list item or footnote
             // nesting"), so parse these openers on the lines shifted left.
-            if ($lead > 0 && str_contains('#>|:^[', $marker)) {
+            if ($lead > 0 && str_contains('#>|:^[', $marker) && $this->opensIndentedBlock($marker, substr($line, $lead))) {
                 // Headings and block quotes read their own indentation, so they need no shifted copy of the lines.
                 $view = $marker === '#' || $marker === '>' ? $lines : $this->dedentedLines($lines, $lead, $dedented);
                 $consumed = match ($marker) {
@@ -982,6 +982,21 @@ class BlockParser
                 $this->pendingAttributeSourceLines = [];
             }
         }
+    }
+
+    /**
+     * Whether an indented line opens the block its marker names, checked before the
+     * lines are shifted left for it.
+     */
+    private function opensIndentedBlock(string $marker, string $rest): bool
+    {
+        return match ($marker) {
+            '|' => $this->tableParser->isTableRow($rest),
+            ':' => preg_match('/^:(?:[ \t]|$)/', $rest) === 1,
+            '[' => preg_match('/^\[\^[^\]]+\]:/', $rest) === 1,
+            '^' => str_starts_with($rest, '^ '),
+            default => true,
+        };
     }
 
     /**
@@ -2871,10 +2886,6 @@ class BlockParser
             }
             $contentIndent = $baseIndent + $markerWidth;
             $bodyContentIndent = $contentIndent;
-            // The nesting modes measure a tab as one list level, the marker line's indent included.
-            $nestContentIndent = $contentIndent
-                + IndentationHelper::getLeadingSpaces($currentLine, IndentationHelper::TAB_WIDTH)
-                - IndentationHelper::getLeadingSpaces($currentLine);
             // A sublist opened on the marker line keeps its source column (past a
             // task box or extra spaces), which decides what the lines below continue.
             $contentColumn = $baseIndent + strlen($trimmedLine) - strlen($itemContent);
@@ -2963,15 +2974,6 @@ class BlockParser
                     break;
                 }
 
-                // The nesting modes count a tab as one list level, as the nesting path below does.
-                if (
-                    !$itemState['inFence'] && !$itemState['inComment'] && $itemDivFences === []
-                    && IndentationHelper::getLeadingSpaces($nextLine, IndentationHelper::TAB_WIDTH) >= $nestContentIndent
-                    && $this->allowsImmediateNestedBlock($nextTrimmed, $lines, $i)
-                ) {
-                    break;
-                }
-
                 // Content at content indent or more is continuation (even if it looks like a list marker)
                 // In djot, "  - b" after "- a" (no blank line) is literal text, not a nested list
                 // Unless nested blocks in lists are enabled, indented block markers
@@ -2980,6 +2982,14 @@ class BlockParser
                     // A note marked at the content column needs deeper lines.
                     if ($itemNoteOpen && $nextIndent === $contentIndent && $this->opensBlock($nextLine)) {
                         $itemState['paragraphOpen'] = false;
+                    }
+                    // If the active list-nesting mode treats this indented line
+                    // as a nested block, break out so normal nesting handles it.
+                    if (
+                        !$itemState['inFence'] && !$itemState['inComment'] && $itemDivFences === []
+                        && $this->allowsImmediateNestedBlock($nextTrimmed, $lines, $i)
+                    ) {
+                        break;
                     }
                     // Text continuation of the item (not a nested block, which
                     // breaks out above): strip all leading whitespace. Indentation
@@ -3318,13 +3328,12 @@ class BlockParser
                 || $this->blocksInterruptParagraphs;
             if ($nestingModeActive && $i < $count) {
                 $nextLine = $lines[$i];
-                // The nesting modes keep a tab as wide as one list level, so a tab nests without a blank line.
-                $nextIndent = IndentationHelper::getLeadingSpaces($nextLine, IndentationHelper::TAB_WIDTH);
+                $nextIndent = IndentationHelper::getLeadingSpaces($nextLine);
 
                 // Broad nestedBlocksInLists collects any indented content (its
                 // original behavior). The granular levers only enter nesting
                 // when the leading line actually opens a nestable block.
-                $enterNesting = $nextIndent >= $nestContentIndent;
+                $enterNesting = $nextIndent >= $contentIndent;
                 if ($enterNesting && !$this->nestedBlocksInLists) {
                     $enterNesting = $this->allowsImmediateNestedBlock(ltrim($nextLine), $lines, $i);
                 }
@@ -3347,13 +3356,13 @@ class BlockParser
 
                             continue;
                         }
-                        $lineIndent = IndentationHelper::getLeadingSpaces($subLine, IndentationHelper::TAB_WIDTH);
+                        $lineIndent = IndentationHelper::getLeadingSpaces($subLine);
                         // Membership is the item's content indent, not the first
                         // nested line's (possibly deeper) indent: a line that drops
                         // back to the content indent is still item content and must
                         // be kept here, otherwise an over-indented first nested line
                         // would detach it into a top-level block and end the list early.
-                        if ($lineIndent < $nestContentIndent) {
+                        if ($lineIndent < $contentIndent) {
                             // Back to the parent (or a shallower) level: this item's
                             // nested content is done.
                             break;
@@ -3363,8 +3372,8 @@ class BlockParser
                         // recognize it as a block); lines that fall back to the item
                         // content indent are stripped by that instead, keeping them
                         // in the item rather than letting them escape.
-                        $strip = $lineIndent >= $nestedIndent ? $nestedIndent : $nestContentIndent;
-                        $subLines[] = IndentationHelper::stripLeadingIndent($subLine, $strip, IndentationHelper::TAB_WIDTH);
+                        $strip = $lineIndent >= $nestedIndent ? $nestedIndent : $contentIndent;
+                        $subLines[] = IndentationHelper::stripLeadingIndent($subLine, $strip);
                         $subLineMap[] = $this->sourceLineFor($lineMap, $i);
                         $i++;
                     }
@@ -3695,8 +3704,9 @@ class BlockParser
     }
 
     /**
-     * Strip the indent past the `:` marker from each definition body line. A tab and a space
-     * make the two columns, unless the body's least indented line shows it sits one column in.
+     * Strip the indent past the `:` marker from each definition body line. With a tab in the
+     * indentation, every line loses the same number of characters, up to two and no more than
+     * the least indented line has, so relative indent stays as djot.js reads it.
      *
      * @param array<string> $block
      *
@@ -3705,20 +3715,20 @@ class BlockParser
     private function stripDefinitionBodyIndent(array $block): array
     {
         $columns = 2;
+        $tab = false;
         foreach ($block as $line) {
             $lead = strspn($line, " \t");
             // An unindented line is lazy text and says nothing about the body's indent.
             if ($lead > 0 && $lead < strlen($line)) {
                 $columns = min($columns, $lead);
+                $tab = $tab || str_contains(substr($line, 0, $lead), "\t");
             }
         }
+        if (!$tab) {
+            return array_map($this->stripDefinitionIndent(...), $block);
+        }
 
-        return array_map(
-            fn (string $line): string => $columns === 2 && str_starts_with($line, "\t ")
-                ? substr($line, 2)
-                : $this->stripDefinitionIndent($line),
-            $block,
-        );
+        return array_map(static fn (string $line): string => substr($line, min($columns, strspn($line, " \t"))), $block);
     }
 
     /**

@@ -236,4 +236,30 @@ class TabIndentedBlockStartTest extends TestCase
     {
         $this->assertSame($expected, (new DjotConverter())->convert($djot));
     }
+
+    /**
+     * Indented lines that open none of the shifted blocks take no shifted copy of the lines.
+     */
+    public function testIndentedReferenceDefinitionsTakeNoCopyPerWidth(): void
+    {
+        $indented = '';
+        $flat = '';
+        for ($width = 1; $width <= 400; $width++) {
+            $indented .= str_repeat("\t", $width) . "[r$width]: /u\n";
+            $flat .= "[r$width]: /u\n";
+        }
+        $converter = new DjotConverter();
+        $converter->convert("[w]: /u\n");
+
+        $peak = static function (string $djot) use ($converter): int {
+            memory_reset_peak_usage();
+            $before = memory_get_usage();
+            $converter->convert($djot);
+
+            return memory_get_peak_usage() - $before;
+        };
+        $flatPeak = $peak($flat);
+
+        $this->assertLessThan(5 * max($flatPeak, 1 << 16), $peak($indented));
+    }
 }
