@@ -250,6 +250,11 @@ class HtmlToDjotRoundTripFixesTest extends TestCase
                 "- \n\n  : d\n\n    e\n\n- a\\\n  b\n\n  {}\n",
                 "<ul>\n<li>\n<dl>\n<dt>d</dt>\n<dd>\n<p>e</p>\n</dd>\n</dl>\n</li>\n<li>\n<p>a<br>\nb</p>\n</li>\n</ul>",
             ],
+            'escaped apostrophe in a heading keeps the section id' => [
+                "<section id=\"don-t\"><h1>don't</h1><p><a href=\"#don-t\">back</a></p></section>",
+                "{#don-t}\n# don\\'t\n\n[back](#don-t)\n",
+                "<section id=\"don-t\">\n<h1>don't</h1>\n<p><a href=\"#don-t\">back</a></p>\n</section>",
+            ],
             'raw code fallback keeps inert attributes only' => [
                 '<p><code data-lang="php" onclick="x" data-x="javascript:y"> `x</code></p>',
                 "``<code data-lang=\"php\"> `x</code>``{=html}\n",
@@ -329,6 +334,14 @@ class HtmlToDjotRoundTripFixesTest extends TestCase
 
         $this->assertStringContainsString(str_repeat('\\(', 10), $djot);
         $this->assertLessThan(20 * strlen($src), $used, 'Unbalanced parentheses cost memory per character.');
+    }
+
+    public function testPrivateUseCharactersInInputSurvive(): void
+    {
+        $this->assertSame(
+            "```\na\u{E000}\u{E001}b\n```\n\nx\u{E000}\u{E001}\u{E002}y\n",
+            (new HtmlToDjot())->convert('<pre><code>a&#xE000;&#xE001;b</code></pre><p>x&#xE000;&#xE001;&#xE002;y</p>'),
+        );
     }
 
     public function testLongBacktickRunInTableCell(): void
