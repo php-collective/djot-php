@@ -303,7 +303,7 @@ class BlockParser
      * with one space of definition indent stripped, the index of a last line that may become
      * the dd attributes (or null), and whether it ended as a standalone attribute line.
      *
-     * @var array{depth: int, lines: array<string>, raw: array<string>, oneSpace: array<string>, last: int|null, trailing: bool}|null
+     * @var array{depth: int, lines: array<string>, raw: array<string>, oneSpace: array<string>|null, last: int|null, trailing: bool}|null
      */
     private ?array $definitionBody = null;
 
@@ -1125,10 +1125,7 @@ class BlockParser
         $attrEnd = AttributeParser::findEnd($line);
         if ($attrEnd !== null) {
             // A definition body that ends in a standalone attribute line gives it to the dd.
-            if (
-                $this->definitionBody !== null && $this->isDefinitionAttributeLine($lines, $start)
-                && $this->isSingleLineBlockAttribute($line)
-            ) {
+            if ($this->definitionBody !== null && $this->isDefinitionAttributeLine($lines, $start)) {
                 $this->definitionBody['trailing'] = true;
 
                 return 1;
@@ -2568,7 +2565,7 @@ class BlockParser
                     // Braced inline markers (`{_key=v}`) are paragraph text, as tryParseBlockAttributes() reads them.
                     if (
                         $attrEnd !== null && trim(substr($content, $attrEnd + 1)) === ''
-                        && preg_match('/^\{\s*[.#a-zA-Z%]/', $content) === 1
+                        && preg_match('/^\{\s*(?:\}|[.#a-zA-Z%])/', $content) === 1
                         && AttributeParser::isValid(substr($content, 1, $attrEnd - 1))
                     ) {
                         $state['paragraphOpen'] = false;
@@ -3619,17 +3616,6 @@ class BlockParser
     }
 
     /**
-     * Whether $line is a whole attribute block a definition term or description takes. HtmlToDjot
-     * writes ids as they are, so any id characters are accepted here (`{#café .note}`).
-     */
-    private function isDefinitionAttributeText(string $line): bool
-    {
-        $line = preg_replace('/(?<=[{\s])#[^\s{}.#%"\'=]+/u', '#id', $line) ?? $line;
-
-        return $this->isSingleLineBlockAttribute($line);
-    }
-
-    /**
      * The lines a code fence opened at $start reads in a definition body. A fence on a line
      * indented by one space past the marker reads its code with one space stripped, not two,
      * so the code keeps its indentation relative to the fence.
@@ -3649,8 +3635,13 @@ class BlockParser
         ) {
             return $lines;
         }
+        // Built on first use: most bodies have no one-space fence.
+        $this->definitionBody['oneSpace'] ??= array_map(
+            static fn (string $line): string => $line !== '' && ($line[0] === ' ' || $line[0] === "\t") ? substr($line, 1) : $line,
+            $body['raw'],
+        );
 
-        return $body['oneSpace'];
+        return $this->definitionBody['oneSpace'];
     }
 
     /**
@@ -3818,7 +3809,6 @@ class BlockParser
                     // A line the enclosing description takes as its attributes is no term attribute.
                     if (
                         preg_match('/^\{([^{}]+)\}\s*$/', $potentialAttrLine, $attrMatch)
-                        && $this->isDefinitionAttributeText($potentialAttrLine)
                         && !$this->isDefinitionAttributeLine($lines, $i)
                     ) {
                         $termAttributes = AttributeParser::parse($attrMatch[1]);
@@ -4011,33 +4001,18 @@ class BlockParser
                     $blockCount = count($block);
                     // A last line inside an unclosed fence or comment is no attribute block.
                     // Braced inline markup (`{+added+}`, `{"quoted"}`) and braces that parse to no attribute are text.
-                    // Only a line the block parser would take as a whole attribute block qualifies.
                     $lineAttributes = $blockCount > 0 && preg_match('/^\{([^{}]+)\}\s*$/', $block[$blockCount - 1], $attrMatch)
                         && preg_match('/^([-+=^~*_"\'])(?s:.*)\1$/', $attrMatch[1]) !== 1
-                        && $this->isDefinitionAttributeText($block[$blockCount - 1])
                         ? AttributeParser::parse($attrMatch[1])
                         : [];
-                    // An id outside the block attribute grammar (`{#café}`) opens no attribute block
-                    // anywhere else, so the line is taken off before the body parse.
-                    $taken = $lineAttributes !== [] && !$blockData['openFence']
-                        && !$this->isSingleLineBlockAttribute($block[$blockCount - 1]);
-                    if ($taken) {
-                        array_pop($block);
-                        array_pop($rawBlock);
-                        array_pop($blockLineMap);
-                        $blockCount--;
-                    }
                     // The body parse decides whether the line stays a standalone attribute line.
                     $outerBody = $this->definitionBody;
                     $this->definitionBody = [
                         'depth' => $this->nestingDepth + 1,
                         'lines' => $block,
                         'raw' => $rawBlock,
-                        'oneSpace' => array_map(
-                            static fn (string $line): string => $line !== '' && ($line[0] === ' ' || $line[0] === "\t") ? substr($line, 1) : $line,
-                            $rawBlock,
-                        ),
-                        'last' => $lineAttributes !== [] && !$taken ? $blockCount - 1 : null,
+                        'oneSpace' => null,
+                        'last' => $lineAttributes !== [] ? $blockCount - 1 : null,
                         'trailing' => false,
                     ];
 
@@ -4059,7 +4034,7 @@ class BlockParser
                         }
                     }
                     $this->definitionBody = $outerBody;
-                    if ($trailing || $taken) {
+                    if ($trailing) {
                         $defAttributes = $lineAttributes;
                     }
 

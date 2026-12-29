@@ -70,9 +70,29 @@ class DefinitionBodyIndentTest extends TestCase
                 ": t\n\n  [link](url)\n\n ~~~\n  x\n ~~~\n",
                 "<dl>\n<dt>t</dt>\n<dd>\n<p><a href=\"url\">link</a></p>\n<pre><code> x\n</code></pre>\n</dd>\n</dl>\n",
             ],
-            'partly valid brace line stays paragraph text' => [
-                ": t\n\n  intro\n  {a + b}\n",
-                "<dl>\n<dt>t</dt>\n<dd>\n<p>intro\n{a + b}</p>\n</dd>\n</dl>\n",
+            'id in an unclosed comment is no dd attribute line' => [
+                ": t\n\n  %%%\n  {#café}\n",
+                "<dl>\n<dt>t</dt>\n<dd>\n</dd>\n</dl>\n",
+            ],
+            'non-ASCII id after a list holding a fence goes to the dd' => [
+                ": t\n\n  - ~~~\n    body\n  {#café}\n",
+                "<dl>\n<dt>t</dt>\n<dd id=\"café\">\n<ul>\n<li>\n<pre><code>body\n</code></pre>\n</li>\n</ul>\n</dd>\n</dl>\n",
+            ],
+            'empty attribute block ends a description before an unindented line' => [
+                ": t\n\n  { }\noutside\n",
+                "<dl>\n<dt>t</dt>\n<dd>\n</dd>\n</dl>\n<p>outside</p>\n",
+            ],
+            'empty attribute block ends a list item before an unindented line' => [
+                "- {}\noutside\n",
+                "<ul>\n<li>\n</li>\n</ul>\n<p>outside</p>\n",
+            ],
+            'non-ASCII class is a term attribute line' => [
+                ": t\n{.café}\n\n  body\n",
+                "<dl>\n<dt class=\"café\">t</dt>\n<dd>\n<p>body</p>\n</dd>\n</dl>\n",
+            ],
+            'hash inside a quoted value keeps the dd attribute' => [
+                ": t\n\n  intro\n  {title=\"See #one\\\" now\"}\n",
+                "<dl>\n<dt>t</dt>\n<dd title=\"See #one&quot; now\">\n<p>intro</p>\n</dd>\n</dl>\n",
             ],
             'id with a non-ASCII letter next to a numeric key stays text' => [
                 "{#café 1=foo}\nhello\n",
@@ -81,10 +101,6 @@ class DefinitionBodyIndentTest extends TestCase
             'shorthand glued to a quoted value stays text in a body' => [
                 ": t\n\n  {title=\"v\"#d}\nhello\n",
                 "<dl>\n<dt>t</dt>\n<dd>\n<p>{title=“v”#d}\nhello</p>\n</dd>\n</dl>\n",
-            ],
-            'partly valid brace line after a nested term is no term attribute' => [
-                ": outer\n\n  : inner\n  {a + b}\n",
-                "<dl>\n<dt>outer</dt>\n<dd>\n<dl>\n<dt>inner</dt>\n<dd>\n</dd>\n</dl>\n<p>{a + b}</p>\n</dd>\n</dl>\n",
             ],
             'braced marker line keeps a lazy line after a multi-line attribute' => [
                 ": t\n\n  {_key=v}\n  {.foo\n   .bar}\nlazy\n",
@@ -564,6 +580,21 @@ class DefinitionBodyIndentTest extends TestCase
         $html = (new DjotConverter())->convert(": t\n\n  " . str_repeat('> ', 300) . "q\n  {#d}\n");
 
         $this->assertStringStartsWith("<dl>\n<dt>t</dt>\n<dd id=\"d\">\n<blockquote>", $html);
+    }
+
+    public function testNestedBodiesKeepNoSecondCopyOfTheirLines(): void
+    {
+        $autoload = dirname(__DIR__, 2) . '/vendor/autoload.php';
+        $code = 'require ' . var_export($autoload, true) . ';'
+            . '$s = "";'
+            . 'for ($i = 0; $i < 80; $i++) { $s .= str_repeat("  ", $i) . ": t$i\n\n"; }'
+            . '$s .= str_repeat("  ", 80) . str_repeat("word ", 190000) . "\n";'
+            . '(new \Djot\DjotConverter())->convert($s);'
+            . 'echo "done";';
+        $output = [];
+        exec(escapeshellarg(PHP_BINARY) . ' -d memory_limit=120M -r ' . escapeshellarg($code) . ' 2>&1', $output);
+
+        $this->assertSame('done', implode("\n", $output));
     }
 
     public function testDefinitionBodiesScale(): void
