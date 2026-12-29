@@ -63,7 +63,7 @@ class MarkdownBlockScanner
      * Open containers: `width` is the indent a line needs to continue an item or footnote, relative
      * to its parent; `piece` its Djot continuation prefix.
      *
-     * @var list<array{type: string, width: int, piece: string}>
+     * @var list<array{type: string, width: int, piece: string, empty?: bool}>
      */
     protected array $stack = [];
 
@@ -71,6 +71,11 @@ class MarkdownBlockScanner
      * Open leaf block: '', 'paragraph', 'fence' or 'indented'.
      */
     protected string $leaf = '';
+
+    /**
+     * Whether the open top-level leaf passes through unchanged.
+     */
+    protected bool $raw = false;
 
     protected string $fenceChar = '';
 
@@ -125,7 +130,7 @@ class MarkdownBlockScanner
      * Indented code blocks: first and last non-blank line, the opener's prefix, the longest backtick run,
      * the longest tilde run starting a line.
      *
-     * @var list<array{open: int, last: int, prefix: string, continuation: string, run: int, tilde: int}>
+     * @var list<array{open: int, last: int, prefix: string, continuation: string, run: int, tilde: int, end: int}>
      */
     protected array $indented = [];
 
@@ -156,6 +161,7 @@ class MarkdownBlockScanner
         $this->indented = [];
         $this->fences = [];
         $this->djotParagraph = false;
+        $this->raw = false;
         $this->out = ['kind' => [], 'top' => [], 'line' => [], 'separator' => [], 'closer' => [], 'quoted' => [], 'continued' => []];
         foreach ($lines as $this->lineIndex => $line) {
             $this->scanLine($line);
@@ -181,6 +187,10 @@ class MarkdownBlockScanner
             $fence = $this->fence('`', $block['run'], $block['tilde']);
             $this->out['line'][$block['open']] = $block['prefix'] . $fence . "\n" . $this->out['line'][$block['open']];
             $this->out['line'][$block['last']] .= "\n" . $block['continuation'] . $fence;
+            // Blank lines after the closer are no code.
+            for ($i = $block['last'] + 1; $i <= $block['end']; $i++) {
+                $this->out['kind'][$i] = self::TEXT;
+            }
         }
         $out = $this->out;
         $this->out = ['kind' => [], 'top' => [], 'line' => [], 'separator' => [], 'closer' => [], 'quoted' => [], 'continued' => []];
@@ -192,13 +202,15 @@ class MarkdownBlockScanner
     {
         [$text, $map] = $this->expandTabs($line);
         $this->breakSuffix = [];
+        $inContainer = $this->stack !== [];
         $end = strlen(rtrim($text, " \r"));
         $pos = 0;
         $matched = 0;
         // The Djot prefix, built from the containers rather than copied from the Markdown line.
         $prefix = '';
-        foreach ($this->stack as $container) {
-            $indent = strspn($text, ' ', $pos);
+        foreach ($this->stack as $depth => $container) {
+            // Bounded by what this container needs, so deep nesting stays linear.
+            $indent = strspn($text, ' ', $pos, max(4, $container['width']));
             if ($container['type'] === 'quote') {
                 if ($indent > 3 || ($text[$pos + $indent] ?? '') !== '>') {
                     break;
@@ -208,10 +220,14 @@ class MarkdownBlockScanner
                     $pos++;
                 }
             } elseif ($pos >= $end) {
-                // A blank line continues an item or footnote; drop the indent it has.
+                // A blank line continues an item or footnote, except an item that has no content yet.
+                if ($container['empty'] ?? false) {
+                    break;
+                }
                 $pos += min($indent, $container['width']);
             } elseif ($indent >= $container['width']) {
                 $pos += $container['width'];
+                $this->stack[$depth]['empty'] = false;
             } else {
                 break;
             }
@@ -254,7 +270,12 @@ class MarkdownBlockScanner
             $this->leaf = '';
         }
         if ($this->leaf === 'indented') {
-            if ($allMatched && ($pos >= $end || strspn($text, ' ', $pos) >= 4)) {
+            if ($allMatched && ($pos >= $end || strspn($text, ' ', $pos, 4) >= 4)) {
+                if ($this->stack === [] && $this->raw) {
+                    $this->result(self::TEXT, $line);
+
+                    return;
+                }
                 $this->result(self::INDENTED, $this->indentedLine($line, $text, $map, $pos, $end, $prefix));
 
                 return;
@@ -273,7 +294,7 @@ class MarkdownBlockScanner
         }
         $fenceStart = null;
         while (true) {
-            $indent = strspn($text, ' ', $pos);
+            $indent = strspn($text, ' ', $pos, 4);
             if ($indent > 3 || $pos + $indent >= $end) {
                 break;
             }
@@ -324,11 +345,17 @@ class MarkdownBlockScanner
                 // One space after the marker, as Djot reads a task box and code; more before a `[`
                 // that is no GFM box, which one space would turn into a djot-php task.
                 $gap = 1;
-                if (!$empty && $after <= 4 && ($text[$content] ?? '') === '[' && ($ordered || preg_match('/\G\[[ xX]\](?:[ ]|\r?$)/', $text, $box, 0, $content) !== 1)) {
+                $byte = $map[$content] ?? $content;
+                // The box is read on the original bytes: a tab inside it is a space wherever it sits.
+                $isBox = !$ordered && preg_match('/\G\[[ \txX]\](?:[ \t]|\r?$)/', $line, $box, 0, $byte) === 1;
+                if (!$empty && $after <= 4 && ($text[$content] ?? '') === '[' && !$isBox) {
                     $gap = max(2, $after);
                 }
+                if ($isBox && !$empty && $after <= 4 && $line[$byte + 1] === "\t") {
+                    $line[$byte + 1] = ' ';
+                }
                 $markerText = substr($text, $start, $markerEnd - $start);
-                $this->open($matched, $opened, ['type' => 'item', 'width' => $content - $pos, 'piece' => str_repeat(' ', strlen($markerText) + $gap)]);
+                $this->open($matched, $opened, ['type' => 'item', 'width' => $content - $pos, 'piece' => str_repeat(' ', strlen($markerText) + $gap), 'empty' => $empty]);
                 $prefix .= $markerText . str_repeat(' ', $gap);
                 $leafBefore = '';
                 $pos = $empty ? $end : $content;
@@ -369,7 +396,7 @@ class MarkdownBlockScanner
 
             $rest = $this->tail($line, $map, $pos);
 
-            $this->result(self::TEXT, $prefix === '' ? $rest : rtrim($prefix) . ltrim($rest, " \t"), false, $separator);
+            $this->result(self::TEXT, $this->stack === [] ? $line : rtrim($prefix) . ltrim($rest, " \t"), false, $this->stack === [] ? null : $separator);
 
             return;
         }
@@ -383,6 +410,11 @@ class MarkdownBlockScanner
             $this->djotParagraph = true;
         }
         if ($leafBefore === 'paragraph' && !$opened && !$closesParagraph) {
+            if ($this->stack === [] && $this->raw) {
+                $this->result(self::TEXT, $line);
+
+                return;
+            }
             $this->continued = true;
             $rest = $this->tail($line, $map, $pos);
             $trimmed = ltrim($rest, " \t");
@@ -401,10 +433,19 @@ class MarkdownBlockScanner
         if (!$opened) {
             $this->stack = array_slice($this->stack, 0, $matched);
         }
+        // Outside any container the line goes to the converter as it is, unless it follows one:
+        // the rewritten container would take it in.
+        $this->raw = $this->stack === [] && !$inContainer;
+        if ($this->raw) {
+            $this->leaf = $indent >= 4 ? 'indented' : ($closesParagraph ? '' : 'paragraph');
+            $this->result(self::TEXT, $line);
+
+            return;
+        }
         if ($indent >= 4) {
             $this->leaf = 'indented';
             $continuation = $this->containerPrefix();
-            $this->indented[] = ['open' => $this->lineIndex, 'last' => $this->lineIndex, 'prefix' => $prefix, 'continuation' => $continuation, 'run' => 0, 'tilde' => 0];
+            $this->indented[] = ['open' => $this->lineIndex, 'last' => $this->lineIndex, 'prefix' => $prefix, 'continuation' => $continuation, 'run' => 0, 'tilde' => 0, 'end' => $this->lineIndex];
 
             $this->result(self::INDENTED, $this->indentedLine($line, $text, $map, $pos, $end, $continuation), false, $separator);
 
@@ -485,6 +526,8 @@ class MarkdownBlockScanner
         $last = count($this->indented) - 1;
         $block = $this->indented[$last];
         $rest = $this->tail($line, $map, $pos + 4);
+        $block['end'] = $this->lineIndex;
+        $this->indented[$last] = $block;
         if ($pos < $end) {
             $block['last'] = $this->lineIndex;
             if (preg_match_all('/`+/', $line, $runs) > 0) {
@@ -565,7 +608,7 @@ class MarkdownBlockScanner
      *
      * @param int $matched
      * @param bool $opened
-     * @param array{type: string, width: int, piece: string} $container
+     * @param array{type: string, width: int, piece: string, empty?: bool} $container
      */
     protected function open(int &$matched, bool &$opened, array $container): void
     {

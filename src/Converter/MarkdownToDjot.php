@@ -113,8 +113,8 @@ class MarkdownToDjot
             if ($scan['kind'] === MarkdownBlockScanner::CODE || $scan['kind'] === MarkdownBlockScanner::CLOSE) {
                 if (!$scan['top']) {
                     // Code inside a blockquote or list item: keep it as is.
+                    // The fence belongs to the block its opener started: keep that block's context.
                     $result[] = $scan['line'] === '' ? $emptyCode : $scan['line'];
-                    $prevLineType = $trimmed === '' ? 'blank' : $this->lineType($trimmed);
 
                     continue;
                 }

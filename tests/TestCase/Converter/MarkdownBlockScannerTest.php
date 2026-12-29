@@ -51,13 +51,14 @@ class MarkdownBlockScannerTest extends TestCase
             'fence in a quote in an item' => ["- > ~~~\n  > code\n  > ~~~", 'OCX'],
             'fence indented in a quote' => [">   ~~~\n> code\n> ~~~", 'OCX'],
             'indented fence at top level' => ["  ~~~\ncode\n~~~", 'OCX'],
-            'indented code' => ["    code\n\n    more\ntext", 'IIIT'],
+            'indented code' => [">     code\n>\n>     more\ntext", 'IIIT'],
+            'top-level indented code passes through' => ["    code\n\n    more\ntext", 'TTTT'],
             'indented line continues a paragraph' => ["para\n    more", 'TT'],
             'indented tilde line after a paragraph' => ["Example\n    ~~~\n\ntext", 'TTTT'],
             'item content past four columns is code' => ['-      [x] a', 'I'],
             'indented code in an item' => ["- a\n\n      code", 'TTI'],
-            'thematic break' => ["- - -\n    code", 'TI'],
-            'heading ends the paragraph' => ["# h\n    code", 'TI'],
+            'thematic break' => ["> - - -\n>     code", 'TI'],
+            'heading ends the paragraph' => ["> # h\n>     code", 'TI'],
             'footnote definition' => ["[^1]: note\n\n    ```\n    code\n    ```", 'TTOCX'],
             'parenthesis item' => ["1) foo\n\n   ~~~\n   code\n   ~~~", 'TTOCX'],
             'tab after a marker' => ["-\t~~~\n    code\n    ~~~", 'OCX'],
@@ -116,10 +117,11 @@ class MarkdownBlockScannerTest extends TestCase
         $this->assertSame('~~~', $scans['line'][2]);
     }
 
-    public function testNestedPrefixesScaleLinearly(): void
+    #[DataProvider('nestingProvider')]
+    public function testNestedPrefixesScaleLinearly(string $opener, string $continuation, string $last, int $depth): void
     {
-        $time = function (int $depth): float {
-            $lines = [str_repeat('   > ', $depth) . 'x', str_repeat('   > ', $depth) . '    code'];
+        $time = function (int $depth) use ($opener, $continuation, $last): float {
+            $lines = [str_repeat($opener, $depth) . 'x', str_repeat($continuation, $depth) . $last];
             $best = INF;
             for ($i = 0; $i < 3; $i++) {
                 $start = hrtime(true);
@@ -131,6 +133,17 @@ class MarkdownBlockScannerTest extends TestCase
         };
 
         // Four times the depth: linear work takes about four times as long, quadratic sixteen.
-        $this->assertLessThan(8, $time(40000) / max(1, $time(10000)));
+        $this->assertLessThan(8, $time($depth * 4) / max(1, $time($depth)));
+    }
+
+    /**
+     * @return array<string, array{string, string, string, int}>
+     */
+    public static function nestingProvider(): array
+    {
+        return [
+            'quotes' => ['   > ', '   > ', '    code', 10000],
+            'list items' => ['- ', '  ', 'b', 5000],
+        ];
     }
 }
