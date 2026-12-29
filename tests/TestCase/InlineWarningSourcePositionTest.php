@@ -130,6 +130,9 @@ final class InlineWarningSourcePositionTest extends TestCase
             'continuation of an empty cell' => ["| a | |\n+ `[^m]` | [^m] |\n", [[2, 12]]],
             'escaped pipe in a cell attribute' => ["| `[^m]` |{title=\"a\\|b\"} hello [^m] |\n", [[1, 32]]],
             'escaped pipe earlier in the same cell' => ["| `[^m]` | a \\| b [^m] |\n", [[1, 19]]],
+            'code span pipe in a cell attribute' => ["|{title=\"`a|b`\"} [^m] |\n", [[1, 18]]],
+            'many code span pipes in a cell attribute' => ["|{title=\"`a|b|c|d|e|f|g|h|i`\"} [^m] |\n", [[1, 32]]],
+            'vertical tab before a base cell with an empty continuation' => ["| \x0B `[^m]` [^m] | x |\n+ | b |\n", [[1, 12]]],
             'vertical tab before continuation content' => ["| a | b |\n+ `[^m]` |\x0Bhello [^m] |\n", [[2, 18]]],
             'vertical tab before merged base content' => ["| a |\x0Bb [^m] |\n+ `[^m]` | c |\n", [[1, 9]]],
         ];

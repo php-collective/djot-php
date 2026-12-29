@@ -308,8 +308,10 @@ class TableParser
                     $attributes = AttributeParser::parse($inner);
                     // Remove the attribute from content
                     $content = substr($cellContent, strlen($matches[0]));
-                    // Each pipe in the attribute was written as an escaped `\|`.
-                    $offset += strlen($matches[0]) + substr_count($matches[0], '|');
+                    // The splitter turned each `\|` into `|`; walk the row to find where the attribute ends.
+                    for ($taken = strlen($matches[0]); $taken > 0; $taken--) {
+                        $offset += ($line[$offset] ?? '') === '\\' && ($line[$offset + 1] ?? '') === '|' ? 2 : 1;
+                    }
                 }
             }
 

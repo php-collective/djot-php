@@ -4282,6 +4282,16 @@ class BlockParser
 
             $i++;
 
+            // mergeCellContents() trims every base cell with trim(), not only of spaces and tabs.
+            if ($cellColumns !== [] && $i < $count && $this->tableParser->isContinuationRow($lines[$i])) {
+                foreach ($cellColumns as $idx => $column) {
+                    $raw = $mergedCells[$idx] ?? '';
+                    if ($column !== null) {
+                        $cellColumns[$idx] = $column + strspn($raw, " \t\n\r\0\x0B") - strspn($raw, " \t");
+                    }
+                }
+            }
+
             // Check for continuation rows (lines starting with +)
             while ($i < $count && $this->tableParser->isContinuationRow($lines[$i])) {
                 $continuationCells = $this->tableParser->parseContinuationCells($lines[$i]);
@@ -4315,16 +4325,7 @@ class BlockParser
 
                         continue;
                     }
-                    if (!isset($cellSources[$idx])) {
-                        $raw = $mergedCells[$idx];
-                        $column = $cellColumns[$idx] ?? null;
-                        $cellSources[$idx] = [
-                            'lines' => [$baseLineForRow],
-                            'breaks' => [],
-                            // A merged base cell is trimmed with trim(), not only of spaces and tabs.
-                            'columns' => [$column === null ? null : $column + strspn($raw, " \t\n\r\0\x0B") - strspn($raw, " \t")],
-                        ];
-                    }
+                    $cellSources[$idx] ??= ['lines' => [$baseLineForRow], 'breaks' => [], 'columns' => [$cellColumns[$idx] ?? null]];
                     $cellSources[$idx]['lines'][] = $this->tableLineOffset + $i;
                     $cellSources[$idx]['breaks'][] = strlen($base);
                     $cellSources[$idx]['columns'][] = $continuationColumns[$idx] ?? null;
@@ -5981,7 +5982,8 @@ class BlockParser
      */
     public function advanceWarningColumnCursor(int $sourceLine, int $column): void
     {
-        $this->warningColumnCursors[$sourceLine] = max($this->warningColumnCursors[$sourceLine] ?? 0, $column - 1);
+        $length = strlen($this->sourceLines[$sourceLine] ?? '');
+        $this->warningColumnCursors[$sourceLine] = max($this->warningColumnCursors[$sourceLine] ?? 0, min($column - 1, $length));
     }
 
     public function sourceWarningColumn(int $sourceLine, string $marker, int $fallback): int
