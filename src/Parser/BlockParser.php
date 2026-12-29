@@ -2770,10 +2770,14 @@ class BlockParser
                 blocksInterruptParagraphs: $this->blocksInterruptParagraphs,
                 nestedListsWithoutBlankLine: $this->nestedListsWithoutBlankLine,
             );
-            // Only block structure matters here, so inline text is not parsed.
+            // Only block structure matters here, so inline text is not parsed, except where it
+            // may be a lone image a caption attaches to.
             $this->lazyProbe->inlineParser = new class ($this->lazyProbe) extends InlineParser {
                 public function parse(Node $parent, string $text, mixed ...$options): void
                 {
+                    if ($parent instanceof Paragraph && str_starts_with(ltrim($text), '![')) {
+                        parent::parse($parent, $text, ...$options);
+                    }
                 }
             };
         }
@@ -4048,9 +4052,11 @@ class BlockParser
                 }
 
                 $termLines = [$termContent];
-                $termHasText = $termContent !== '' && !$this->leavesNoParagraph($termContent);
-                /** @var array{char: string, length: int}|null $termFence */
-                $termFence = null;
+                // Whether the term holds an open paragraph a lazy line continues; the block parser
+                // decides, as in the container bodies below.
+                $termParagraphOpen = false;
+                // The term lines as written: an indented line can be text where an unindented one opens a block.
+                $termRawLines = [$termContent];
                 $termSourceLine = $this->sourceLineFor($lineMap, $i);
                 $termLineMap = [$termSourceLine];
                 $termAttributes = [];
@@ -4072,27 +4078,18 @@ class BlockParser
                     ) {
                         break;
                     }
-                    // Text that fills an empty term starts it rather than continuing it; a lone
-                    // attribute or comment line, or a code fence, opens no paragraph to continue.
-                    $continuesTerm = $termHasText;
-                    $trimmedNext = ltrim($nextLine, " \t");
-                    $opener = $termHasText || $termFence !== null ? null : $this->fencedBlockParser->parseCodeFenceOpener($trimmedNext);
-                    if ($termFence !== null) {
-                        if ($this->fencedBlockParser->isCodeFenceCloser($trimmedNext, $termFence['char'], $termFence['length'])) {
-                            $termFence = null;
-                        }
-                    } elseif ($opener !== null) {
-                        $termFence = ['char' => $opener['char'], 'length' => $opener['length']];
-                    } else {
-                        $termHasText = $termHasText || !$this->leavesNoParagraph($trimmedNext);
+                    // Only a lazy line can be a candidate of a probe of the body around this list.
+                    if ($this->continuationLines !== null && !$termParagraphOpen && !in_array($nextLine[0], [' ', "\t"], true)) {
+                        $termParagraphOpen = $this->firstNonLazyLine([...$termRawLines, $nextLine], [count($termRawLines)]) === null;
                     }
+                    $termRawLines[] = $nextLine;
                     if ($termLines === ['']) {
                         $termLines = [];
                         $termLineMap = [];
                     }
                     $termLines[] = ltrim($nextLine, " \t");
                     $termLineMap[] = $this->sourceLineFor($lineMap, $i);
-                    if ($continuesTerm && $this->continuationLines !== null) {
+                    if ($termParagraphOpen) {
                         $this->continuationLines[$termLineMap[array_key_last($termLineMap)]] = true;
                     }
                     $i++;
@@ -5870,6 +5867,10 @@ class BlockParser
 
     private function markAttachedCaption(Node $parent, int $start): void
     {
+        // An attached caption line belongs to its container even where it looks lazy.
+        if ($this->continuationLines !== null) {
+            $this->continuationLines[$this->sourceLineFor($this->blockLineMap, $start)] = true;
+        }
         if ($this->itemBlockStarts !== null && $this->itemBlockStarts['item'] === $parent) {
             unset($this->itemBlockStarts['starts'][$start]);
         }

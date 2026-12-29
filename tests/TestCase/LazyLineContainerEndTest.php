@@ -128,6 +128,30 @@ class LazyLineContainerEndTest extends TestCase
                 "- x\n\n  :\n    ~~~\n    code\n    ~~~\n    text\nlazy\n",
                 "<ul>\n<li>\nx\n<dl>\n<dt>~~~\ncode\n~~~\ntext\nlazy</dt>\n<dd>\n</dd>\n</dl>\n</li>\n</ul>\n",
             ],
+            'div opener in an empty term does not take the lazy line' => [
+                "- x\n\n  :\n    ::: note\nlazy\n",
+                "<ul>\n<li>\nx\n<dl>\n<dt>::: note</dt>\n<dd>\n</dd>\n</dl>\n</li>\n</ul>\n<p>lazy</p>\n",
+            ],
+            'empty quote marker in an empty term does not take the lazy line' => [
+                "- x\n\n  :\n    >\nlazy\n",
+                "<ul>\n<li>\nx\n<dl>\n<dt>&gt;</dt>\n<dd>\n</dd>\n</dl>\n</li>\n</ul>\n<p>lazy</p>\n",
+            ],
+            'empty list marker in an empty term does not take the lazy line' => [
+                "- x\n\n  :\n    -\nlazy\n",
+                "<ul>\n<li>\nx\n<dl>\n<dt>-</dt>\n<dd>\n</dd>\n</dl>\n</li>\n</ul>\n<p>lazy</p>\n",
+            ],
+            'definition: caption on a quote stays in the body' => [
+                ": t\n\n  > quote\n^ attribution\n",
+                "<dl>\n<dt>t</dt>\n<dd>\n<figure>\n<blockquote>\n<p>quote</p>\n</blockquote>\n<figcaption>attribution</figcaption>\n</figure>\n</dd>\n</dl>\n",
+            ],
+            'definition: caption on an image stays in the body' => [
+                ": t\n\n  ![p](a)\n^ caption\n",
+                "<dl>\n<dt>t</dt>\n<dd>\n<figure>\n<img alt=\"p\" src=\"a\"><figcaption>caption</figcaption>\n</figure>\n</dd>\n</dl>\n",
+            ],
+            'definition: caption on an image does not open a paragraph for a lazy line' => [
+                ": t\n\n  - ~~~\n  ![p](a)\n  ^ caption\n  | a |\nlazy\n",
+                "<dl>\n<dt>t</dt>\n<dd>\n<ul>\n<li>\n<pre><code></code></pre>\n</li>\n</ul>\n<figure>\n<img alt=\"p\" src=\"a\"><figcaption>caption</figcaption>\n</figure>\n<table>\n<tr>\n<td>a</td>\n</tr>\n</table>\n</dd>\n</dl>\n<p>lazy</p>\n",
+            ],
             'definition: break interrupts a lazy run' => [
                 ": t\n\n  - first\n\n    ~~~\n  - next\nlazy\n-*-\nend\n",
                 "<dl>\n<dt>t</dt>\n<dd>\n<ul>\n<li>\n<p>first</p>\n<pre><code></code></pre>\n</li>\n<li>\n<p>next\nlazy</p>\n</li>\n</ul>\n</dd>\n</dl>\n<hr>\n<p>end</p>\n",
