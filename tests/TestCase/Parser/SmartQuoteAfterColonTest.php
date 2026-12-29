@@ -102,6 +102,7 @@ class SmartQuoteAfterColonTest extends TestCase
             'opener left open in a link after a colon apostrophe' => ["'Note:'s [trip 'round](url) isn't ready", '<p>‘Note:’s <a href="url">trip ’round</a> isn’t ready</p>'],
             'opener left open in emphasis before a contraction' => ["'Note:'s _trip 'round_ don't 'q'", '<p>‘Note:’s <em>trip ’round</em> don’t ‘q’</p>'],
             'quote right after an emphasis delimiter' => ["'Note:'s _'a's_", '<p>‘Note:’s <em>’a’s</em></p>'],
+            'apostrophe after a dash in the region a colon quote closed' => ["'Note:'s clear—'round here, it's a warning.", '<p>‘Note:’s clear—’round here, it’s a warning.</p>'],
             'colon quotes left open in emphasis' => ["*'a 'b:' c:'*", '<p><strong>’a ‘b:’ c:’</strong></p>'],
             'opener in a link holding a bracket' => ["p [a 'b [d] 'c ](x) 'c x:'v'", '<a href="x">a ‘b [d] ’c </a> ‘c x:’v’'],
             'braced run leaving several openers' => ['a "b {""""""} x:"c x:"d x:"e f', '<p>a “b “”“”“” x:“c x:“d x:“e f</p>'],
@@ -302,6 +303,25 @@ class SmartQuoteAfterColonTest extends TestCase
         $document = $blockParser->parse("|_cell_|\n\n'Note:'");
 
         $this->assertStringContainsString('<p>‘Note:’</p>', (new HtmlRenderer())->render($document));
+    }
+
+    public function testQuoteContextComesFromTheTextASubclassParses(): void
+    {
+        $blockParser = new class extends BlockParser {
+            public function __construct()
+            {
+                parent::__construct();
+                $this->inlineParser = new class ($this) extends InlineParser {
+                    protected function parseInlines(Node $parent, string $text, int $origin = 0): void
+                    {
+                        parent::parseInlines($parent, str_replace(':custom: ', '', $text), $origin);
+                    }
+                };
+            }
+        };
+        $html = (new HtmlRenderer())->render($blockParser->parse(":custom: Example 'word' and `key:\"v\"`"));
+
+        $this->assertSame("<p>Example ‘word’ and <code>key:\"v\"</code></p>\n", $html);
     }
 
     public function testParsedDocumentIsNotRetainedByTheParser(): void
