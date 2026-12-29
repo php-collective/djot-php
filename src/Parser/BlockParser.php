@@ -220,7 +220,9 @@ class BlockParser
      * (last mapped cell offset, its source offset, next escaped pipe, escaped pipes left).
      * Saved and restored around each cell parse, so a nested parse never sees an outer cell.
      *
-     * @var array{id: int, text: string, starts: array<int, array{int, int}>, walk: array<int, array{int, int, int, int}>, claimed: bool}|null
+     * Lines where a warning fell back to the marker search keep that search.
+     *
+     * @var array{id: int, text: string, starts: array<int, array{int, int}>, walk: array<int, array{int, int, int, int}>, claimed: bool, searched: array<int, true>}|null
      */
     protected ?array $tableCellFrame = null;
 
@@ -4529,6 +4531,7 @@ class BlockParser
                             'starts' => $starts,
                             'walk' => [],
                             'claimed' => false,
+                            'searched' => [],
                         ];
                         try {
                             $this->inlineParser->parse(
@@ -6054,8 +6057,9 @@ class BlockParser
      * Warning column in the claimed table cell, mapping escaped pipes back to the source.
      *
      * The exact position goes through sourceWarningColumn() as its fallback, so an override
-     * still applies. Outside that cell (another frame, a line it does not cover) or where the
-     * source does not hold the marker there, sourceWarningColumn() searches as before.
+     * still applies. Outside that cell (another frame, a line it does not cover), where the
+     * source does not hold the marker there, or before the line's search cursor,
+     * sourceWarningColumn() searches as before.
      *
      * @internal
      *
@@ -6070,12 +6074,15 @@ class BlockParser
             return $this->sourceWarningColumn($sourceLine, $marker, $fallback);
         }
         $offset = $this->tableCellSourceOffset($sourceLine, $fallback - 1);
-        $authored = $this->authoredMarker($this->sourceLines[$sourceLine] ?? '', $offset, $marker);
+        $authored = isset($this->tableCellFrame['searched'][$sourceLine]) || $offset < ($this->warningColumnCursors[$sourceLine] ?? 0)
+            ? null
+            : $this->authoredMarker($this->sourceLines[$sourceLine] ?? '', $offset, $marker);
         if ($authored === null) {
+            // Never move the cursor back; the rest of the line keeps the search.
+            $this->tableCellFrame['searched'][$sourceLine] = true;
+
             return $this->sourceWarningColumn($sourceLine, $marker, $fallback);
         }
-        // The marker is verified at the offset, so the search may restart there.
-        $this->warningColumnCursors[$sourceLine] = $offset;
 
         return $this->sourceWarningColumn($sourceLine, $authored, $offset + 1);
     }

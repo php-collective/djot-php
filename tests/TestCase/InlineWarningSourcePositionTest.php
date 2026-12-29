@@ -413,8 +413,9 @@ final class InlineWarningSourcePositionTest extends TestCase
         $parser = new class (collectWarnings: true) extends BlockParser {
             public function mapInCell(int $start, int $column): int
             {
-                $this->tableCellFrame ??= ['id' => 1, 'text' => '', 'starts' => [], 'walk' => [], 'claimed' => true];
+                $this->tableCellFrame ??= ['id' => 1, 'text' => '', 'starts' => [], 'walk' => [], 'claimed' => true, 'searched' => []];
                 $this->tableCellFrame['starts'][0] = [$start, 2];
+                $this->warningColumnCursors = [];
 
                 return $this->tableCellWarningColumn(1, 0, '', $column);
             }
@@ -648,6 +649,21 @@ final class InlineWarningSourcePositionTest extends TestCase
         $parser->parse("| a | :custom: [^m] |\n");
 
         $this->assertSame([16], array_map(static fn ($warning): int => $warning->getColumn(), $parser->getWarnings()));
+    }
+
+    public function testShortenedTextNeverMovesTheSearchBack(): void
+    {
+        $parser = new BlockParser(collectWarnings: true);
+        $inline = new class ($parser) extends InlineParser {
+            protected function parseInlines(Node $parent, string $text, int $origin = 0): void
+            {
+                parent::parseInlines($parent, str_replace(':xx: ', '', $text), $origin);
+            }
+        };
+        (new ReflectionProperty(BlockParser::class, 'inlineParser'))->setValue($parser, $inline);
+        $parser->parse("| a | :xx: [^m] [^m] |\n");
+
+        $this->assertSame([12, 17], array_map(static fn ($warning): int => $warning->getColumn(), $parser->getWarnings()));
     }
 
     public function testRepeatedTableCellTextUsesEachCellsColumn(): void
