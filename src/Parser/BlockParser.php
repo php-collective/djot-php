@@ -1645,7 +1645,7 @@ class BlockParser
 
         // Apply opener-line attributes (from `::: {#id .class key=value}` syntax)
         foreach ($openerAttributes as $name => $value) {
-            $div->setAttribute($name, $value);
+            $div->setAttribute((string)$name, $value);
         }
 
         // Apply the saved attributes to the div, merging classes instead of replacing
@@ -1656,7 +1656,7 @@ class BlockParser
                     $div->addClass($class);
                 }
             } else {
-                $div->setAttribute($name, $value);
+                $div->setAttribute((string)$name, $value);
             }
         }
         $parent->appendChild($div);
@@ -3083,7 +3083,7 @@ class BlockParser
             if (isset($itemInfo['attrs'])) {
                 /** @var string $markerAttrsRaw */
                 $markerAttrsRaw = $itemInfo['attrs'];
-                $itemAttributes = array_merge(AttributeParser::parseOrdered($markerAttrsRaw));
+                $itemAttributes = AttributeParser::parseOrdered($markerAttrsRaw);
             }
             $parseItemLinesAsBlocks = $markerLineSublistParsed;
             if (!$markerLineSublistParsed && $i < $count) {
@@ -3320,7 +3320,7 @@ class BlockParser
             // Apply attributes to list item
             if ($itemAttributes !== []) {
                 foreach ($itemAttributes as $key => $value) {
-                    $listItem->setAttribute($key, $value);
+                    $listItem->setAttribute((string)$key, $value);
                 }
             }
             if ($this->trackSourceLines && $listItemSourceLine >= 0 && $listItem->getAttribute('data-source-line') === null) {
@@ -3807,7 +3807,7 @@ class BlockParser
                 // Apply term attributes
                 if ($termData['attributes'] !== []) {
                     foreach ($termData['attributes'] as $key => $value) {
-                        $term->setAttribute($key, $value);
+                        $term->setAttribute((string)$key, $value);
                     }
                 }
                 if (
@@ -3976,7 +3976,7 @@ class BlockParser
                     // Apply definition attributes
                     if ($defAttributes !== []) {
                         foreach ($defAttributes as $key => $value) {
-                            $def->setAttribute($key, $value);
+                            $def->setAttribute((string)$key, $value);
                         }
                     }
                     $defSourceLine = $blockLineMap[0] ?? -1;
@@ -5310,8 +5310,8 @@ class BlockParser
 
             // Transfer attributes from blockquote to figure
             foreach ($lastChild->getAttributes() as $key => $value) {
-                $figure->setAttribute($key, $value);
-                $lastChild->removeAttribute($key);
+                $figure->setAttribute((string)$key, $value);
+                $lastChild->removeAttribute((string)$key);
             }
 
             // Create caption
@@ -5340,8 +5340,8 @@ class BlockParser
                 // Transfer attributes from image to figure
                 foreach ($image->getAttributes() as $key => $value) {
                     if ($key !== 'src' && $key !== 'alt' && $key !== 'title') {
-                        $figure->setAttribute($key, $value);
-                        $image->removeAttribute($key);
+                        $figure->setAttribute((string)$key, $value);
+                        $image->removeAttribute((string)$key);
                     }
                 }
 
@@ -5805,7 +5805,7 @@ class BlockParser
                 $target = $entry['node'];
                 $inlineAttributes = $target->getAttributes();
                 foreach ($inlineAttributes as $key => $value) {
-                    $target->removeAttribute($key);
+                    $target->removeAttribute((string)$key);
                 }
                 $target->setAttributes($entry['attributes']);
                 foreach ($inlineAttributes as $key => $value) {
@@ -5814,7 +5814,7 @@ class BlockParser
                             $target->addClass($class);
                         }
                     } else {
-                        $target->setAttribute($key, $value);
+                        $target->setAttribute((string)$key, $value);
                     }
                 }
             }

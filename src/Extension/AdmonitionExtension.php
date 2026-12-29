@@ -314,7 +314,7 @@ class AdmonitionExtension implements ExtensionInterface
             if (in_array($name, $excluded, true)) {
                 continue;
             }
-            $attrs .= ' ' . StringUtil::escapeHtml($name) . '="' . StringUtil::escapeHtml((string)$value) . '"';
+            $attrs .= ' ' . StringUtil::escapeHtml((string)$name) . '="' . StringUtil::escapeHtml((string)$value) . '"';
         }
 
         return $attrs;

@@ -1496,7 +1496,7 @@ class InlineParser
                         if ($key === 'class') {
                             $link->addClass((string)$value);
                         } else {
-                            $link->setAttribute($key, (string)$value);
+                            $link->setAttribute((string)$key, (string)$value);
                         }
                     }
 
@@ -1601,7 +1601,7 @@ class InlineParser
 
         // Transfer attributes from link to image
         foreach ($link->getAttributes() as $key => $value) {
-            $image->setAttribute($key, $value);
+            $image->setAttribute((string)$key, $value);
         }
 
         return [

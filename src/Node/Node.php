@@ -222,7 +222,8 @@ abstract class Node
      */
     public function setAttributes(array $attributes): void
     {
-        $this->attributes = array_merge($this->attributes, $attributes);
+        // array_replace() keeps numeric names, which array_merge() would renumber.
+        $this->attributes = array_replace($this->attributes, $attributes);
         if (isset($attributes['class'])) {
             if (self::$classMemberships !== null) {
                 unset(self::$classMemberships[$this]);

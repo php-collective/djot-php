@@ -1285,7 +1285,7 @@ class HtmlRenderer implements RendererInterface
         // Preserve source order of attributes (matching JS reference implementation)
         $html = '';
         foreach ($attrs as $key => $value) {
-            $html .= ' ' . $this->escape($key) . '="' . $this->escapeAttribute($value) . '"';
+            $html .= ' ' . $this->escape((string)$key) . '="' . $this->escapeAttribute($value) . '"';
         }
 
         return $html;
