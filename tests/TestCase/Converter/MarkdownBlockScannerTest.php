@@ -25,7 +25,7 @@ class MarkdownBlockScannerTest extends TestCase
         ];
         $scans = (new MarkdownBlockScanner())->scan(explode("\n", $markdown));
 
-        $this->assertSame($kinds, implode('', array_map(fn (array $scan): string => $letters[$scan['kind']], $scans)));
+        $this->assertSame($kinds, implode('', array_map(fn (string $kind): string => $letters[$kind], $scans['kind'])));
     }
 
     /**
@@ -70,7 +70,7 @@ class MarkdownBlockScannerTest extends TestCase
     {
         $scans = (new MarkdownBlockScanner())->scan(explode("\n", $line));
 
-        $this->assertSame($expected, implode("\n", array_column($scans, 'line')));
+        $this->assertSame($expected, implode("\n", $scans['line']));
     }
 
     /**
@@ -100,10 +100,10 @@ class MarkdownBlockScannerTest extends TestCase
     {
         $scans = (new MarkdownBlockScanner())->scan(['> q', '> ```', '> x', '> ```', '- a', '- ```']);
 
-        $this->assertSame('>', $scans[1]['separator']);
-        $this->assertNull($scans[5]['separator']);
-        $this->assertTrue((new MarkdownBlockScanner())->scan(['```'])[0]['top']);
-        $this->assertFalse($scans[1]['top']);
+        $this->assertSame('>', $scans['separator'][1]);
+        $this->assertNull($scans['separator'][5]);
+        $this->assertTrue((new MarkdownBlockScanner())->scan(['```'])['top'][0]);
+        $this->assertFalse($scans['top'][1]);
     }
 
     public function testVeryLongFenceSwitchesCharacter(): void
@@ -111,8 +111,26 @@ class MarkdownBlockScannerTest extends TestCase
         $fence = str_repeat('`', 70000);
         $scans = (new MarkdownBlockScanner())->scan([$fence, '    ' . $fence, $fence]);
 
-        $this->assertSame('~~~', $scans[0]['line']);
-        $this->assertSame('    ' . $fence, $scans[1]['line']);
-        $this->assertSame('~~~', $scans[2]['line']);
+        $this->assertSame('~~~', $scans['line'][0]);
+        $this->assertSame('    ' . $fence, $scans['line'][1]);
+        $this->assertSame('~~~', $scans['line'][2]);
+    }
+
+    public function testNestedPrefixesScaleLinearly(): void
+    {
+        $time = function (int $depth): float {
+            $lines = [str_repeat('   > ', $depth) . 'x', str_repeat('   > ', $depth) . '    code'];
+            $best = INF;
+            for ($i = 0; $i < 3; $i++) {
+                $start = hrtime(true);
+                (new MarkdownBlockScanner())->scan($lines);
+                $best = min($best, hrtime(true) - $start);
+            }
+
+            return $best;
+        };
+
+        // Four times the depth: linear work takes about four times as long, quadratic sixteen.
+        $this->assertLessThan(8, $time(40000) / max(1, $time(10000)));
     }
 }

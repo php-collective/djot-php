@@ -25,7 +25,7 @@ class MarkdownToDjot
     protected array $referenceLabels = [];
 
     /**
-     * @var array{string, list<array{kind: string, top: bool, line: string, separator: string|null, closer: string|null, quoted: bool, continued: bool}>}|null
+     * @var array{string, array{kind: array<int, string>, top: array<int, bool>, line: array<int, string>, separator: array<int, string|null>, closer: array<int, string|null>, quoted: array<int, bool>, continued: array<int, bool>}}|null
      */
     private ?array $scanned = null;
 
@@ -51,7 +51,15 @@ class MarkdownToDjot
         for ($i = 0; $i < $lineCount; $i++) {
             $line = $lines[$i];
             $trimmed = trim($line);
-            $scan = $scans[$i];
+            $scan = [
+                'kind' => $scans['kind'][$i],
+                'top' => $scans['top'][$i],
+                'line' => $scans['line'][$i],
+                'separator' => $scans['separator'][$i],
+                'closer' => $scans['closer'][$i],
+                'quoted' => $scans['quoted'][$i],
+                'continued' => $scans['continued'][$i],
+            ];
             if ($scan['top'] || $scan['kind'] === MarkdownBlockScanner::TEXT || $scan['kind'] === MarkdownBlockScanner::OPEN) {
                 $line = $scan['line'];
                 $trimmed = trim($line);
@@ -483,7 +491,7 @@ class MarkdownToDjot
     /**
      * Block scan of a document, kept for the document converted last.
      *
-     * @return list<array{kind: string, top: bool, line: string, separator: string|null, closer: string|null, quoted: bool, continued: bool}>
+     * @return array{kind: array<int, string>, top: array<int, bool>, line: array<int, string>, separator: array<int, string|null>, closer: array<int, string|null>, quoted: array<int, bool>, continued: array<int, bool>}
      */
     private function scan(string $markdown): array
     {
@@ -500,7 +508,7 @@ class MarkdownToDjot
         $lines = explode("\n", $markdown);
         $scans = $this->scan($markdown);
         foreach ($lines as $i => $line) {
-            $kind = $scans[$i]['kind'] ?? MarkdownBlockScanner::TEXT;
+            $kind = $scans['kind'][$i] ?? MarkdownBlockScanner::TEXT;
             if ($kind !== MarkdownBlockScanner::TEXT) {
                 continue;
             }
