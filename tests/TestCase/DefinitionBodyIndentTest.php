@@ -628,6 +628,28 @@ class DefinitionBodyIndentTest extends TestCase
         $this->assertStringContainsString("<dd id=\"d\">\n<p>intro</p>\n</dd>", $html);
     }
 
+    #[DataProvider('openBlockAtTheNestingLimitProvider')]
+    public function testAttributeLineInAnOpenBlockAtTheNestingLimit(string $opener): void
+    {
+        $quotes = str_repeat('> ', 199);
+        $html = (new DjotConverter())->convert(
+            $quotes . ": t\n" . $quotes . "\n" . $quotes . '  ' . $opener . "\n" . $quotes . "  {#d}\n",
+        );
+
+        $this->assertStringContainsString("<dd>\n<p>{$opener}\n", $html);
+    }
+
+    /**
+     * @return array<string, array{string}>
+     */
+    public static function openBlockAtTheNestingLimitProvider(): array
+    {
+        return [
+            'unclosed fence' => ['~~~'],
+            'unclosed comment' => ['%%%'],
+        ];
+    }
+
     /**
      * @return array<string, array{string}> PHP appended to each nested term line.
      */

@@ -825,7 +825,7 @@ class BlockParser
             // The description's own attribute line still applies to its dd.
             if (
                 $body !== null && $body['last'] !== null && $body['depth'] === $this->nestingDepth + 1
-                && $lines === $body['lines']
+                && $lines === $body['lines'] && !$this->endsInOpenFenceOrComment(array_slice($lines, 0, $body['last']))
             ) {
                 $this->definitionBody['trailing'] = true;
                 $lines = array_slice($lines, 0, $body['last']);
@@ -851,6 +851,29 @@ class BlockParser
             $this->pendingAttributes = [];
             $this->pendingAttributeSourceLines = [];
         }
+    }
+
+    /**
+     * Whether $lines leave a code fence or fenced comment open.
+     *
+     * @param array<string> $lines
+     */
+    private function endsInOpenFenceOrComment(array $lines): bool
+    {
+        $state = [
+            'inFence' => false,
+            'fenceChar' => '',
+            'fenceLength' => 0,
+            'inComment' => false,
+            'commentLength' => 0,
+            'paragraphOpen' => false,
+            'headingOpen' => false,
+        ];
+        foreach ($lines as $line) {
+            $this->trackBlockQuoteLazyState($line, $state);
+        }
+
+        return $state['inFence'] || $state['inComment'];
     }
 
     /**
