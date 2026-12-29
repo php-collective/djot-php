@@ -1134,7 +1134,7 @@ class BlockParser
     {
         if (!isset($cache[$lead])) {
             // A probe keeps a copy per indent width; past its byte budget the lazy-line tracker decides.
-            if ($this->continuationLines !== null && !$this->spendLazyProbeBytes(array_sum(array_map('strlen', $lines)))) {
+            if ($this->continuationLines !== null && !$this->spendLazyProbeBytes(array_sum(array_map('strlen', $lines)) + count($lines))) {
                 throw new UnderflowException('Lazy-line probe budget spent');
             }
             $cache[$lead] = array_map(
@@ -2779,6 +2779,50 @@ class BlockParser
     }
 
     /**
+     * Take the padding parseListItemBody() will add to an item body from the probe byte budget,
+     * less what earlier calls for the body took; false once the budget is spent.
+     *
+     * @param array<string> $bodyLines
+     * @param array<bool> $bodyRaw
+     * @param int $contentIndent
+     * @param array<string> $subLines
+     * @param array<string|null> $subRaw
+     * @param int $charged Padding bytes of the body already taken.
+     */
+    private function chargeItemPadding(array $bodyLines, array $bodyRaw, int $contentIndent, array $subLines, array $subRaw, int &$charged): bool
+    {
+        $strip = $contentIndent;
+        $padded = 0;
+        foreach ($bodyLines as $index => $line) {
+            if ($bodyRaw[$index] ?? false) {
+                if (!IndentationHelper::isBlankLine($line)) {
+                    $strip = min($strip, IndentationHelper::getLeadingSpaces($line));
+                }
+            } elseif ($line !== '') {
+                $padded++;
+            }
+        }
+        foreach ($subLines as $index => $line) {
+            $rawLine = $subRaw[$index] ?? null;
+            if ($rawLine !== null) {
+                if (!IndentationHelper::isBlankLine($rawLine)) {
+                    $strip = min($strip, IndentationHelper::getLeadingSpaces($rawLine));
+                }
+            } elseif ($line !== '') {
+                $padded++;
+            }
+        }
+        $cost = ($contentIndent - $strip) * $padded;
+        if ($cost <= $charged) {
+            return true;
+        }
+        $spend = $cost - $charged;
+        $charged = $cost;
+
+        return $this->spendLazyProbeBytes($spend);
+    }
+
+    /**
      * The first lazy-looking line of an item's nested lines that the item's body parse does not
      * continue a paragraph with, as an index into $subLines. The body is shifted the way
      * parseListItemBody() shifts it, blocks before the nested lines included.
@@ -3035,6 +3079,8 @@ class BlockParser
         // Per body line: true when it still carries its source indentation.
         $bodyRaw = [];
         $bodyContentIndent = 0;
+        // Padding bytes of the item body already taken from the probe byte budget.
+        $bodyPaddingCharged = 0;
 
         while ($i < $count) {
             $currentLine = $lines[$i];
@@ -3164,6 +3210,14 @@ class BlockParser
                     if ($lazyCut === null && $lazyCandidates !== []) {
                         $lazyCut = $this->itemLazyCut($bodyLines, $bodyRaw, $bodyContentIndent, $subLines, $subRaw, $lazyCandidates, $trackerCuts, $lazyCharged);
                     }
+                    // Lines a probe keeps past the tracker's first cut can lower the body's least
+                    // indent, which pads every earlier line again; past the budget the tracker decides.
+                    if ($trackerCuts !== [] && ($lazyCut === null || $lazyCut > min(array_keys($trackerCuts)))) {
+                        $kept = $lazyCut ?? count($subLines);
+                        if (!$this->chargeItemPadding($bodyLines, $bodyRaw, $bodyContentIndent, array_slice($subLines, 0, $kept), array_slice($subRaw, 0, $kept), $bodyPaddingCharged)) {
+                            $lazyCut = min(array_keys($trackerCuts));
+                        }
+                    }
                     if ($lazyCut !== null) {
                         $i = $lazyCandidates[$lazyCut] ?? $trackerCuts[$lazyCut];
                         array_splice($subLines, $lazyCut);
@@ -3282,6 +3336,7 @@ class BlockParser
             }
             $contentIndent = $baseIndent + $markerWidth;
             $bodyContentIndent = $contentIndent;
+            $bodyPaddingCharged = 0;
             // A sublist opened on the marker line keeps its source column (past a
             // task box or extra spaces), which decides what the lines below continue.
             $contentColumn = $baseIndent + strlen($trimmedLine) - strlen($itemContent);

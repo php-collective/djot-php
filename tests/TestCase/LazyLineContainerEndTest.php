@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Djot\Test\TestCase;
 
+use Closure;
 use Djot\DjotConverter;
 use Djot\Extension\LineBlockDivExtension;
 use Djot\Node\Document;
@@ -390,6 +391,62 @@ class LazyLineContainerEndTest extends TestCase
         $probed = $cpu(new BlockParser());
 
         $this->assertLessThan(1.6, $probed / $tracker, "tracker only: {$tracker}s, with probes: {$probed}s");
+    }
+
+    /**
+     * @return array<string, array{\Closure(int): string, int, int}>
+     */
+    public static function probeMemoryProvider(): array
+    {
+        return [
+            // A line kept past the tracker's cut lowers the body's least indent, so every
+            // heading line is padded to the wide marker's column again.
+            'item body padded again' => [
+                fn (int $n): string => '1.' . str_repeat(' ', $n) . "# h\n" . str_repeat("c\n", $n) . "\n"
+                    . str_repeat(' ', $n + 3) . "[r]: url\n" . str_repeat(' ', $n + 5) . "- z\noutside\n  final\n",
+                1000,
+                4000,
+            ],
+            // Each table row width copies a probe view made mostly of blank lines.
+            'blank lines copied per indent width' => [
+                function (int $n): string {
+                    $rows = '';
+                    for ($width = 3; $width < 43; $width++) {
+                        $rows .= str_repeat(' ', $width) . "| a |\n" . str_repeat(' ', $width) . "---\n";
+                    }
+
+                    return "- x\n\n  ~~~\n" . str_repeat("\n", $n) . "  ~~~\n  para\nlazy\n\n  ~~~\nrejected\n  ~~~\n" . $rows . "late\n";
+                },
+                16000,
+                64000,
+            ],
+        ];
+    }
+
+    /**
+     * @param \Closure(int): string $djot
+     * @param int $small
+     * @param int $large
+     */
+    #[DataProvider('probeMemoryProvider')]
+    public function testProbeMemoryStaysWithinTrackerMemory(Closure $djot, int $small, int $large): void
+    {
+        $memory = function (string $input, BlockParser $parser): int {
+            gc_collect_cycles();
+            memory_reset_peak_usage();
+            $before = memory_get_usage();
+            (new DjotConverter(parser: $parser))->convert($input);
+
+            return memory_get_peak_usage() - $before;
+        };
+        $memory($djot(10), new BlockParser());
+        foreach ([$small, $large] as $size) {
+            // A subclass skips the probe, so the tracker alone decides.
+            $tracker = $memory($djot($size), new class extends BlockParser {
+            });
+            $probed = $memory($djot($size), new BlockParser());
+            $this->assertLessThan(2, $probed / $tracker, "size $size: {$tracker} bytes with the tracker only, {$probed} with the probe");
+        }
     }
 
     public function testParserSubclassKeepsTrackerAnswer(): void
