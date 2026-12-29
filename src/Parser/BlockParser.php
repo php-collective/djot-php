@@ -910,9 +910,10 @@ class BlockParser
             // "Indentation is only significant for list item or footnote
             // nesting"), so parse these openers on the lines shifted left.
             if ($lead > 0 && str_contains('#>|:^[', $marker)) {
-                $view = $this->dedentedLines($lines, $lead, $dedented);
+                // A heading reads its own indentation, so it needs no shifted copy of the lines.
+                $view = $marker === '#' ? $lines : $this->dedentedLines($lines, $lead, $dedented);
                 $consumed = match ($marker) {
-                    '#' => $this->tryParseHeading($parent, $view, $i),
+                    '#' => $this->tryParseHeading($parent, $lines, $i),
                     '>' => $this->tryParseBlockQuote($parent, $view, $i, $lineMap),
                     '|' => $this->tryParseTable($parent, $view, $i),
                     ':' => $this->tryParseList($parent, $view, $i, $lineMap),
@@ -1670,11 +1671,9 @@ class BlockParser
      */
     protected function tryParseHeading(Node $parent, array $lines, int $start): ?int
     {
-        $line = $lines[$start];
-
-        // Fast early exit: headings start with # (possibly after up to 3 spaces)
-        $trimmed = ltrim($line, ' ');
-        if (!isset($trimmed[0]) || $trimmed[0] !== '#') {
+        // Space indentation before a heading is insignificant.
+        $line = ltrim($lines[$start], ' ');
+        if (!isset($line[0]) || $line[0] !== '#') {
             return null;
         }
 
@@ -1703,7 +1702,7 @@ class BlockParser
             // A repeated marker of the same level continues the heading.
             // e.g., "# Heading\n# more" becomes "Heading\nmore" for a level-1 heading.
             // A bare marker line ("#") continues the heading but contributes no content.
-            if (preg_match('/^[ ]{0,3}#{' . $level . '}(?:[ \t]+(.*))?[ ]*$/', $nextLine, $contMatch)) {
+            if (preg_match('/^[ ]*#{' . $level . '}(?:[ \t]+(.*))?[ ]*$/', $nextLine, $contMatch)) {
                 $contContent = trim($contMatch[1] ?? '');
                 if ($contContent !== '') {
                     if ($content !== '') {
@@ -1713,15 +1712,15 @@ class BlockParser
                     $contentLines[] = $i;
                 }
                 $i++;
-            } elseif (preg_match('/^[ ]{0,3}#{1,6}(?:[ \t]|$)/', $nextLine)) {
+            } elseif (preg_match('/^[ ]*#{1,6}(?:[ \t]|$)/', $nextLine)) {
                 // Different level heading marker (or empty heading) starts a new heading
                 break;
             } elseif (!$this->startsHeadingBlock($nextLine)) {
-                // "Lazy" continuation - plain text continues the heading
+                // "Lazy" continuation - plain text continues the heading, without its indent
                 if ($content !== '') {
                     $content .= "\n";
                 }
-                $content .= $nextLine;
+                $content .= ltrim($nextLine, " \t");
                 $contentLines[] = $i;
                 $i++;
             } else {
@@ -1731,6 +1730,10 @@ class BlockParser
 
         $heading = new Heading($level);
         $inlineLineMap = $this->blockInlineLineMap($contentLines);
+        if ($inlineLineMap === null && $this->blockLineMap === null && $this->collectWarnings && $contentLines !== []) {
+            // Bare marker lines add no content, so the content lines need not be consecutive.
+            $inlineLineMap = array_map(fn (int $line): int => $line + $this->lineOffset, $contentLines);
+        }
         $this->inlineParser->parse($heading, trim($content), $inlineLineMap[0] ?? $start, $inlineLineMap);
         $this->applyPendingAttributes($heading);
         $parent->appendChild($heading);
@@ -3795,6 +3798,10 @@ class BlockParser
                 $termLines = $termData['lines'];
                 if ($termLines !== []) {
                     $termMap = $lineMap !== null && ($termData['map'][0] ?? -1) >= 0 ? $termData['map'] : null;
+                    if ($lineMap === null && $this->collectWarnings) {
+                        // At document level the map holds local indexes; later terms do not start at the list start.
+                        $termMap = array_map(fn (int $line): int => $line + $this->lineOffset, $termData['map'] ?? []) ?: null;
+                    }
                     $this->inlineParser->parse($term, rtrim(implode("\n", $termLines), ' '), $termMap[0] ?? $start, $termMap);
                 }
                 // Apply term attributes
