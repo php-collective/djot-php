@@ -111,16 +111,6 @@ class MarkdownRenderer implements RendererInterface
     private bool $codeFollowsCode = false;
 
     /**
-     * Inside raw HTML text, which gets HTML escaping, so `&` needs no Markdown escape.
-     */
-    private bool $inRawHtml = false;
-
-    /**
-     * Link text has an escape somewhere, so a URL in it must not be autolinked from the raw source.
-     */
-    private bool $guardLinkText = false;
-
-    /**
      * Bytes of titles taken from the title attribute; a reference definition repeats its title at every use.
      */
     private int $attributeTitleBytes = 0;
@@ -161,8 +151,8 @@ class MarkdownRenderer implements RendererInterface
         $outer = [
             $this->siblingBoundaries, $this->footnoteLabels, $this->linkDepth, $this->atLineStart,
             $this->precedingListMarker, $this->renderedListMarker, $this->endsWithCode,
-            $this->codeFollowsCode, $this->listDepth, $this->inBlockQuote, $this->inRawHtml,
-            $this->guardLinkText, $this->attributeTitleBytes, $this->attributeTitleBudget,
+            $this->codeFollowsCode, $this->listDepth, $this->inBlockQuote,
+            $this->attributeTitleBytes, $this->attributeTitleBudget,
         ];
         $this->siblingBoundaries = new WeakMap();
         $this->footnoteLabels = $this->mapFootnoteLabels($document);
@@ -174,8 +164,6 @@ class MarkdownRenderer implements RendererInterface
         $this->codeFollowsCode = false;
         $this->listDepth = 0;
         $this->inBlockQuote = false;
-        $this->inRawHtml = false;
-        $this->guardLinkText = false;
         $this->attributeTitleBytes = 0;
         // The same bound as abbreviation expansion.
         $this->attributeTitleBudget = max(self::ABBREVIATION_BUDGET_BASE, self::ABBREVIATION_BUDGET_FACTOR * $document->getSourceLength());
@@ -186,8 +174,8 @@ class MarkdownRenderer implements RendererInterface
             [
                 $this->siblingBoundaries, $this->footnoteLabels, $this->linkDepth, $this->atLineStart,
                 $this->precedingListMarker, $this->renderedListMarker, $this->endsWithCode,
-                $this->codeFollowsCode, $this->listDepth, $this->inBlockQuote, $this->inRawHtml,
-                $this->guardLinkText, $this->attributeTitleBytes, $this->attributeTitleBudget,
+                $this->codeFollowsCode, $this->listDepth, $this->inBlockQuote,
+                $this->attributeTitleBytes, $this->attributeTitleBudget,
             ] = $outer;
         }
 
@@ -277,9 +265,7 @@ class MarkdownRenderer implements RendererInterface
             $node instanceof Math => $this->renderMath($node),
             $node instanceof Symbol => ':' . $node->getName() . ':',
             // A reference without a note is escaped, so no note label can capture it.
-            $node instanceof FootnoteRef => isset($this->footnoteLabels[$node->getLabel()])
-                ? '[^' . $this->footnoteLabel($node->getLabel()) . ']'
-                : '\\[^' . $this->escapeText($node->getLabel()) . '\\]',
+            $node instanceof FootnoteRef => '[^' . $this->footnoteLabel($node->getLabel()) . ']',
             $node instanceof RawInline => $this->renderRawInline($node),
             default => $this->renderChildren($node),
         };
@@ -649,6 +635,20 @@ class MarkdownRenderer implements RendererInterface
      *
      * @return array<string, string>
      */
+
+    /**
+     * GFM's case fold for comparing labels. Besides ASCII, only these characters fold to ASCII,
+     * which is all a generated `[A-Za-z0-9_-]` label can collide with.
+     */
+    private function foldFootnoteLabel(string $label): string
+    {
+        return strtolower(str_replace(
+            ['ß', 'ẞ', 'ſ', "\u{212A}", 'ﬀ', 'ﬁ', 'ﬂ', 'ﬃ', 'ﬄ', 'ﬅ', 'ﬆ'],
+            ['ss', 'ss', 's', 'k', 'ff', 'fi', 'fl', 'ffi', 'ffl', 'st', 'st'],
+            $label,
+        ));
+    }
+
     protected function mapFootnoteLabels(Document $document): array
     {
         $labels = [];
@@ -667,10 +667,14 @@ class MarkdownRenderer implements RendererInterface
             }
         }
 
-        // Only notes get a label; a reference without one is written escaped.
-        $labels = array_intersect_key($labels, $defined);
         $map = [];
         $used = [];
+        // A reference without a note stays literal, and no renamed note may take a label GFM folds it to.
+        foreach (array_keys(array_diff_key($labels, $defined)) as $label) {
+            $label = (string)$label;
+            $map[$label] = $label;
+            $used[$this->foldFootnoteLabel($label)] = true;
+        }
         foreach (array_keys($labels) as $label) {
             $label = (string)$label;
             if (isset($map[$label])) {
@@ -918,15 +922,11 @@ class MarkdownRenderer implements RendererInterface
 
     protected function renderLink(Link $node): string
     {
-        $outerGuard = $this->guardLinkText;
-        $plain = '';
-        $this->guardLinkText = $this->hasEscapedText($node, $plain) && preg_match('/:\/\/|www\./i', $plain) === 1;
         $this->linkDepth++;
         try {
             $text = $this->renderChildren($node);
         } finally {
             $this->linkDepth--;
-            $this->guardLinkText = $outerGuard;
         }
         $url = UrlSafety::sanitize($node->getDestination() ?? '');
 
@@ -940,25 +940,6 @@ class MarkdownRenderer implements RendererInterface
         }
 
         return '[' . $text . '](' . $this->destination($url, $this->title($node)) . ')';
-    }
-
-    /**
-     * Whether any text in the link gets a Markdown escape when rendered; collects the plain text on the way.
-     */
-    protected function hasEscapedText(Node $node, string &$plain): bool
-    {
-        $escaped = false;
-        foreach ($node->getChildren() as $child) {
-            if ($child instanceof Text || $child instanceof EscapedText) {
-                $plain .= $child->getContent();
-                $escaped = $escaped || $child instanceof EscapedText
-                    || $this->escapeCharacters($child->getContent()) !== $child->getContent();
-            } elseif ($this->hasEscapedText($child, $plain)) {
-                $escaped = true;
-            }
-        }
-
-        return $escaped;
     }
 
     /**
@@ -999,15 +980,15 @@ class MarkdownRenderer implements RendererInterface
             $url = '<' . str_replace(['\\', '<', '>'], ['\\\\', '\\<', '\\>'], $url) . '>';
         }
         // CommonMark decodes character references in both, so a literal one keeps its `&` as `&amp;`.
-        $url = preg_replace('/&(?=#?[A-Za-z0-9]+;)/', '&amp;', $url) ?? $url;
+        $url = str_replace("\t", '&#9;', preg_replace('/&(?=#?[A-Za-z0-9]+;)/', '&amp;', $url) ?? $url);
         if ($title === null) {
             return $url;
         }
         $title = str_replace(['\\', '"'], ['\\\\', '\\"'], $title);
         $title = preg_replace('/&(?=#?[A-Za-z0-9]+;)/', '&amp;', $title) ?? $title;
 
-        // A line break would let the next line start a block, so it goes in as a reference.
-        return $url . ' "' . str_replace("\n", '&#10;', $title) . '"';
+        // A line break would let the next line start a block, so it and a tab go in as references.
+        return $url . ' "' . str_replace(["\n", "\t"], ['&#10;', '&#9;'], $title) . '"';
     }
 
     protected function renderSuperscript(Superscript $node): string
@@ -1122,13 +1103,7 @@ class MarkdownRenderer implements RendererInterface
         // and the text (element content) need HTML escaping, NOT Markdown text
         // escaping: a `"` in the title or a `<` in the text would otherwise
         // break the tag / be misparsed as markup downstream.
-        $outerRawHtml = $this->inRawHtml;
-        $this->inRawHtml = true;
-        try {
-            $text = htmlspecialchars($this->renderChildren($node), ENT_QUOTES, 'UTF-8');
-        } finally {
-            $this->inRawHtml = $outerRawHtml;
-        }
+        $text = htmlspecialchars($this->renderChildren($node), ENT_QUOTES, 'UTF-8');
         $title = htmlspecialchars($node->getTitle(), ENT_QUOTES, 'UTF-8');
 
         return '<abbr title="' . $title . '">' . $text . '</abbr>';
@@ -1141,31 +1116,19 @@ class MarkdownRenderer implements RendererInterface
      */
     protected function escapeLinkText(string $text): string
     {
-        $escaped = $this->escapeCharacters($text);
-        if (!$this->guardLinkText) {
-            return $escaped;
+        $escaped = $this->escapeText($text);
+        if ($escaped === $text) {
+            return $text;
         }
 
-        // The URL may span several text nodes, so every `:` and `.` in the link text is escaped.
-        return str_replace([':', '.'], ['\\:', '\\.'], $escaped);
+        return preg_replace('/(?<=[A-Za-z0-9]):(?=\/\/)/', '\\:', $escaped) ?? $escaped;
     }
 
     protected function escapeText(string $text): string
     {
-        $escaped = $this->escapeCharacters($text);
-
-        // Djot keeps a bare URL or address as text, GFM would autolink it.
-        return preg_replace(
-            ['/(?<=[A-Za-z0-9]):(?=\/\/)/', '/(?<![A-Za-z0-9])(www)\./i', '/(?<=[A-Za-z0-9._+-])@(?=[A-Za-z0-9_-]+\.)/'],
-            ['\\:', '$1\\.', '\\@'],
-            $escaped,
-        ) ?? $escaped;
-    }
-
-    private function escapeCharacters(string $text): string
-    {
-        $pattern = $this->inRawHtml ? '/([\\\\`*_\[\]#~])/' : '/([\\\\`*_\[\]#~]|&(?=[A-Za-z][A-Za-z0-9]*;))/';
-        $escaped = preg_replace($pattern, '\\\\$1', $text) ?? $text;
+        // Escape special Markdown characters in text
+        // But be careful not to over-escape
+        $escaped = preg_replace('/([\\\\`*_\[\]#~])/', '\\\\$1', $text) ?? $text;
 
         return preg_replace('/<(?=[A-Za-z\/!?])/', '\\\\<', $escaped) ?? $escaped;
     }

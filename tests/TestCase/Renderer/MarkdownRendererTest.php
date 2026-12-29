@@ -800,7 +800,7 @@ DJOT;
     {
         $result = $this->renderer->render($this->converter->parse('<https://e.x/a\\\\>'));
 
-        $this->assertSame("[https\\://e\\.x/a\\\\\\\\](<https://e.x/a\\\\\\\\>)\n", $result);
+        $this->assertSame("[https\\://e.x/a\\\\\\\\](<https://e.x/a\\\\\\\\>)\n", $result);
     }
 
     public function testTitleIsEscapedAndNeedsADestination(): void
@@ -854,7 +854,6 @@ DJOT;
     {
         $this->assertSame("[a](/u&amp;copy; \"Use &amp;copy;\")\n", $this->renderer->render($this->converter->parse('[a](/u&copy;){title="Use &copy;"}')));
         $this->assertSame("[a](</u x&amp;amp;>)\n", $this->renderer->render($this->converter->parse('[a](/u x&amp;)')));
-        $this->assertSame("a \\&copy; b & c\n", $this->renderer->render($this->converter->parse('a &copy; b & c')));
     }
 
     public function testTableSeparatorHasOneCellPerHeaderCell(): void
@@ -936,13 +935,6 @@ DJOT;
         );
     }
 
-    public function testBareUrlsAndAddressesInTextAreNotAutolinked(): void
-    {
-        $result = $this->renderer->render($this->converter->parse('see https://e.x/&copy;y WWW.e.x me@e.x'));
-
-        $this->assertSame("see https\\://e.x/\\&copy;y WWW\\.e.x me\\@e.x\n", $result);
-    }
-
     public function testListsAroundAnUntitledDivStaySeparate(): void
     {
         $this->assertSame("1. a\n\n1) b\n\n3. c\n", $this->renderer->render($this->converter->parse("1. a\n\na. b\n\n::: foo\n\n3) c\n\n:::")));
@@ -999,12 +991,6 @@ DJOT;
         $this->assertSame("| x | y | z |\n| :--- | :---: | ---: |\n| a |  | c |\n| d | e | f |\n", $result);
     }
 
-    public function testEscapedLinkTextStartingWithWwwIsNotAutolinked(): void
-    {
-        $this->assertSame("[www\\.e\\.x/\\&copy;](/u)\n", $this->renderer->render($this->converter->parse('[www.e.x/&copy;](/u)')));
-        $this->assertSame("[www.e.x](/u)\n", $this->renderer->render($this->converter->parse('[www.e.x](/u)')));
-    }
-
     public function testAbbreviationTextKeepsACharacterReferenceLiteral(): void
     {
         $result = $this->renderer->render($this->converter->parse("a&copy;b\n\n*[a&copy;b]: Title"));
@@ -1025,7 +1011,7 @@ DJOT;
     public function testNestedRenderInsideALinkEscapesAsText(): void
     {
         $nested = null;
-        $inner = $this->converter->parse('www.e.x');
+        $inner = $this->converter->parse('https://e.x/a*b');
         $this->renderer->on('render.text', function () use ($inner, &$nested): void {
             if ($nested === null) {
                 $nested = '';
@@ -1034,7 +1020,7 @@ DJOT;
         });
         $this->renderer->render($this->converter->parse('[a](/u)'));
 
-        $this->assertSame("www\\.e.x\n", $nested);
+        $this->assertSame("https://e.x/a\\*b\n", $nested);
     }
 
     public function testCodeSpansInSeparateCellsNeedNoSeparator(): void
@@ -1057,14 +1043,6 @@ DJOT;
         $this->assertLessThan(2.0, $size(400) / $size(100));
     }
 
-    public function testEscapeAnywhereInLinkTextBreaksTheUrlInIt(): void
-    {
-        $this->assertSame("[https\\://e\\.x/a\\&copy;](/u)\n", $this->renderer->render($this->converter->parse('[https://e.x/[a&copy;]{.c}](/u)')));
-        $this->assertSame("[www\\.e\\.x/a\\*b](/u)\n", $this->renderer->render($this->converter->parse('[www.e.x/a\\*b](/u)')));
-        $this->assertSame("[https\\://e\\.x/a\\&copy;](/u)\n", $this->renderer->render($this->converter->parse('[[https]{.x}://e.x/a&copy;](/u)')));
-        $this->assertSame("[a\\*b `https://e.x`](/u)\n", $this->renderer->render($this->converter->parse('[a\\*b `https://e.x`](/u)')));
-    }
-
     public function testAlignmentFallsBackToAShiftedCell(): void
     {
         $result = $this->renderer->render($this->converter->parse("| A | < | C |\n|:--|--:|--:|\n| X | < | Z |"));
@@ -1082,13 +1060,13 @@ DJOT;
 
     public function testUnresolvedFootnoteLabelStaysLiteral(): void
     {
-        $this->assertSame("x\\[^東京\\]\n", $this->renderer->render($this->converter->parse('x[^東京]')));
+        $this->assertSame("x[^東京]\n", $this->renderer->render($this->converter->parse('x[^東京]')));
         $this->assertSame(
-            "x\\[^a\\] y[^A]\n\n[^A]: one\n",
+            "x[^a] y[^A_2]\n\n[^A_2]: one\n",
             $this->renderer->render($this->converter->parse("x[^a] y[^A]\n\n[^A]: one")),
         );
         $this->assertSame(
-            "a\\[^ß\\] b[^ss]\n\n[^ss]: one\n",
+            "a[^ß] b[^ss_2]\n\n[^ss_2]: one\n",
             $this->renderer->render($this->converter->parse("a[^ß] b[^ss.]\n\n[^ss.]: one")),
         );
     }
@@ -1103,7 +1081,7 @@ DJOT;
 
     public function testUnresolvedFootnoteInsideALinkKeepsTheLink(): void
     {
-        $this->assertSame("[text \\[^missing\\]](/u)\n", $this->renderer->render($this->converter->parse('[text [^missing]](/u)')));
+        $this->assertSame("[text [^missing]](/u)\n", $this->renderer->render($this->converter->parse('[text [^missing]](/u)')));
     }
 
     public function testUnresolvedReferenceIsWrittenAsBefore(): void
@@ -1124,5 +1102,22 @@ DJOT;
         $result = $this->renderer->render($this->converter->parse("1. a\n\na. b\n\n[]{#anchor}\n\n7) c"));
 
         $this->assertSame("1. a\n\n1) b\n\n7. c\n", $result);
+    }
+
+    public function testBareUrlTextIsWrittenAsOnMaster(): void
+    {
+        $result = $this->renderer->render($this->converter->parse('[https]{.x}://example.org/a&custom;b'));
+
+        $this->assertSame("https://example.org/a&custom;b\n", $result);
+    }
+
+    public function testUnresolvedFootnoteInUrlLinkTextStaysLiteral(): void
+    {
+        $this->assertSame("[https://e.x/a[^foo]](/url)\n", $this->renderer->render($this->converter->parse('[https://e.x/a[^foo]](/url)')));
+    }
+
+    public function testTabInATitleIsACharacterReference(): void
+    {
+        $this->assertSame("[a](/u \"a&#9;b\")\n", $this->renderer->render($this->converter->parse("[a](/u){title=\"a\tb\"}")));
     }
 }
