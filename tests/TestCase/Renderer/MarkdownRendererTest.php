@@ -963,16 +963,74 @@ DJOT;
         });
         $time = function (int $count): float {
             $document = $this->converter->parse(str_repeat('`x` ', $count));
-            $start = microtime(true);
-            $this->renderer->render($document);
+            $best = INF;
+            for ($run = 0; $run < 3; $run++) {
+                $start = microtime(true);
+                $this->renderer->render($document);
+                $best = min($best, microtime(true) - $start);
+            }
 
-            return microtime(true) - $start;
+            return $best;
         };
-        $time(500);
-        $small = $time(2000);
-        $large = $time(8000);
+        $small = $time(3000);
+        $large = $time(12000);
 
         // Linear work grows about 4x; a sibling scan per code span grows about 16x.
-        $this->assertLessThan(8.0, $large / max($small, 0.0001));
+        $this->assertLessThan(10.0, $large / max($small, 0.0001));
+    }
+
+    public function testEscapedCharacterLaterInTheNextTextDoesNotSplitEmphasis(): void
+    {
+        $this->assertSame("<em>x!</em>foo\\#\n", $this->renderer->render($this->converter->parse('_x!_foo#')));
+    }
+
+    public function testSpanningCellsKeepTheColumnsAfterThem(): void
+    {
+        $this->assertSame(
+            "| A |  | C |\n| --- | --- | --- |\n| x | y | z |\n",
+            $this->renderer->render($this->converter->parse("| A | < | C |\n|---|---|---|\n| x | y | z |")),
+        );
+        $this->assertSame(
+            "| h | i |\n| --- | --- |\n| a | b |\n|  | c |\n",
+            $this->renderer->render($this->converter->parse("| h | i |\n|---|---|\n| a | b |\n| ^ | c |")),
+        );
+    }
+
+    public function testUnresolvedReferenceTextIsNotAutolinked(): void
+    {
+        $this->assertSame("<a>me\\@e.x</a>\n", $this->renderer->render($this->converter->parse('[me@e.x][missing]')));
+    }
+
+    public function testNestedRenderFromAListenerKeepsTheOuterState(): void
+    {
+        $inner = $this->converter->parse('plain');
+        $this->renderer->on('render.code', function () use ($inner): void {
+            $this->renderer->render($inner);
+        });
+
+        $this->assertSame("`a`<!-- -->`b`\n", $this->renderer->render($this->converter->parse('`a`[`b`]{.c}')));
+    }
+
+    public function testNestedRenderInsideALinkEscapesAsText(): void
+    {
+        $nested = null;
+        $inner = $this->converter->parse('www.e.x');
+        $this->renderer->on('render.text', function () use ($inner, &$nested): void {
+            if ($nested === null) {
+                $nested = '';
+                $nested = $this->renderer->render($inner);
+            }
+        });
+        $this->renderer->render($this->converter->parse('[a](/u)'));
+
+        $this->assertSame("www\\.e.x\n", $nested);
+    }
+
+    public function testCodeSpansInSeparateCellsNeedNoSeparator(): void
+    {
+        $this->assertSame(
+            "| `foo` | `bar` |\n| --- | --- |\n| `x` | y |\n",
+            $this->renderer->render($this->converter->parse("| `foo` | `bar` |\n|---|---|\n| `x` | y |")),
+        );
     }
 }

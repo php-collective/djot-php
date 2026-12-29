@@ -139,15 +139,32 @@ class MarkdownRenderer implements RendererInterface
     public function render(Document $document): string
     {
         $this->resetAbbreviationBudget($document->getSourceLength());
+        // A render listener may render another document with this renderer, so the
+        // per-render state starts fresh and the outer render gets its own back.
+        $outer = [
+            $this->siblingBoundaries, $this->footnoteLabels, $this->linkDepth, $this->atLineStart,
+            $this->precedingListMarker, $this->renderedListMarker, $this->endsWithCode,
+            $this->codeFollowsCode, $this->listDepth, $this->inBlockQuote,
+        ];
         $this->siblingBoundaries = new WeakMap();
-        // A render listener may render another document with this renderer.
-        $outerLabels = $this->footnoteLabels;
         $this->footnoteLabels = $this->mapFootnoteLabels($document);
+        $this->linkDepth = 0;
+        $this->atLineStart = false;
+        $this->precedingListMarker = null;
+        $this->renderedListMarker = null;
+        $this->endsWithCode = false;
+        $this->codeFollowsCode = false;
+        $this->listDepth = 0;
+        $this->inBlockQuote = false;
 
         try {
             $markdown = StringUtil::stripControlCharacters($this->renderChildren($document));
         } finally {
-            $this->footnoteLabels = $outerLabels;
+            [
+                $this->siblingBoundaries, $this->footnoteLabels, $this->linkDepth, $this->atLineStart,
+                $this->precedingListMarker, $this->renderedListMarker, $this->endsWithCode,
+                $this->codeFollowsCode, $this->listDepth, $this->inBlockQuote,
+            ] = $outer;
         }
 
         $markdown = trim($markdown) . "\n";
@@ -496,25 +513,39 @@ class MarkdownRenderer implements RendererInterface
         $width = 0;
         $alignments = [];
 
+        // Columns a rowspan from an earlier row still covers, with the rows left.
+        $covered = [];
         foreach ($node->getChildren() as $child) {
             if ($child instanceof TableRow) {
                 $cells = [];
                 $alignmentsOfRow = [];
-                $cellIndex = 0;
 
                 foreach ($child->getChildren() as $cell) {
                     if ($cell instanceof TableCell) {
+                        // GFM has no spans: a spanned column becomes an empty cell, so later cells keep their column.
+                        $this->fillCoveredColumns($cells, $covered);
+                        $this->endsWithCode = false;
                         $content = trim($this->renderChildren($cell));
+                        $this->endsWithCode = false;
+                        $column = count($cells);
                         // GFM splits the row before inline parsing and turns every `\|` back into `|`.
                         $cells[] = $gfmTable ? str_replace('|', '\\|', $content) : $content;
-                        $alignmentsOfRow[] = $cell->getAlignment();
+                        $alignmentsOfRow[$column] = $cell->getAlignment();
                         // Get alignment from first body row (where it's stored)
-                        if (!$child->isHeader() && !isset($alignments[$cellIndex])) {
-                            $alignments[$cellIndex] = $cell->getAlignment();
+                        if (!$child->isHeader() && !isset($alignments[$column])) {
+                            $alignments[$column] = $cell->getAlignment();
                         }
-                        $cellIndex++;
+                        for ($span = 0; $span < max(1, $cell->getColspan()); $span++) {
+                            if ($cell->getRowspan() > 1) {
+                                $covered[$column + $span] = $cell->getRowspan() - 1;
+                            }
+                            if ($span > 0) {
+                                $cells[] = '';
+                            }
+                        }
                     }
                 }
+                $this->fillCoveredColumns($cells, $covered);
 
                 $width = max($width, count($cells));
                 if ($child->isHeader()) {
@@ -546,6 +577,20 @@ class MarkdownRenderer implements RendererInterface
         $output .= implode("\n", $rows) . "\n\n";
 
         return $output;
+    }
+
+    /**
+     * @param list<string> $cells
+     * @param array<int, int> $covered Column => rows a rowspan above still covers
+     */
+    private function fillCoveredColumns(array &$cells, array &$covered): void
+    {
+        $column = count($cells);
+        while (($covered[$column] ?? 0) > 0) {
+            $covered[$column]--;
+            $cells[] = '';
+            $column++;
+        }
     }
 
     protected function renderLineBlock(LineBlock $node): string
@@ -747,7 +792,7 @@ class MarkdownRenderer implements RendererInterface
         if ($node instanceof Text) {
             $content = $node->getContent();
             // escapeText() writes a backslash before these, so a neighboring run meets an escaped character.
-            $escaped = strpbrk(substr($content, $after ? 0 : -1), '\\`*_[]#~') !== false;
+            $escaped = strpbrk($after ? substr($content, 0, 1) : substr($content, -1), '\\`*_[]#~') !== false;
             if (!$escaped) {
                 return $content;
             }
@@ -838,6 +883,11 @@ class MarkdownRenderer implements RendererInterface
 
     protected function renderLink(Link $node): string
     {
+        // An undefined reference has no href, which only raw HTML can express. Its
+        // text is not link text in Markdown, so it gets the ordinary text escaping.
+        if ($node->getDestination() === null && !$node instanceof Mention) {
+            return '<a>' . $this->renderChildren($node) . '</a>';
+        }
         $this->linkDepth++;
         try {
             $text = $this->renderChildren($node);
@@ -851,10 +901,6 @@ class MarkdownRenderer implements RendererInterface
             $prefix = $node->getKind() === Mention::KIND_TAG ? '#' : '@';
 
             return $prefix . $node->getName();
-        }
-        // An undefined reference has no href, which only raw HTML can express.
-        if ($node->getDestination() === null) {
-            return '<a>' . $text . '</a>';
         }
 
         return '[' . $text . '](' . $this->destination($url, $title ?? $node->getAttribute('title')) . ')';

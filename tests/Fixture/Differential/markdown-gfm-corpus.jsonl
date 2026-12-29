@@ -2029,3 +2029,8 @@
 {"id":"1abfcce7c474","djot":"> mail me@e.x now\n","markdown":"> mail me\\@e.x now\n","gfm":"<blockquote><p>mail me@e.x now</p></blockquote>"}
 {"id":"143297d9a5cc","djot":"1. a\n\na. b\n\n::: d\n\n3) x\n\n:::\n","markdown":"1. a\n\n1) b\n\n3. x\n","gfm":"<ol><li>a</li></ol><ol><li>b</li></ol><ol start=\"3\"><li>x</li></ol>"}
 {"id":"b00b5ceaaed7","djot":"::: d\n\n1) a\n\n:::\n\na) x\n","markdown":"1) a\n\n1. x\n","gfm":"<ol><li>a</li></ol><ol><li>x</li></ol>"}
+{"id":"2328d44d935e","djot":"_x!_foo#\n","markdown":"<em>x!</em>foo\\#\n","gfm":"<p><em>x!</em>foo#</p>"}
+{"id":"ef0569697e86","djot":"| h | i |\n|--:|---|\n| _x!_foo# | x |\n","markdown":"| h | i |\n| ---: | --- |\n| <em>x!</em>foo\\# | x |\n","gfm":"<table><tr><th align=\"right\">h</th><th>i</th></tr><tr><td align=\"right\"><em>x!</em>foo#</td><td>x</td></tr></table>"}
+{"id":"52826117c681","djot":"[me@e.x][missing]\n","markdown":"<a>me\\@e.x</a>\n","gfm":"<p><a>me@e.x</a></p>"}
+{"id":"2275b7f0db4e","djot":"| h | i |\n|---|---|\n| [me@e.x][missing] | x |\n","markdown":"| h | i |\n| --- | --- |\n| <a>me\\@e.x</a> | x |\n","gfm":"<table><tr><th>h</th><th>i</th></tr><tr><td><a>me@e.x</a></td><td>x</td></tr></table>"}
+{"id":"dd633350f755","djot":"[see https://e.x/a][missing]\n","markdown":"<a>see https\\://e.x/a</a>\n","gfm":"<p><a>see https://e.x/a</a></p>"}

@@ -95,6 +95,9 @@ class DjotCaseGenerator
         'see www.e.x/a' => ['p', 'tight'],
         'mail me@e.x now' => ['p', 'quote'],
         'x' => ['list into div', 'div into list'],
+        '_x!_foo#' => ['p', 'cell'],
+        '[me@e.x][missing]' => ['p', 'cell'],
+        '[see https://e.x/a][missing]' => ['p'],
     ];
 
     private Randomizer $random;
