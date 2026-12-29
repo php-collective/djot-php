@@ -1106,6 +1106,8 @@ DJOT;
             'code and emphasis in a reference label' => ["[x][*f*`b`]\n\n[*f*`b`]: /u", "[x][*f*`b`]\n\n[*f*`b`]: /u"],
             'reference after a stray bracket' => ["] [x][a`b]\n\n[a`b]: /u", "] [x][a`b]\n\n[a`b]: /u"],
             'entity in a destination with a backtick' => ['[x](/?q=`a`&amp;l=en)', '[x](/?q=`a`&l=en)'],
+            'label-like code in link text' => ['[See `a[0]:*v*`](/u)', '[See `a[0]:*v*`](/u)'],
+            'bracket in code on the line before' => ["Use `[`\n](`f)b`) *e*", "Use `[`\n](`f)b`) _e_"],
             'link over two lines' => ["[x\ny](a`b) *em* `code`", "[x\ny](a`b) _em_ `code`"],
             'run in a link title' => ["[x](/u \"a`b\")\n`z` *e*", "[x](/u \"a`b\")\n`z` _e_"],
             'link in a code span' => ['`[x](/u "a` *b*', '`[x](/u "a` _b_'],
