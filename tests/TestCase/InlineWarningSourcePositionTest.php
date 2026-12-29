@@ -5,8 +5,11 @@ declare(strict_types=1);
 namespace Djot\Test\TestCase;
 
 use Djot\DjotConverter;
+use Djot\Parser\Block\TableParser;
+use Djot\Parser\BlockParser;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
+use ReflectionProperty;
 
 final class InlineWarningSourcePositionTest extends TestCase
 {
@@ -112,6 +115,196 @@ final class InlineWarningSourcePositionTest extends TestCase
             $converter->getWarnings(),
         );
         $this->assertSame($positions, $actual);
+    }
+
+    /**
+     * @return array<string, array{string, list<array{int, int}>}>
+     */
+    public static function tableCellColumnProvider(): array
+    {
+        return [
+            'marker text in an earlier code span' => ["| `q [^m]` | q [^m] |\n", [[1, 16]]],
+            'marker text in an earlier cell of the issue' => ["| a | `[^x]` | [^x] |\n", [[1, 16]]],
+            'cell attribute' => ["| `[^m]` |{.c} [^m] |\n", [[1, 16]]],
+            'escaped pipe in an earlier cell' => ["| a \\| b | [^m] |\n", [[1, 12]]],
+            'indented table' => ["  | `[^m]` | [^m] |\n", [[1, 14]]],
+            'table in a block quote' => ["> | `[^m]` | [^m] |\n", [[1, 14]]],
+            'continuation row' => ["| a | b |\n+ `[^m]` | [^m] |\n", [[2, 12]]],
+            'continuation of an empty cell' => ["| a | |\n+ `[^m]` | [^m] |\n", [[2, 12]]],
+            'escaped pipe in a cell attribute' => ["| `[^m]` |{title=\"a\\|b\"} hello [^m] |\n", [[1, 32]]],
+            'escaped pipe earlier in the same cell' => ["| `[^m]` | a \\| b [^m] |\n", [[1, 19]]],
+            'code span pipe in a cell attribute' => ["|{title=\"`a|b`\"} [^m] |\n", [[1, 18]]],
+            'many code span pipes in a cell attribute' => ["|{title=\"`a|b|c|d|e|f|g|h|i`\"} [^m] |\n", [[1, 32]]],
+            'vertical tab before a base cell with an empty continuation' => ["| \x0B `[^m]` [^m] | x |\n+ | b |\n", [[1, 12]]],
+            'escaped pipe in a reference before a later cell' => [
+                "| `[a|b][r]` | [a\\|b][r] | [^m] | `[a|b][r] [^m]` |\n\n[r]: /url\n",
+                [[1, 28]],
+            ],
+            'reference split across continuation segments' => [
+                "| [a | [a | [a b][r] |\n+ b][r] | b][r] |\n",
+                [[1, 3], [1, 8], [1, 13]],
+            ],
+            'vertical tab before continuation content' => ["| a | b |\n+ `[^m]` |\x0Bhello [^m] |\n", [[2, 18]]],
+            'vertical tab before merged base content' => ["| a |\x0Bb [^m] |\n+ `[^m]` | c |\n", [[1, 9]]],
+            'escaped pipe and marker text earlier in the same cell' => ["| `[^m]` a \\| b [^m] |\n", [[1, 17]]],
+            'escaped pipe and marker text earlier in a continuation row' => ["| a | x |\n+ \\| `[^m]` [^m] | z |\n", [[2, 13]]],
+        ];
+    }
+
+    /**
+     * @param string $source
+     * @param list<array{int, int}> $positions
+     */
+    #[DataProvider('tableCellColumnProvider')]
+    public function testTableCellWarningUsesItsOwnCellColumn(string $source, array $positions): void
+    {
+        $converter = new DjotConverter(warnings: true);
+        $converter->convert($source);
+
+        $actual = array_map(
+            static fn ($warning): array => [$warning->getLine(), $warning->getColumn()],
+            $converter->getWarnings(),
+        );
+        $this->assertSame($positions, $actual);
+    }
+
+    public function testWideTableRowDoesNotSearchTheRowPerCell(): void
+    {
+        $parser = new class (collectWarnings: true) extends BlockParser {
+            public int $rowSearches = 0;
+
+            public function sourceColumn(int $sourceLine, string $inlineLine, int $inlineColumn): int
+            {
+                $this->rowSearches++;
+
+                return parent::sourceColumn($sourceLine, $inlineLine, $inlineColumn);
+            }
+        };
+        $cells = '';
+        for ($k = 0; $k < 2000; $k++) {
+            $cells .= " _c{$k}_ |";
+        }
+        $parser->parse('|' . $cells . " [^m] |\n");
+
+        $this->assertSame(0, $parser->rowSearches);
+        $warnings = $parser->getWarnings();
+        $this->assertCount(1, $warnings);
+        $this->assertSame([1, strlen($cells) + 3], [$warnings[0]->getLine(), $warnings[0]->getColumn()]);
+    }
+
+    public function testGeneratedTablesPlaceEachWarningInItsOwnCell(): void
+    {
+        mt_srand(403);
+        for ($round = 0; $round < 200; $round++) {
+            $label = 0;
+            $expected = [];
+            $lines = [];
+            $rows = mt_rand(1, 4);
+            $columns = mt_rand(1, 5);
+            for ($row = 0; $row < $rows; $row++) {
+                $continuations = mt_rand(0, 2);
+                for ($segment = 0; $segment <= $continuations; $segment++) {
+                    $line = str_repeat(' ', mt_rand(0, 2)) . ($segment === 0 ? '|' : '+');
+                    for ($column = 0; $column < $columns; $column++) {
+                        $line .= str_repeat(' ', mt_rand(0, 2));
+                        $pieces = mt_rand(0, 3);
+                        for ($piece = 0; $piece < $pieces; $piece++) {
+                            switch (mt_rand(0, 5)) {
+                                case 0:
+                                    $line .= 'same ';
+
+                                    break;
+                                case 1:
+                                    $line .= 'a \\| b ';
+
+                                    break;
+                                case 2:
+                                    // Decoys: the text of references that come later on this line.
+                                    $line .= '`[^l' . ($label + 1) . '] [^l' . ($label + 2) . ']` ';
+
+                                    break;
+                                case 3:
+                                    $line .= '`a|b` ';
+
+                                    break;
+                                default:
+                                    $label++;
+                                    $expected["Undefined footnote 'l{$label}'"] = [count($lines) + 1, strlen($line) + 1];
+                                    $line .= "[^l{$label}] ";
+                            }
+                        }
+                        $line .= '|';
+                    }
+                    $lines[] = $line;
+                }
+            }
+            $source = implode("\n", $lines) . "\n";
+
+            $converter = new DjotConverter(warnings: true);
+            $converter->convert($source);
+            $actual = [];
+            foreach ($converter->getWarnings() as $warning) {
+                $actual[$warning->getMessage()] = [$warning->getLine(), $warning->getColumn()];
+            }
+            ksort($expected);
+            ksort($actual);
+            $this->assertSame($expected, $actual, $source);
+        }
+    }
+
+    public function testWideTableRowWithAWarningPerCellStaysInEachCell(): void
+    {
+        $parser = new class (collectWarnings: true) extends BlockParser {
+            public int $rowSearches = 0;
+
+            public function sourceColumn(int $sourceLine, string $inlineLine, int $inlineColumn): int
+            {
+                $this->rowSearches++;
+
+                return parent::sourceColumn($sourceLine, $inlineLine, $inlineColumn);
+            }
+        };
+        $row = '|';
+        $expected = [];
+        for ($k = 0; $k < 2000; $k++) {
+            $row .= ' `[^m]` same [^m] |';
+            $expected[] = strlen($row) - 5;
+        }
+        $parser->parse($row . "\n");
+
+        $this->assertSame(0, $parser->rowSearches);
+        $this->assertSame($expected, array_map(static fn ($warning): int => $warning->getColumn(), $parser->getWarnings()));
+    }
+
+    public function testOverriddenCellSplittingIsKept(): void
+    {
+        $tables = new class extends TableParser {
+            public function parseTableCells(string $line): array
+            {
+                return array_map(strtoupper(...), parent::parseTableCells($line));
+            }
+        };
+        $parser = new BlockParser(collectWarnings: true);
+        (new ReflectionProperty(BlockParser::class, 'tableParser'))->setValue($parser, $tables);
+        $converter = new DjotConverter(warnings: true, parser: $parser);
+
+        $html = $converter->convert("| `[^x]` | a [^x] |\n");
+
+        $this->assertStringContainsString('<td>A ', $html);
+        $warnings = $converter->getWarnings();
+        $this->assertCount(1, $warnings);
+        $this->assertSame([1, 14], [$warnings[0]->getLine(), $warnings[0]->getColumn()]);
+    }
+
+    public function testTableRowOutsideTheSourceKeepsTheFallbackColumn(): void
+    {
+        $parser = new BlockParser(collectWarnings: true);
+        $document = $parser->parse('plain');
+        $parser->parseBlockContent($document, ['| `[^m]` | [^m] |']);
+
+        $warnings = $parser->getWarnings();
+        $this->assertCount(1, $warnings);
+        $this->assertSame([1, 1], [$warnings[0]->getLine(), $warnings[0]->getColumn()]);
     }
 
     public function testRepeatedTableCellTextUsesEachCellsColumn(): void

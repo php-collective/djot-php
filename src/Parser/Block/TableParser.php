@@ -6,6 +6,7 @@ namespace Djot\Parser\Block;
 
 use Djot\Node\Block\TableCell;
 use Djot\Parser\Utility\AttributeParser;
+use ReflectionMethod;
 
 /**
  * Parser for table blocks.
@@ -19,6 +20,11 @@ use Djot\Parser\Utility\AttributeParser;
  */
 class TableParser
 {
+    /**
+     * Whether a subclass replaces parseTableCells(), resolved on first use.
+     */
+    private ?bool $overridesCellSplitting = null;
+
     /**
      * Check if a line could be a table row.
      * A line must start with | and end with | (optionally followed by row attributes).
@@ -176,6 +182,18 @@ class TableParser
      */
     public function parseTableCells(string $line): array
     {
+        return $this->splitTableCells($line)['cells'];
+    }
+
+    /**
+     * Split a row into cells, with the byte offset in the row where each cell starts.
+     *
+     * @param string $line The table row line
+     *
+     * @return array{cells: list<string>, offsets: list<int>}
+     */
+    public function splitTableCells(string $line): array
+    {
         // Strip row attributes first
         $line = $this->stripRowAttributes($line);
 
@@ -186,11 +204,20 @@ class TableParser
         $line = substr($line, 1, -1);
 
         if (!str_contains($line, '`') && !str_contains($line, '\\')) {
-            return explode('|', $line);
+            $cells = explode('|', $line);
+            $offsets = [];
+            $offset = 1;
+            foreach ($cells as $cell) {
+                $offsets[] = $offset;
+                $offset += strlen($cell) + 1;
+            }
+
+            return ['cells' => $cells, 'offsets' => $offsets];
         }
 
         // Split by | but not \| and not | inside code spans
         $cells = [];
+        $offsets = [1];
         $currentCell = '';
         $inCode = false;
         $codeDelimLength = 0;
@@ -240,6 +267,7 @@ class TableParser
             // Cell delimiter (unescaped | outside code span)
             if ($char === '|' && !$inCode) {
                 $cells[] = $currentCell;
+                $offsets[] = $i + 2;
                 $currentCell = '';
 
                 continue;
@@ -251,7 +279,7 @@ class TableParser
         // Add the last cell
         $cells[] = $currentCell;
 
-        return $cells;
+        return ['cells' => $cells, 'offsets' => $offsets];
     }
 
     /**
@@ -260,16 +288,23 @@ class TableParser
      *
      * @param string $line The table row line
      *
-     * @return array<array{content: string, attributes: array<string, string>}> Array of cell data
+     * @return array<array{content: string, attributes: array<string, string>, offset: int}> Array of cell data;
+     *     offset is the byte offset in the row where the content after the attributes starts
      */
     public function parseTableCellsWithAttributes(string $line): array
     {
-        $cells = $this->parseTableCells($line);
+        $split = $this->splitTableCells($line);
+        $this->overridesCellSplitting ??= (new ReflectionMethod($this, 'parseTableCells'))->getDeclaringClass()->getName() !== self::class;
+        if ($this->overridesCellSplitting) {
+            // Keep a subclass's own cell splitting; the offsets only place warnings.
+            $split['cells'] = $this->parseTableCells($line);
+        }
         $result = [];
 
-        foreach ($cells as $cellContent) {
+        foreach ($split['cells'] as $index => $cellContent) {
             $attributes = [];
             $content = $cellContent;
+            $offset = $split['offsets'][$index] ?? 0;
 
             // Check for cell attribute at start: {.class} content
             // Attribute must be immediately at start (no leading whitespace)
@@ -284,12 +319,17 @@ class TableParser
                     $attributes = AttributeParser::parse($inner);
                     // Remove the attribute from content
                     $content = substr($cellContent, strlen($matches[0]));
+                    // The splitter turned each `\|` into `|`; walk the row to find where the attribute ends.
+                    for ($taken = strlen($matches[0]); $taken > 0; $taken--) {
+                        $offset += ($line[$offset] ?? '') === '\\' && ($line[$offset + 1] ?? '') === '|' ? 2 : 1;
+                    }
                 }
             }
 
             $result[] = [
                 'content' => $content,
                 'attributes' => $attributes,
+                'offset' => $offset,
             ];
         }
 
