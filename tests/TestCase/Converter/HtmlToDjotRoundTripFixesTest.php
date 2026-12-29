@@ -250,10 +250,10 @@ class HtmlToDjotRoundTripFixesTest extends TestCase
                 "- \n\n  : d\n\n    e\n\n- a\\\n  b\n\n  {}\n",
                 "<ul>\n<li>\n<dl>\n<dt>d</dt>\n<dd>\n<p>e</p>\n</dd>\n</dl>\n</li>\n<li>\n<p>a<br>\nb</p>\n</li>\n</ul>",
             ],
-            'escaped apostrophe in a heading keeps the section id' => [
-                "<section id=\"don-t\"><h1>don't</h1><p><a href=\"#don-t\">back</a></p></section>",
-                "{#don-t}\n# don\\'t\n\n[back](#don-t)\n",
-                "<section id=\"don-t\">\n<h1>don't</h1>\n<p><a href=\"#don-t\">back</a></p>\n</section>",
+            'numeric heading keeps its section id' => [
+                '<section id="s-3"><h2>2024</h2><p><a href="#s-3">x</a></p></section>',
+                "{#s-3}\n## 2024\n\n[x](#s-3)\n",
+                "<section id=\"s-3\">\n<h2>2024</h2>\n<p><a href=\"#s-3\">x</a></p>\n</section>",
             ],
             'raw code fallback keeps inert attributes only' => [
                 '<p><code data-lang="php" onclick="x" data-x="javascript:y"> `x</code></p>',
@@ -341,6 +341,14 @@ class HtmlToDjotRoundTripFixesTest extends TestCase
         $this->assertSame(
             "```\na\u{E000}\u{E001}b\n```\n\nx\u{E000}\u{E001}\u{E002}y\n",
             (new HtmlToDjot())->convert('<pre><code>a&#xE000;&#xE001;b</code></pre><p>x&#xE000;&#xE001;&#xE002;y</p>'),
+        );
+        $this->assertSame(
+            "a\u{E000}\u{E001}b\n\n```\nx\n```\n",
+            (new HtmlToDjot())->convert('<p>a&#xE000;<span>&#xE001;</span>b</p><pre><code>x</code></pre>'),
+        );
+        $this->assertSame(
+            "\x010\x01\n\n```\nx\n```\n",
+            (new HtmlToDjot())->convert('<p>&#1;0&#1;</p><pre><code>x</code></pre>'),
         );
     }
 
