@@ -318,6 +318,28 @@ class InlineParser
      */
     private array $singleQuoteOpeners = [];
 
+    /**
+     * Order of each quote opener, to tell which openers a later pair encloses.
+     *
+     * @var \WeakMap<\Djot\Node\Inline\Text, int>
+     */
+    private WeakMap $quoteOpenerOrder;
+
+    private int $quoteOpenerCount = 0;
+
+    /**
+     * Openers djot.js would not have on its stack: they cannot open there, or a pair closed over them.
+     *
+     * @var \WeakMap<\Djot\Node\Inline\Text, true>
+     */
+    private WeakMap $staleQuoteOpeners;
+
+    private string $rootText = '';
+
+    private ?Text $lastQuoteNode = null;
+
+    private bool $lastQuoteFollowsDjot = false;
+
     protected int $lastQuoteEnd = -1;
 
     protected string $lastQuoteContext = '';
@@ -444,6 +466,12 @@ class InlineParser
         $this->explicitSingleQuoteDepths = [];
         $this->explicitDoubleQuoteDepths = [];
         $this->singleQuoteOpeners = [];
+        $this->quoteOpenerOrder = new WeakMap();
+        $this->quoteOpenerCount = 0;
+        $this->staleQuoteOpeners = new WeakMap();
+        $this->rootText = $text;
+        $this->lastQuoteNode = null;
+        $this->lastQuoteFollowsDjot = false;
         $this->lastQuoteEnd = -1;
         $this->lastQuoteContext = '';
         $this->delimiterStack = [];
@@ -2069,6 +2097,7 @@ class InlineParser
                     }
                 }
                 $this->lastQuoteEnd = $this->textOrigin + $quotePos + 1;
+                $this->lastQuoteFollowsDjot = false;
                 $this->lastQuoteContext = $marker === '"'
                     ? ($endsOpen ? '“' : '”') : ($endsOpen ? '‘' : '’');
 
@@ -2336,11 +2365,36 @@ class InlineParser
                 $opening = false;
             }
         }
+        // After `:`, and in a quote run that starts there, follow djot.js: close the innermost
+        // live opener unless it ends right before, else open if the quote can, else keep the default glyph.
+        $offset = $this->textOrigin + $pos;
+        $rawPrev = $offset > 0 ? ($this->rootText[$offset - 1] ?? '') : '';
+        $adjacent = $this->lastQuoteEnd === $offset;
+        $djotRule = $forced === null && ($rawPrev === ':' || ($adjacent && $this->lastQuoteFollowsDjot));
+        $colonCloser = null;
+        $colonKeepsStack = false;
+        if ($djotRule) {
+            $openers = $quote === '"' ? $this->doubleQuoteOpeners : $this->singleQuoteOpeners;
+            for ($index = count($openers) - 1; $index >= 0; $index--) {
+                if (!isset($this->staleQuoteOpeners[$openers[$index]])) {
+                    $colonCloser = $openers[$index];
+
+                    break;
+                }
+            }
+            if ($colonCloser !== null && $adjacent && $colonCloser === $this->lastQuoteNode) {
+                $colonCloser = null;
+            }
+            $opening = $colonCloser === null && $next !== '' && !$space($next)
+                && ($quote === '"' || str_contains(" \t\r\n\"'-([", $rawPrev));
+            $colonKeepsStack = $colonCloser === null && !$opening;
+        }
         $apostrophe = false;
         $closesSpan = $forced === false || !$space($prev);
         $glyph = $opening ? $this->openDoubleQuote : $this->closeDoubleQuote;
         if ($quote === "'") {
-            $apostrophe = $forced === null && (ctype_digit($next) || (!$opening && $alnum($next)));
+            $apostrophe = $forced === null && $colonCloser === null
+                && (ctype_digit($next) || (!$opening && $alnum($next)) || $colonKeepsStack);
             if ($opening && $forced === null && $alnum($next)) {
                 // Seven letters are enough: every elision word below is shorter.
                 $word = '';
@@ -2360,7 +2414,7 @@ class InlineParser
                 ], true) && !$quoted;
                 // The official doubled-quote shape keeps its nested opener.
                 $doubled = $pos > 0 && $text[$pos - 1] === "'" && $prev === '‘';
-                $apostrophe = $apostrophe || $elision || ($this->singleQuoteOpen && !$doubled);
+                $apostrophe = $apostrophe || $elision || ($this->singleQuoteOpen && !$doubled && !$djotRule);
             }
             $glyph = $apostrophe ? $this->apostrophe
                 : ($opening ? $this->openSingleQuote : $this->closeSingleQuote);
@@ -2371,7 +2425,7 @@ class InlineParser
         }
         // An unmatched double quote is a left one, as in djot.js; forced quotes keep their direction.
         // It also opens, so a later `"` can close it (`foo"bar"` gives foo“bar”).
-        if ($quote === '"' && !$opening && $forced === null && $this->doubleQuoteOpeners === []) {
+        if ($quote === '"' && !$opening && $forced === null && ($this->doubleQuoteOpeners === [] || $colonKeepsStack)) {
             $glyph = $this->openDoubleQuote;
             $opening = true;
         }
@@ -2379,7 +2433,11 @@ class InlineParser
         $buffer = '';
         $node = new Text($glyph);
         $parent->appendChild($node);
-        if ($quote === '"') {
+        if ($colonCloser !== null) {
+            $this->closeQuoteOpener($colonCloser);
+        } elseif ($colonKeepsStack) {
+            // djot.js leaves its default glyph off the opener stack.
+        } elseif ($quote === '"') {
             if ($forced === true) {
                 $this->explicitDoubleQuoteOpeners[] = $node;
                 $this->explicitDoubleQuoteDepths[] = count($this->doubleQuoteOpeners);
@@ -2391,8 +2449,9 @@ class InlineParser
                 }
             } elseif ($opening) {
                 $this->doubleQuoteOpeners[] = $node;
+                $this->registerQuoteOpener($node, $next === '' || $space($next));
             } else {
-                array_pop($this->doubleQuoteOpeners);
+                $this->staleEnclosedQuoteOpeners(array_pop($this->doubleQuoteOpeners));
             }
         } elseif ($forced === true) {
             $this->explicitSingleQuoteDepths[] = count($this->doubleQuoteOpeners);
@@ -2407,12 +2466,17 @@ class InlineParser
         } elseif (!$opening) {
             // djot.js lets an apostrophe inside a word close an open single quote too.
             $closed = array_pop($this->singleQuoteOpeners);
+            $this->staleEnclosedQuoteOpeners($closed);
             if ($closed !== null && $closed === $this->singleQuoteOpener) {
                 $this->singleQuoteOpen = false;
                 $this->singleQuoteOpener = null;
             }
         } elseif (!$apostrophe) {
             $this->singleQuoteOpeners[] = $node;
+            $this->registerQuoteOpener(
+                $node,
+                $next === '' || $space($next) || ($rawPrev !== '' && !str_contains(" \t\r\n\"'-([", $rawPrev)),
+            );
         }
         if ($apostrophe) {
             $this->apostropheNodes[$node] = true;
@@ -2427,8 +2491,47 @@ class InlineParser
                 && $this->textOrigin + $pos !== 0 && $prev !== '“';
         }
         $this->lastQuoteEnd = $this->textOrigin + $pos + 1;
+        $this->lastQuoteNode = $node;
+        $this->lastQuoteFollowsDjot = $djotRule;
         $this->lastQuoteContext = $opening && ($quote === '"' || !$apostrophe)
             ? ($quote === '"' ? '“' : '‘') : ($quote === '"' ? '”' : '’');
+    }
+
+    private function registerQuoteOpener(Text $node, bool $stale): void
+    {
+        $this->quoteOpenerOrder[$node] = ++$this->quoteOpenerCount;
+        if ($stale) {
+            $this->staleQuoteOpeners[$node] = true;
+        }
+    }
+
+    /**
+     * djot.js drops every opener inside a pair it closes.
+     */
+    private function staleEnclosedQuoteOpeners(?Text $closed): void
+    {
+        $order = $closed === null ? null : ($this->quoteOpenerOrder[$closed] ?? null);
+        if ($order === null) {
+            return;
+        }
+        foreach ([$this->doubleQuoteOpeners, $this->singleQuoteOpeners] as $openers) {
+            foreach ($openers as $opener) {
+                if (($this->quoteOpenerOrder[$opener] ?? 0) > $order) {
+                    $this->staleQuoteOpeners[$opener] = true;
+                }
+            }
+        }
+    }
+
+    private function closeQuoteOpener(Text $opener): void
+    {
+        foreach (['doubleQuoteOpeners', 'singleQuoteOpeners'] as $stack) {
+            $index = array_search($opener, $this->{$stack}, true);
+            if ($index !== false) {
+                array_splice($this->{$stack}, (int)$index, 1);
+            }
+        }
+        $this->staleEnclosedQuoteOpeners($opener);
     }
 
     /**

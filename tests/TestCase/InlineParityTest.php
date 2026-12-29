@@ -51,6 +51,18 @@ class InlineParityTest extends TestCase
                 "'a' and \"b\" it's\n",
                 "<p>‘a’ and “b” it’s</p>\n",
             ],
+            'closing quotes after a colon' => [
+                "\"Note:\"\n(\"Tip:\")\nWrite \"Note:\" before it, or 'Tip:' instead.\n",
+                "<p>“Note:”\n(“Tip:”)\nWrite “Note:” before it, or ‘Tip:’ instead.</p>\n",
+            ],
+            'quote after a colon skips an opener a closed pair encloses' => [
+                "The 'size \"small' model:\"large\"\n",
+                "<p>The ‘size “small’ model:“large”</p>\n",
+            ],
+            'single quote after a colon does not open' => [
+                "key:''value' field:'Note:'\n",
+                "<p>key:’‘value’ field:’Note:’</p>\n",
+            ],
             'F10 trailing space in a term' => [
                 ": term \n\n  def\n",
                 "<dl>\n<dt>term</dt>\n<dd>\n<p>def</p>\n</dd>\n</dl>\n",
