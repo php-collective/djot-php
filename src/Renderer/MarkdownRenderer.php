@@ -345,7 +345,13 @@ class MarkdownRenderer implements RendererInterface
      */
     protected function escapeLineStart(string $text): string
     {
-        return preg_replace('/^([ \t]*)(?:([-+=>])|(\d{1,9})([.)])(?=[ \t]|$))/', '$1$3\\\\$2$4', $text) ?? $text;
+        // A bullet needs whitespace after it, a setext underline or thematic break owns
+        // the whole line, and `>` opens a block quote before anything.
+        return preg_replace(
+            '/^([ \t]*)(?:([-+])(?=[ \t]|$)|([-=])(?=[-= \t]*$)|(>)|(\d{1,9})([.)])(?=[ \t]|$))/',
+            '$1$5\\\\$2$3$4$6',
+            $text,
+        ) ?? $text;
     }
 
     protected function renderHeading(Heading $node): string
@@ -625,13 +631,14 @@ class MarkdownRenderer implements RendererInterface
 
     /**
      * The key GFM matches a label by, for the label as render() writes it: control
-     * characters stripped, Unicode whitespace trimmed and collapsed, case folded.
+     * characters stripped, the U+E000 placeholder as a no-break space, Unicode
+     * whitespace trimmed and collapsed, case folded.
      * Without ext-mbstring only ASCII and the characters that fold to ASCII are
      * folded, which covers every collision with a generated `[A-Za-z0-9_-]` label.
      */
     private function footnoteLabelKey(string $label): string
     {
-        $label = StringUtil::stripControlCharacters($label);
+        $label = str_replace("\u{E000}", "\u{00A0}", StringUtil::stripControlCharacters($label));
         $label = trim(preg_replace('/[\s\p{Zs}]+/u', ' ', $label) ?? $label);
         $label = str_replace(
             ['ß', 'ẞ', 'ſ', "\u{212A}", 'ﬀ', 'ﬁ', 'ﬂ', 'ﬃ', 'ﬄ', 'ﬅ', 'ﬆ'],
@@ -971,7 +978,8 @@ class MarkdownRenderer implements RendererInterface
      */
     protected function destination(string $url, ?string $title): string
     {
-        if (preg_match('/[\s()<>\\\\]/', $url) === 1 || ($url === '' && $title !== null)) {
+        // With a title the pointy form is the one MarkdownToDjot reads back.
+        if ($title !== null || preg_match('/[\s()<>\\\\]/', $url) === 1) {
             $url = '<' . str_replace(['\\', '<', '>'], ['\\\\', '\\<', '\\>'], $url) . '>';
         }
         // CommonMark decodes character references in both, so a literal one keeps its `&` as `&amp;`.

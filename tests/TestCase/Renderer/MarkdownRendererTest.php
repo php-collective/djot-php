@@ -72,7 +72,7 @@ class MarkdownRendererTest extends TestCase
         $djot = '[Example](https://example.com){title="Title"}';
         $document = $this->converter->parse($djot);
 
-        $this->assertStringContainsString('[Example](https://example.com "Title")', $this->renderer->render($document));
+        $this->assertStringContainsString('[Example](<https://example.com> "Title")', $this->renderer->render($document));
     }
 
     public function testLinkDestinationWithQuotedTextStaysTheDestination(): void
@@ -808,7 +808,7 @@ DJOT;
     {
         $result = $this->renderer->render($this->converter->parse('[a](){title="t"} [b](/u){title="a \\"q\\" \\\\"}'));
 
-        $this->assertSame("[a](<> \"t\") [b](/u \"a \\\"q\\\" \\\\\")\n", $result);
+        $this->assertSame("[a](<> \"t\") [b](</u> \"a \\\"q\\\" \\\\\")\n", $result);
     }
 
     public function testPipesInGfmTableCellsAreEscaped(): void
@@ -847,13 +847,13 @@ DJOT;
 
     public function testLineBreakInATitleStaysInTheTitle(): void
     {
-        $this->assertSame("[a](/u \"a&#10;- b\")\n", $this->renderer->render($this->converter->parse("[a](/u){title=\"a\n- b\"}")));
-        $this->assertSame("![a](/u \"a&#10;- b\")\n", $this->renderer->render($this->converter->parse("![a](/u){title=\"a\n- b\"}")));
+        $this->assertSame("[a](</u> \"a&#10;- b\")\n", $this->renderer->render($this->converter->parse("[a](/u){title=\"a\n- b\"}")));
+        $this->assertSame("![a](</u> \"a&#10;- b\")\n", $this->renderer->render($this->converter->parse("![a](/u){title=\"a\n- b\"}")));
     }
 
     public function testCharacterReferencesStayLiteral(): void
     {
-        $this->assertSame("[a](/u&amp;copy; \"Use &amp;copy;\")\n", $this->renderer->render($this->converter->parse('[a](/u&copy;){title="Use &copy;"}')));
+        $this->assertSame("[a](</u&amp;copy;> \"Use &amp;copy;\")\n", $this->renderer->render($this->converter->parse('[a](/u&copy;){title="Use &copy;"}')));
         $this->assertSame("[a](</u x&amp;amp;>)\n", $this->renderer->render($this->converter->parse('[a](/u x&amp;)')));
     }
 
@@ -1041,7 +1041,7 @@ DJOT;
     {
         $result = $this->renderer->render($this->converter->parse("[x][r]{TITLE=last}\n\n{title=first}\n[r]: /u"));
 
-        $this->assertSame("[x](/u \"last\")\n", $result);
+        $this->assertSame("[x](</u> \"last\")\n", $result);
     }
 
     public function testUnresolvedFootnoteLabelStaysLiteral(): void
@@ -1104,7 +1104,7 @@ DJOT;
 
     public function testTabInATitleIsACharacterReference(): void
     {
-        $this->assertSame("[a](/u \"a&#9;b\")\n", $this->renderer->render($this->converter->parse("[a](/u){title=\"a\tb\"}")));
+        $this->assertSame("[a](</u> \"a&#9;b\")\n", $this->renderer->render($this->converter->parse("[a](/u){title=\"a\tb\"}")));
     }
 
     public function testUnresolvedLabelIsReservedAsItIsWritten(): void
@@ -1139,5 +1139,44 @@ DJOT;
 
         $this->assertStringStartsWith('a[^fn_2]b[^', $result);
         $this->assertStringContainsString("\n[^fn_2]: test", $result);
+    }
+
+    public function testTitledLinkAndImageRoundTripThroughMarkdownToDjot(): void
+    {
+        $markdown = $this->renderer->render($this->converter->parse('[x](/u){title="Tip"} ![a](/i.png){title="Tip"}'));
+
+        $this->assertSame("[x](</u> \"Tip\") ![a](</i.png> \"Tip\")\n", $markdown);
+        $this->assertSame(
+            "[x](/u){title=\"Tip\"} ![a](/i.png){title=\"Tip\"}\n",
+            (new MarkdownToDjot())->convert($markdown),
+        );
+    }
+
+    /**
+     * @return array<string, array{string, string}>
+     */
+    public static function lineStartProvider(): array
+    {
+        return [
+            'plus before an email' => ["a\n+team@example.org", "a\n+team@example.org\n"],
+            'hyphen before a word' => ["a\n-x", "a\n-x\n"],
+            'plus bullet' => ["a\n+ x", "a\n\\+ x\n"],
+            'setext underline' => ["a\n==", "a\n\\==\n"],
+            'thematic break with spaces' => ["a\n- - -", "a\n\\- - -\n"],
+            'block quote' => ["a\n>x", "a\n\\>x\n"],
+        ];
+    }
+
+    #[DataProvider('lineStartProvider')]
+    public function testLineStartEscapesOnlyRealBlockMarkers(string $djot, string $expected): void
+    {
+        $this->assertSame($expected, $this->renderer->render($this->converter->parse($djot)));
+    }
+
+    public function testPlaceholderInAnUnresolvedLabelIsReservedAsANoBreakSpace(): void
+    {
+        $result = $this->renderer->render($this->converter->parse("x[^fn\u{E000}] y[^ä]\n\n[^ä]: test"));
+
+        $this->assertSame("x[^fn\u{00A0}] y[^fn_2]\n\n[^fn_2]: test\n", $result);
     }
 }
