@@ -175,6 +175,10 @@ class LazyLineContainerEndTest extends TestCase
                 ": t\n\n  - ~~~\n  ^ first\n^ second\n",
                 "<dl>\n<dt>t</dt>\n<dd>\n<ul>\n<li>\n<pre><code></code></pre>\n</li>\n</ul>\n<p>^ first</p>\n</dd>\n</dl>\n<p>^ second</p>\n",
             ],
+            'lazy line after a term that starts with a reference definition' => [
+                "- x\n\n  : [r]: url\n    first\ntail\n",
+                "<ul>\n<li>\nx\n<dl>\n<dt>[r]: url\nfirst\ntail</dt>\n<dd>\n</dd>\n</dl>\n</li>\n</ul>\n",
+            ],
             'definition: break interrupts a lazy run' => [
                 ": t\n\n  - first\n\n    ~~~\n  - next\nlazy\n-*-\nend\n",
                 "<dl>\n<dt>t</dt>\n<dd>\n<ul>\n<li>\n<p>first</p>\n<pre><code></code></pre>\n</li>\n<li>\n<p>next\nlazy</p>\n</li>\n</ul>\n</dd>\n</dl>\n<hr>\n<p>end</p>\n",
@@ -290,6 +294,27 @@ class LazyLineContainerEndTest extends TestCase
 
         // Linear work grows about 4x, quadratic work 16x.
         $this->assertLessThan(8, $large / $small, "1k: {$small}s, 4k: {$large}s");
+    }
+
+    /**
+     * A wide ordered marker must not make the probe pad every lazy line to its content column.
+     */
+    public function testWideListMarkerProbeUsesLinearMemory(): void
+    {
+        $memory = function (int $lines): int {
+            $djot = '1.' . str_repeat(' ', $lines) . "x\n\n  ---\n" . str_repeat("y\n", $lines);
+            memory_reset_peak_usage();
+            $before = memory_get_usage();
+            (new DjotConverter())->convert($djot);
+
+            return memory_get_peak_usage() - $before;
+        };
+        $memory(100);
+        $small = $memory(1000);
+        $large = $memory(4000);
+
+        // Linear memory grows about 4x, quadratic memory 16x.
+        $this->assertLessThan(8, $large / $small, "1k: {$small} bytes, 4k: {$large} bytes");
     }
 
     public function testCustomInlinePatternKeepsTrackerAnswer(): void

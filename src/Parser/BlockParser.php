@@ -2719,6 +2719,17 @@ class BlockParser
                 $strip = min($strip, IndentationHelper::getLeadingSpaces($line));
             }
         }
+        // Padding every lazy line to a wide marker's content column would cost memory quadratic
+        // in the input; the lazy-line tracker decides there.
+        $padded = 0;
+        $bytes = 0;
+        foreach ($lines as $index => $line) {
+            $padded += $raw[$index] || $line === '' ? 0 : 1;
+            $bytes += strlen($line);
+        }
+        if (($contentIndent - $strip) * $padded > max(65536, 4 * $bytes)) {
+            return false;
+        }
         $shift = str_repeat(' ', $contentIndent - $strip);
         foreach ($lines as $index => $line) {
             $lines[$index] = $raw[$index]
@@ -4084,7 +4095,7 @@ class BlockParser
                 $termLines = [$termContent];
                 // The term lines as written, for the block parser to decide which of them continue
                 // a paragraph: an indented line can be text where an unindented one opens a block.
-                $termRawLines = [$termContent];
+                $termRawLines = [str_repeat(' ', strlen($termLine) - strlen($termContent)) . $termContent];
                 $termSourceLine = $this->sourceLineFor($lineMap, $i);
                 $termLineMap = [$termSourceLine];
                 $termAttributes = [];
