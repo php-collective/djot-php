@@ -99,6 +99,11 @@ class DjotCaseGenerator
         '[1]{.c}. x' => ['p', 'quote'],
         '![^a](/u) [\\^b](/u)' => ['p', 'cell'],
         'x' => ['list into div', 'div into list'],
+        '![a\\]b](/u)' => ['p', 'cell'],
+        '![a\\[b](/u)' => ['p', 'cell'],
+        '![\\]x\\[ [y]](/u)' => ['p', 'cell', 'tight', 'quote'],
+        '![a [b [c]] d](/u)' => ['p', 'cell'],
+        '![x\\\\\\]y `]`](/u)' => ['p', 'cell'],
     ];
 
     private Randomizer $random;
