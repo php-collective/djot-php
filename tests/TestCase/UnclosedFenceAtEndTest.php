@@ -49,4 +49,14 @@ class UnclosedFenceAtEndTest extends TestCase
             ],
         ];
     }
+
+    public function testFencesLongerThanThePcreLimitClose(): void
+    {
+        foreach (['`', '~', ':', '%'] as $char) {
+            $fence = str_repeat($char, 70000);
+            $html = (new DjotConverter())->convert("{$fence}\ncode\n{$fence}\n\nafter");
+
+            $this->assertStringEndsWith("<p>after</p>\n", $html, $char);
+        }
+    }
 }

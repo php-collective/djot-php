@@ -988,7 +988,9 @@ final class BorrowedHtmlLayout
      */
     private function isFenceClose(string $line, array $fence): bool
     {
-        return preg_match('/^' . preg_quote($fence['char'], '/') . '{' . $fence['len'] . ',}\s*$/', $line) === 1;
+        $run = strspn($line, $fence['char']);
+
+        return $run >= $fence['len'] && $run + strspn($line, " \t\n\r\v\f", $run) === strlen($line);
     }
 
     private function safeUrl(string $url): bool
