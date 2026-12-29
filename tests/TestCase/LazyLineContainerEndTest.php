@@ -77,13 +77,9 @@ class LazyLineContainerEndTest extends TestCase
                 "- x\n\n  # h\nlazy\n",
                 "<ul>\n<li>\n<p>x</p>\n<h1 id=\"h-lazy\">h\nlazy</h1>\n</li>\n</ul>\n",
             ],
-            'nested items end at the break their lazy line follows' => [
-                "- x\n\n  - y\n\n    - a\n    ---\n  out\nafter\n",
-                "<ul>\n<li>\nx\n<ul>\n<li>\ny\n<ul>\n<li>\na\n</li>\n</ul>\n<hr>\n</li>\n</ul>\nout\nafter\n</li>\n</ul>\n",
-            ],
-            'definition: nested definition ends before an outer paragraph' => [
-                ": t\n\n  : u\n\n    - a\n    ---\n  outside\nafter\n",
-                "<dl>\n<dt>t</dt>\n<dd>\n<dl>\n<dt>u</dt>\n<dd>\n<ul>\n<li>\na\n</li>\n</ul>\n<hr>\n</dd>\n</dl>\n<p>outside\nafter</p>\n</dd>\n</dl>\n",
+            'later attribute line leaves an earlier lazy run decided' => [
+                "- x\n\n  paragraph\none\ntwo\nthree\nfour\n\n  - item\n  ---\noutside\n\n  {#x}\n  p\ntail\n",
+                "<ul>\n<li>\n<p>x</p>\n<p>paragraph\none\ntwo\nthree\nfour</p>\n<ul>\n<li>\nitem\n</li>\n</ul>\n<hr>\n</li>\n</ul>\n<p>outside</p>\n<p id=\"x\">p\ntail</p>\n",
             ],
             'definition: fence in a closed list item leaves the next item open' => [
                 ": t\n\n  - first\n\n    ~~~\n    body\n  - next\nlazy\n",
@@ -189,10 +185,6 @@ class LazyLineContainerEndTest extends TestCase
                 ": t\n\n  - ~~~\n  {#a\ntext\n  }\n",
                 "<dl>\n<dt>t</dt>\n<dd>\n<ul>\n<li>\n<pre><code></code></pre>\n</li>\n</ul>\n<p>{#a</p>\n</dd>\n</dl>\n<p>text\n}</p>\n",
             ],
-            'quote-like prose continues a nested definition paragraph' => [
-                "- x\n\n  : t\n\n    definition\n>5 units\n- y\n",
-                "<ul>\n<li>\nx\n<dl>\n<dt>t</dt>\n<dd>\n<p>definition\n&gt;5 units</p>\n</dd>\n</dl>\n</li>\n<li>\ny\n</li>\n</ul>\n",
-            ],
             'definition: quote-like prose after a mixed-indent fence leaves the body' => [
                 ": t\n\n  - x\n ~~~\n>5 text\n",
                 "<dl>\n<dt>t</dt>\n<dd>\n<ul>\n<li>\nx\n</li>\n</ul>\n<pre><code></code></pre>\n</dd>\n</dl>\n<p>&gt;5 text</p>\n",
@@ -269,6 +261,19 @@ class LazyLineContainerEndTest extends TestCase
                 "<hr>\n</li>\n</ul>\n<p>outside\n- b</p>\n",
             ],
         ];
+    }
+
+    /**
+     * Probe budgets start over with each document, so a reused converter keeps its answer.
+     */
+    public function testReusedConverterKeepsProbeAnswer(): void
+    {
+        $converter = new DjotConverter();
+        $djot = ": t\n\n  - item\n  ---\noutside\n";
+        $expected = "<dl>\n<dt>t</dt>\n<dd>\n<ul>\n<li>\nitem\n</li>\n</ul>\n<hr>\n</dd>\n</dl>\n<p>outside</p>\n";
+        for ($run = 0; $run < 200; $run++) {
+            $this->assertSame($expected, $converter->convert($djot), "conversion $run");
+        }
     }
 
     #[DataProvider('followingLinesProvider')]
@@ -465,6 +470,13 @@ class LazyLineContainerEndTest extends TestCase
                 1000,
                 4000,
             ],
+            // Few heading lines under a very wide marker: the final padding dwarfs the lines.
+            'item body padded again under a very wide marker' => [
+                fn (int $n): string => '1.' . str_repeat(' ', 75 * $n) . "# h\n" . str_repeat("c\n", $n) . "\n"
+                    . str_repeat(' ', 75 * $n + 3) . "[r]: url\n" . str_repeat(' ', 75 * $n + 5) . "- z\noutside\n  final\n",
+                100,
+                200,
+            ],
             // `:x` is no definition marker, so the definition runs on into the padded item.
             'text that looks like a definition marker' => [
                 fn (int $n): string => ": t\n\n  paragraph\n:x\n\n  1." . str_repeat(' ', $n) . "x\n\n   ---\n" . str_repeat("c\n", $n) . "lazy\n",
@@ -620,6 +632,18 @@ class LazyLineContainerEndTest extends TestCase
     public static function trackerDecidesProvider(): array
     {
         return [
+            'nested items end at the break their lazy line follows' => [
+                "- x\n\n  - y\n\n    - a\n    ---\n  out\nafter\n",
+                "<ul>\n<li>\nx\n<ul>\n<li>\ny\n<ul>\n<li>\na\n</li>\n</ul>\n<hr>\nout\nafter\n</li>\n</ul>\n</li>\n</ul>\n",
+            ],
+            'definition: nested definition ends before an outer paragraph' => [
+                ": t\n\n  : u\n\n    - a\n    ---\n  outside\nafter\n",
+                "<dl>\n<dt>t</dt>\n<dd>\n<dl>\n<dt>u</dt>\n<dd>\n<ul>\n<li>\na\n</li>\n</ul>\n<hr>\n<p>outside\nafter</p>\n</dd>\n</dl>\n</dd>\n</dl>\n",
+            ],
+            'quote-like prose continues a nested definition paragraph' => [
+                "- x\n\n  : t\n\n    definition\n>5 units\n- y\n",
+                "<ul>\n<li>\nx\n<dl>\n<dt>t</dt>\n<dd>\n<p>definition</p>\n</dd>\n</dl>\n&gt;5 units\n</li>\n<li>\ny\n</li>\n</ul>\n",
+            ],
             'lazy line after a term in an item' => [
                 "- x\n\n  :\n    {% hi %}\n    foo\n>x\n- y\n",
                 "<ul>\n<li>\nx\n<dl>\n<dt>\nfoo</dt>\n<dd>\n</dd>\n</dl>\n&gt;x\n</li>\n<li>\ny\n</li>\n</ul>\n",
@@ -651,7 +675,7 @@ class LazyLineContainerEndTest extends TestCase
      * Lazy lines after a term or an item attribute line are left to the tracker, which keeps the next item.
      */
     #[DataProvider('trackerDecidesProvider')]
-    public function testTrackerDecidesAfterTermOrItemAttribute(string $djot, string $expected): void
+    public function testTrackerDecidesWhereProbeDoesNot(string $djot, string $expected): void
     {
         $this->assertSame($expected, (new DjotConverter())->convert($djot));
     }
