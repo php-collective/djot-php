@@ -3638,13 +3638,27 @@ class BlockParser
      * Strip the indent past the `:` marker from a definition body line: up to two spaces, or
      * one tab when the line starts with a tab. A tab after a space is relative indent and stays.
      */
-    private function stripDefinitionIndent(string $line): string
+    private function stripDefinitionIndent(string $line, int $width = 2): string
     {
         if ($line === '' || $line[0] === "\t") {
             return substr($line, 1);
         }
 
-        return substr($line, min(2, strspn($line, ' ')));
+        return substr($line, min($width, strspn($line, ' ')));
+    }
+
+    /**
+     * Whether a definition body line opens a code fence on a line indented by exactly one space.
+     *
+     * The body tracker decides whether the fence opens; code in it then loses one
+     * space only, so it keeps its indentation relative to the fence.
+     *
+     * @param string $line
+     */
+    private function isOneSpaceFenceOpener(string $line): bool
+    {
+        return ($line[0] ?? '') === ' ' && ($line[1] ?? '') !== ' ' && ($line[1] ?? '') !== "\t"
+            && $this->fencedBlockParser->parseCodeFenceOpener($line) !== null;
     }
 
     /**
@@ -3817,17 +3831,26 @@ class BlockParser
             // Use `: +` marker to create additional dd elements for the same term
             $defLines = [];
             $defLineMap = [];
-            /** @var array<array{lines: array<string>, map: array<int>, openFence: bool}> $allDefBlocks */
+            // Spaces of definition indent to strip from each line: 1 inside a fence opened on a one-space line.
+            $defWidths = [];
+            $oneSpaceFence = false;
+            // The body tracker and the block parser can disagree after containers, fences and
+            // comments, so a one-space fence keeps its relative indent only before any of them.
+            $plainBody = true;
+            $afterBlank = $codeFenceInfo === null && $blockStartLine === null;
+            /** @var array<array{lines: array<string>, map: array<int>, widths: array<int>, openFence: bool}> $allDefBlocks */
             $allDefBlocks = [];
 
             // If term started with code fence, add it to definition content
             if ($codeFenceInfo !== null) {
                 $defLines[] = $codeFenceInfo;
                 $defLineMap[] = $terms[array_key_last($terms)]['sourceLine'];
+                $defWidths[] = 2;
             }
             if ($blockStartLine !== null) {
                 $defLines[] = $blockStartLine;
                 $defLineMap[] = $terms[array_key_last($terms)]['sourceLine'];
+                $defWidths[] = 2;
             }
 
             $lazyState = [
@@ -3857,6 +3880,8 @@ class BlockParser
                     // Spaces past the body indent are part of a code block.
                     $defLines[] = $lazyState['inFence'] ? $defLine : '';
                     $defLineMap[] = $this->sourceLineFor($lineMap, $i);
+                    $defWidths[] = $oneSpaceFence && $lazyState['inFence'] ? 1 : 2;
+                    $afterBlank = true;
                     $i++;
 
                     continue;
@@ -3866,9 +3891,13 @@ class BlockParser
                 // Must match the term loop's check, which accepts any number of spaces.
                 if (preg_match('/^:[ \t]+\+$/', $defLine)) {
                     if ($defLines !== []) {
-                        $allDefBlocks[] = ['lines' => $defLines, 'map' => $defLineMap, 'openFence' => $lazyState['inFence']];
+                        $allDefBlocks[] = ['lines' => $defLines, 'map' => $defLineMap, 'widths' => $defWidths, 'openFence' => $lazyState['inFence']];
                         $defLines = [];
                         $defLineMap = [];
+                        $defWidths = [];
+                        $oneSpaceFence = false;
+                        $plainBody = true;
+                        $afterBlank = true;
                     }
                     // A fence or comment left open ends with its description.
                     $lazyState['paragraphOpen'] = false;
@@ -3890,9 +3919,20 @@ class BlockParser
                 // Definition content is indented past the `:` marker. The lines keep
                 // their indent until the body's common indent is known.
                 if ($defLine[0] === ' ' || $defLine[0] === "\t") {
+                    $wasInFence = $lazyState['inFence'];
                     $this->trackDefinitionLazyState($this->stripDefinitionIndent($defLine), $lazyState, $divFences, $quoteDepth);
+                    if (!$wasInFence) {
+                        // After a blank line no paragraph can be open, whatever interrupts one.
+                        $oneSpaceFence = $plainBody && $afterBlank && $lazyState['inFence'] && $this->isOneSpaceFenceOpener($defLine);
+                    }
+                    $bodyLine = ltrim($defLine, " \t");
+                    $plainBody = $plainBody && !str_contains('>`~%:|', $bodyLine[0]) && !str_starts_with($bodyLine, '[^')
+                        && $this->listParser->parseListItemMarker($bodyLine) === null;
+                    // An attribute line right after a blank line leaves no paragraph open either.
+                    $afterBlank = $afterBlank && $this->isSingleLineBlockAttribute(ltrim($defLine, ' '));
                     $defLines[] = $defLine;
                     $defLineMap[] = $this->sourceLineFor($lineMap, $i);
+                    $defWidths[] = $oneSpaceFence && $wasInFence && $lazyState['inFence'] ? 1 : 2;
                     $i++;
                 } elseif (
                     $lazyState['paragraphOpen'] && !$this->isBlockElementStart($defLine)
@@ -3904,6 +3944,8 @@ class BlockParser
                     }
                     $defLines[] = $defLine;
                     $defLineMap[] = $this->sourceLineFor($lineMap, $i);
+                    $defWidths[] = 2;
+                    $afterBlank = false;
                     $i++;
                 } else {
                     break;
@@ -3912,7 +3954,7 @@ class BlockParser
 
             // Add final block
             if ($defLines !== []) {
-                $allDefBlocks[] = ['lines' => $defLines, 'map' => $defLineMap, 'openFence' => $lazyState['inFence']];
+                $allDefBlocks[] = ['lines' => $defLines, 'map' => $defLineMap, 'widths' => $defWidths, 'openFence' => $lazyState['inFence']];
             }
 
             // Create definition node(s)
@@ -3922,18 +3964,21 @@ class BlockParser
                     $defAttributes = [];
                     $block = $blockData['lines'];
                     $blockLineMap = $blockData['map'];
+                    $blockWidths = $blockData['widths'];
 
                     // Skip leading/trailing blank lines
                     while ($block !== [] && $block[0] === '') {
                         array_shift($block);
                         array_shift($blockLineMap);
+                        array_shift($blockWidths);
                     }
                     // Blank lines at the end of an unclosed fence are part of its content.
                     while (!$blockData['openFence'] && $block !== [] && end($block) === '') {
                         array_pop($block);
                         array_pop($blockLineMap);
+                        array_pop($blockWidths);
                     }
-                    $block = array_map($this->stripDefinitionIndent(...), $block);
+                    $block = array_map($this->stripDefinitionIndent(...), $block, $blockWidths);
 
                     // Check if last line is a standalone attribute block for the dd.
                     // A body that ends inside an unclosed fence keeps its last

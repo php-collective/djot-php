@@ -26,6 +26,46 @@ class DefinitionBodyIndentTest extends TestCase
     public static function casesProvider(): array
     {
         return [
+            'fence under a marker indented by one space' => [
+                " : t\n\n  ~~~\n   x\n  ~~~\n",
+                "<dl>\n<dt>t</dt>\n<dd>\n<pre><code> x\n</code></pre>\n</dd>\n</dl>\n",
+            ],
+            'fence on a one-space body line' => [
+                ": t\n\n ~~~\n  x\n ~~~\n",
+                "<dl>\n<dt>t</dt>\n<dd>\n<pre><code> x\n</code></pre>\n</dd>\n</dl>\n",
+            ],
+            'fence after a paragraph on a one-space line' => [
+                ": t\n\n  para\n\n ~~~\n  x\n ~~~\n",
+                "<dl>\n<dt>t</dt>\n<dd>\n<p>para</p>\n<pre><code> x\n</code></pre>\n</dd>\n</dl>\n",
+            ],
+            'fence under a marker indented by two spaces' => [
+                "  : t\n\n   ~~~\n    x\n   ~~~\n",
+                "<dl>\n<dt>t</dt>\n<dd>\n<pre><code> x\n</code></pre>\n</dd>\n</dl>\n",
+            ],
+            'fence on the marker line keeps relative indent' => [
+                ": ```\n   ok\n  ```\n",
+                "<dl>\n<dt></dt>\n<dd>\n<pre><code> ok\n</code></pre>\n</dd>\n</dl>\n",
+            ],
+            'fence-shaped paragraph text keeps the attribute line' => [
+                ": t\n\n  text\n ~~~\n  {#d}\n",
+                "<dl>\n<dt>t</dt>\n<dd id=\"d\">\n<p>text\n~~~</p>\n</dd>\n</dl>\n",
+            ],
+            'one-space fence after an attribute line' => [
+                ": t\n\n  {#s}\n ~~~\n  x\n\n ~~~\n",
+                "<dl>\n<dt>t</dt>\n<dd>\n<pre id=\"s\"><code> x\n\n</code></pre>\n</dd>\n</dl>\n",
+            ],
+            'list item before a fence keeps the attribute line' => [
+                ": t\n\n  - item\n  ~~~\n  x\n\n ~~~\n  {#d}\n",
+                "<dl>\n<dt>t</dt>\n<dd id=\"d\">\n<ul>\n<li>\nitem\n</li>\n</ul>\n<pre><code>x\n\n</code></pre>\n</dd>\n</dl>\n",
+            ],
+            'one-space fence in a continuation description' => [
+                ": t\n\n ~~~\n  x\n ~~~\n: +\n\n ~~~\n  y\n ~~~\n",
+                "<dl>\n<dt>t</dt>\n<dd>\n<pre><code> x\n</code></pre>\n</dd>\n<dd>\n<pre><code> y\n</code></pre>\n</dd>\n</dl>\n",
+            ],
+            'one-space fence after a link paragraph' => [
+                ": t\n\n  [link](url)\n\n ~~~\n  x\n ~~~\n",
+                "<dl>\n<dt>t</dt>\n<dd>\n<p><a href=\"url\">link</a></p>\n<pre><code> x\n</code></pre>\n</dd>\n</dl>\n",
+            ],
             'one-space body' => [
                 ": t\n\n x",
                 "<dl>\n<dt>t</dt>\n<dd>\n<p>x</p>\n</dd>\n</dl>\n",
