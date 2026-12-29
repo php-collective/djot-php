@@ -38,6 +38,10 @@ class DefinitionBodyIndentTest extends TestCase
                 ": t\n\n  para\n [r]: /u",
                 "<dl>\n<dt>t</dt>\n<dd>\n<p>para\n[r]: /u</p>\n</dd>\n</dl>\n",
             ],
+            'whitespace-only code line keeps the spaces past the body indent' => [
+                ": t\n\n  ~~~\n    x\n    \n    y\n  ~~~",
+                "<dl>\n<dt>t</dt>\n<dd>\n<pre><code>  x\n  \n  y\n</code></pre>\n</dd>\n</dl>\n",
+            ],
             'unindented attribute line ends the list' => [
                 ": t\n\n  > q\n{#x}\ntail",
                 "<dl>\n<dt>t</dt>\n<dd>\n<blockquote>\n<p>q</p>\n</blockquote>\n</dd>\n</dl>\n<p id=\"x\">tail</p>\n",

@@ -3773,7 +3773,8 @@ class BlockParser
 
                 if (IndentationHelper::isBlankLine($defLine)) {
                     $lazyState['paragraphOpen'] = false;
-                    $defLines[] = '';
+                    // Spaces past the body indent are part of a code block.
+                    $defLines[] = $lazyState['inFence'] ? $defLine : '';
                     $defLineMap[] = $this->sourceLineFor($lineMap, $i);
                     $i++;
 
