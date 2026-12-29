@@ -79,6 +79,33 @@ class TabIndentedBlockStartTest extends TestCase
         $this->assertSame($expected, (new DjotConverter())->convert($djot));
     }
 
+    /**
+     * @return array<string, array{string, string}>
+     */
+    public static function indentedHeadingMarkerProvider(): array
+    {
+        return [
+            'tab-indented sub-heading' => [
+                "\t# H\n\t\t## Sub\n",
+                "<section id=\"H\">\n<h1>H</h1>\n<section id=\"Sub\">\n<h2>Sub</h2>\n</section>\n</section>\n",
+            ],
+            'deeply space-indented sub-heading' => [
+                "# H\n    ## Sub\n",
+                "<section id=\"H\">\n<h1>H</h1>\n<section id=\"Sub\">\n<h2>Sub</h2>\n</section>\n</section>\n",
+            ],
+            'tab-indented same-level marker continues the heading' => [
+                "# H\n\t# more\n",
+                "<section id=\"H-more\">\n<h1>H\nmore</h1>\n</section>\n",
+            ],
+        ];
+    }
+
+    #[DataProvider('indentedHeadingMarkerProvider')]
+    public function testIndentedHeadingMarkerAfterHeading(string $djot, string $expected): void
+    {
+        $this->assertSame($expected, (new DjotConverter())->convert($djot));
+    }
+
     public function testLazyHeadingContinuationWarningKeepsItsColumn(): void
     {
         $converter = new DjotConverter(warnings: true);

@@ -1726,7 +1726,7 @@ class BlockParser
             // A repeated marker of the same level continues the heading.
             // e.g., "# Heading\n# more" becomes "Heading\nmore" for a level-1 heading.
             // A bare marker line ("#") continues the heading but contributes no content.
-            if (preg_match('/^[ ]*#{' . $level . '}(?:[ \t]+(.*))?[ ]*$/', $nextLine, $contMatch)) {
+            if (preg_match('/^[ \t]*#{' . $level . '}(?:[ \t]+(.*))?[ ]*$/', $nextLine, $contMatch)) {
                 $contContent = trim($contMatch[1] ?? '');
                 if ($contContent !== '') {
                     if ($content !== '') {
@@ -1736,7 +1736,7 @@ class BlockParser
                     $contentLines[] = $i;
                 }
                 $i++;
-            } elseif (preg_match('/^[ ]*#{1,6}(?:[ \t]|$)/', $nextLine)) {
+            } elseif (preg_match('/^[ \t]*#{1,6}(?:[ \t]|$)/', $nextLine)) {
                 // Different level heading marker (or empty heading) starts a new heading
                 break;
             } elseif (!$this->startsHeadingBlock($nextLine)) {
