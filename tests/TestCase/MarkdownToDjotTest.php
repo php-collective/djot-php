@@ -800,4 +800,19 @@ DJOT;
 
         $this->assertSame($markdown, $this->converter->convert($markdown));
     }
+
+    public function testFootnoteReferenceKeepsItsForm(): void
+    {
+        $markdown = "One[^a] and [^b c].\n\n[^a]: note\n";
+
+        $this->assertSame($markdown, $this->converter->convert($markdown));
+    }
+
+    public function testShortcutReferenceNextToFootnoteStaysCollapsed(): void
+    {
+        $this->assertSame(
+            "[link][] and[^1]\n\n[link]: /url\n[^1]: note\n",
+            $this->converter->convert("[link] and[^1]\n\n[link]: /url\n[^1]: note\n"),
+        );
+    }
 }
