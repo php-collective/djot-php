@@ -939,4 +939,129 @@ DJOT;
             'a backtick run with a backtick after it counts as a fence' => ["  ``` a`b\n-  [x] a", "  ``` a`b\n\n-  [x] a"],
         ];
     }
+
+    #[DataProvider('setextHeadingProvider')]
+    public function testSetextHeadings(string $markdown, string $expected): void
+    {
+        $this->assertSame($expected, $this->converter->convert($markdown));
+    }
+
+    /**
+     * @return array<string, array{string, string}>
+     */
+    public static function setextHeadingProvider(): array
+    {
+        return [
+            'both levels' => ["Heading\n=======\n\nSub\n---\n\nText\n", "# Heading\n\n## Sub\n\nText\n"],
+            'no blank line after' => ["Heading\n===\nText\n", "# Heading\n\nText\n"],
+            'one-character underline' => ["Heading\n=\n\nSub\n-\n", "# Heading\n\n## Sub\n"],
+            'indented text and underline' => ["   Heading\n  ===  \n", "# Heading\n"],
+            'inline formatting' => ["A **b** and *c*\n===", '# A *b* and _c_'],
+            'several lines' => ["One\n  two\nthree\n---\n", "## One\n## two\n## three\n"],
+            'directly after an ATX heading' => ["# One\nTwo\n===\n# Three\n", "# One\n\n# Two\n\n# Three\n"],
+            'after a thematic break' => ["***\nHeading\n===\n", "***\n\n# Heading\n"],
+            'after a closed code fence' => ["```\na\n```\nHeading\n===\n", "```\na\n```\n\n# Heading\n"],
+            'after indented code' => ["    code\nHeading\n===\n", "    code\n\n# Heading\n"],
+            'after an indented code fence' => ["  ~~~\na\n  ~~~\nHeading\n===\n", "  ~~~\na\n  ~~~\n\n# Heading\n"],
+            'after indented code that looks like a fence' => ["    ~~~\n\nHeading\n===\n", "    ~~~\n\n# Heading\n"],
+            'after an HTML block that holds a fence' => [
+                "<div>\n  ~~~\n</div>\n\nHeading\n---\n",
+                "<div>\n  ~~~\n</div>\n\n## Heading\n",
+            ],
+            'inline HTML' => ["<em>Heading</em>\n===\n", "# _Heading_\n"],
+            'autolink' => ["<https://example.com>\n---\n", "## <https://example.com>\n"],
+            'after a list and a blank line' => ["- a\n\nHeading\n---\n", "- a\n\n## Heading\n"],
+            'CRLF line endings' => ["Heading\r\n===\r\n\r\nText\r\n", "# Heading\n\r\nText\r\n"],
+        ];
+    }
+
+    #[DataProvider('notSetextHeadingProvider')]
+    public function testSetextLookalikesStayUnchanged(string $markdown): void
+    {
+        $this->assertSame($markdown, $this->converter->convert($markdown));
+    }
+
+    /**
+     * @return array<string, array{string}>
+     */
+    public static function notSetextHeadingProvider(): array
+    {
+        return [
+            'thematic break after a blank line' => ["Text\n\n---\n\nMore\n"],
+            'underline without text' => ["===\n\nText\n"],
+            'fenced code' => ["```\nHeading\n===\n```\n"],
+            'indented code' => ["    Heading\n---\n"],
+            'list item' => ["- a\n---\n"],
+            'paragraph in a list item' => ["- a\n\n  Heading\n  ---\n"],
+            'block quote' => ["> a\n---\n"],
+            'table' => ["| a | b |\n|---|---|\n| c | d |\n---\n"],
+            'spaced underline' => ["Text\n= =\n"],
+            'mixed underline' => ["Text\n=-=\n"],
+            'HTML block' => ["<div>\na\n---\n</div>\n"],
+            'thematic break in an HTML block' => ["<div>\n***\na\n---\n</div>\n"],
+            'indented code fence' => ["  ~~~\n\nkey\n---\n\n  ~~~\n"],
+            'longer code fence' => ["~~~~\n\na\n~~~\n\nkey\n---\n\n~~~~\n"],
+            'code fence in a list item' => ["- a\n\n  ~~~\n\nkey\n---\n"],
+            'code fence in a block quote' => ["> ~~~\n\nkey\n---\n"],
+            'pre element with a blank line' => ["<pre>\n\nkey\n---\n</pre>\n"],
+            'HTML comment with a blank line' => ["<!--\n\nkey\n---\n-->\n"],
+            'list item with a parenthesis marker' => ["1) a\n\n   Heading\n   ---\n"],
+            'metadata block with a format' => ["---yaml\ntitle: One\n---\n"],
+            'metadata block with a blank line' => ["---\n\ntitle: One\n---\n"],
+            'metadata block with a longer dash run' => ["---\na: \"One\n----\ntwo\"\n---\n"],
+            'HTML tag with an angle bracket in an attribute' => ["<span title=\"a > b\">\nText\n---\n</span>\n"],
+            'very long indented code fence' => [
+                '  ' . str_repeat('~', 65536) . "\n\nkey\n---\n\n  " . str_repeat('~', 65536) . "\n",
+            ],
+            'Djot div' => ["::: note\nText\n---\n:::\n"],
+            'Djot table without a header' => ["| a | b |\n---\n"],
+            'Djot attribute line' => ["{.note}\nText\n---\n"],
+            'link reference definition' => ["[a]: /url\n===\n"],
+            'metadata block' => ["---\ntitle: One\n---\n\nText\n"],
+        ];
+    }
+
+    public function testAdjacentHeadingsStaySeparate(): void
+    {
+        $djot = $this->converter->convert("# One\n# Two\n## Three\nText\n");
+
+        $this->assertSame("# One\n\n# Two\n## Three\n\nText\n", $djot);
+        $this->assertStringContainsString('<h1>Two</h1>', (new DjotConverter())->convert($djot));
+    }
+
+    #[DataProvider('adjacentCommentProvider')]
+    public function testAdjacentCommentsInCodeStayTogether(string $markdown): void
+    {
+        $this->assertStringContainsString("# one\n", $this->converter->convert($markdown));
+        $this->assertDoesNotMatchRegularExpression('/# one\n\n/', $this->converter->convert($markdown));
+    }
+
+    /**
+     * @return array<string, array{string}>
+     */
+    public static function adjacentCommentProvider(): array
+    {
+        return [
+            'fence' => ["```\n# one\n# two\n```\n"],
+            'indented fence' => ["  ```\n  # one\n  # two\n  ```\n"],
+            'fence in a list item' => ["- a\n\n  ```\n  # one\n  # two\n  ```\n"],
+            'indented code' => ["Text\n\n    # one\n    # two\n"],
+            'HTML block' => ["<pre>\n# one\n# two\n</pre>\n"],
+            'tab-indented code' => ["\t# one\n\t# two\n"],
+        ];
+    }
+
+    public function testMetadataAfterBlankLinesOrAttributesStaysUnchanged(): void
+    {
+        foreach (["{}\n---\ntitle: X\n---\n", "{a=\"{b}\"}\n---\ntitle: X\n---\n", "\n---yaml\ntitle: X\n---\n\nBody\n", "{.a}\n---\ntitle: X\n---\n\nBody\n"] as $markdown) {
+            $this->assertStringContainsString("\ntitle: X\n---\n", $this->converter->convert($markdown));
+        }
+    }
+
+    public function testSetextHeadingRightAfterClosedPre(): void
+    {
+        $djot = $this->converter->convert("<pre>\ncode\n</pre>\nTitle\n---\n");
+
+        $this->assertStringContainsString("\n\n## Title\n", $djot);
+    }
 }
