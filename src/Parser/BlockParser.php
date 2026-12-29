@@ -303,7 +303,7 @@ class BlockParser
      * with one space of definition indent stripped, the index of a last line that may become
      * the dd attributes (or null), and whether it ended as a standalone attribute line.
      *
-     * @var array{depth: int, lines: array<string>, raw: array<string>, oneSpace: array<string>|null, last: int|null, trailing: bool}|null
+     * @var array{depth: int, lines: array<string>, raw: array<string>, last: int|null, trailing: bool}|null
      */
     private ?array $definitionBody = null;
 
@@ -1297,7 +1297,7 @@ class BlockParser
         if ($fenceInfo === null) {
             return null;
         }
-        $lines = $this->definitionFenceLines($lines, $start);
+        $raw = $this->definitionFenceRaw($lines, $start);
 
         $fenceChar = $fenceInfo['char'];
         $fenceLength = $fenceInfo['length'];
@@ -1317,7 +1317,7 @@ class BlockParser
         $closed = false;
 
         while ($i < $count) {
-            $currentLine = $lines[$i];
+            $currentLine = $raw !== null ? self::stripOneSpace($raw[$i]) : $lines[$i];
 
             // Check for closing fence
             if ($this->fencedBlockParser->isCodeFenceCloser($currentLine, $fenceChar, $fenceLength)) {
@@ -1563,7 +1563,7 @@ class BlockParser
         if ($rawInfo === null) {
             return null;
         }
-        $lines = $this->definitionFenceLines($lines, $start);
+        $raw = $this->definitionFenceRaw($lines, $start);
 
         $fenceLength = $rawInfo['length'];
         $format = $rawInfo['format'];
@@ -1574,7 +1574,7 @@ class BlockParser
         $closed = false;
 
         while ($i < $count) {
-            $currentLine = $lines[$i];
+            $currentLine = $raw !== null ? self::stripOneSpace($raw[$i]) : $lines[$i];
 
             // Check for closing fence (equal or longer)
             if ($this->fencedBlockParser->isCodeFenceCloser($currentLine, '`', $fenceLength)) {
@@ -2574,8 +2574,9 @@ class BlockParser
                         return;
                     }
                 }
-                if (preg_match('/^>[ \t]?(.*)$/', $content, $matches)) {
-                    $this->trackDefinitionLazyState($matches[1], $state, $divFences, $quoteDepth, $level + 1, $breakRun);
+                // `>` opens a quote only before a space, a tab or the line end (`>---` is text).
+                if (preg_match('/^>(?:[ \t](.*))?$/', $content, $matches)) {
+                    $this->trackDefinitionLazyState($matches[1] ?? '', $state, $divFences, $quoteDepth, $level + 1, $breakRun);
                     if ($state['inFence'] || $state['inComment'] || $state['paragraphOpen']) {
                         $quoteDepth++;
                     }
@@ -3617,16 +3618,16 @@ class BlockParser
     }
 
     /**
-     * The lines a code fence opened at $start reads in a definition body. A fence on a line
-     * indented by one space past the marker reads its code with one space stripped, not two,
-     * so the code keeps its indentation relative to the fence.
+     * The unstripped definition body lines when a fence opened at $start sits on a line indented
+     * by one space past the marker. Its content then loses one space, not two, so the code keeps
+     * its indentation relative to the fence. Null for any other fence.
      *
      * @param array<string> $lines
      * @param int $start
      *
-     * @return array<string>
+     * @return array<string>|null
      */
-    private function definitionFenceLines(array $lines, int $start): array
+    private function definitionFenceRaw(array $lines, int $start): ?array
     {
         $body = $this->definitionBody;
         if (
@@ -3634,15 +3635,15 @@ class BlockParser
             || ($lines[$start] ?? null) !== $body['lines'][$start]
             || strspn($body['raw'][$start], ' ') !== 1 || ($body['raw'][$start][1] ?? '') === "\t"
         ) {
-            return $lines;
+            return null;
         }
-        // Built on first use: most bodies have no one-space fence.
-        $this->definitionBody['oneSpace'] ??= array_map(
-            static fn (string $line): string => $line !== '' && ($line[0] === ' ' || $line[0] === "\t") ? substr($line, 1) : $line,
-            $body['raw'],
-        );
 
-        return $this->definitionBody['oneSpace'];
+        return $body['raw'];
+    }
+
+    private static function stripOneSpace(string $line): string
+    {
+        return $line !== '' && ($line[0] === ' ' || $line[0] === "\t") ? substr($line, 1) : $line;
     }
 
     /**
@@ -4012,7 +4013,6 @@ class BlockParser
                         'depth' => $this->nestingDepth + 1,
                         'lines' => $block,
                         'raw' => $rawBlock,
-                        'oneSpace' => null,
                         'last' => $lineAttributes !== [] ? $blockCount - 1 : null,
                         'trailing' => false,
                     ];

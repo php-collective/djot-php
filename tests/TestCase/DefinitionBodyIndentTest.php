@@ -90,6 +90,10 @@ class DefinitionBodyIndentTest extends TestCase
                 ": t\n{.café}\n\n  body\n",
                 "<dl>\n<dt class=\"café\">t</dt>\n<dd>\n<p>body</p>\n</dd>\n</dl>\n",
             ],
+            'quote marker glued to text keeps a lazy line after a multi-line attribute' => [
+                ": t\n\n  >---\n  {.foo\n   .bar}\nlazy\n",
+                "<dl>\n<dt>t</dt>\n<dd>\n<p>&gt;—\n\nlazy</p>\n</dd>\n</dl>\n",
+            ],
             'apostrophe in an id keeps the dd attribute' => [
                 ": t\n\n  body\n  {#O'Brien}\n",
                 "<dl>\n<dt>t</dt>\n<dd id=\"O'Brien\">\n<p>body</p>\n</dd>\n</dl>\n",
@@ -594,6 +598,7 @@ class DefinitionBodyIndentTest extends TestCase
         return [
             'plain nested terms' => [''],
             'one-space heading before each nested term' => [' . str_repeat("  ", $i) . " # h\n\n"'],
+            'empty one-space fence before each nested term' => [' . str_repeat("  ", $i) . " ~~~\n" . str_repeat("  ", $i) . " ~~~\n\n"'],
         ];
     }
 
