@@ -880,7 +880,7 @@ DJOT;
             'quote line in a list fence' => ["- ~~~\n>   text\n\n  ~~~\n  -  [x] literal\n  ~~~", "- ~~~\n\n>   text\n\n  ~~~\n  -  [x] literal\n  ~~~"],
             'fence-looking line in an HTML block' => ["<div>\n```\n\n```\n-  [x] code", "<div>\n\n```\n\n```\n\n-  [x] code"],
             'HTML block of unclear end' => ["<pre>\n```\n</pre>\n\n```\n-  [x] code", "<pre>\n\n```\n</pre>\n\n```\n\n-  [x] code"],
-            'ordered item that cannot interrupt a paragraph' => ["a\n2. ```\n   ```\n-  [x] code", "a\n\n2. ```\n   ```\n\n-  [x] code"],
+            'ordered item that cannot interrupt a paragraph' => ["a\n2. ```\n   ```\n-  [x] code", "a\n\n2. ```\n   ```\n-  [x] code"],
             'nothing after an HTML block start' => ["<div>\n-  [x] raw\n\n-  [x] done", "<div>\n\n-  [x] raw\n\n-  [x] done"],
             'indented code in a footnote' => ["[^a]: note\n\n        -  [x] code\n", "[^a]: note\n\n        -  [x] code\n"],
             'known loss: bullet after an ordered marker' => ['1. -   [ ] a', '1. -   [ ] a'],
@@ -892,7 +892,7 @@ DJOT;
             'nothing after a fence in a quote' => ["> ```\n> -  [x] a\n> ```\n\n-  [x] b", "> ```\n> -  [x] a\n> ```\n\n-  [x] b"],
             'a fence line with an info string closes nothing' => ["> ```\n> 1. ```md\n> -  [x] a\n> ```", "> ```\n> 1. ```md\n> -  [x] a\n> ```"],
             'a closer under another prefix stops normalizing' => [" ~~~\n   ~~~\n ~~~\n\n-  [ ] y", " ~~~\n   ~~~\n ~~~\n\n-  [ ] y"],
-            'nothing after a fence in an item' => ["- ```\n  -  [x] a\n  ```\n-  [x] b", "- ```\n\n  -  [x] a\n  ```\n\n-  [x] b"],
+            'nothing after a fence in an item' => ["- ```\n  -  [x] a\n  ```\n-  [x] b", "- ```\n  -  [x] a\n  ```\n-  [x] b"],
             'known loss: before a fence' => ["-  [x] a\n```\n-  [x] b\n```", "-  [x] a\n\n```\n-  [x] b\n```"],
             'quote leaving an item' => ["- item\n\n  > ~~~\n> ~~~\n> -  [x] literal\n> ~~~", "- item\n\n  > ~~~\n> ~~~\n> -  [x] literal\n> ~~~"],
             'HTML block in an item' => ["- item\n\n    <pre>\n  -  [x] literal\n  </pre>", "- item\n\n    <pre>\n  -  [x] literal\n  </pre>"],
@@ -936,7 +936,7 @@ DJOT;
             'footnote label in multibyte characters' => ["[^éé]: -\t [x] example", "[^éé]: -\t [x] example"],
             'known loss: footnote definition in an item' => ['- [^a]: -  [x] done', '- [^a]: -  [x] done'],
             'outer marker gap of five makes code' => ['-     -  [x] literal', '-     -  [x] literal'],
-            'a backtick run with a backtick after it counts as a fence' => ["  ``` a`b\n-  [x] a", "  ``` a`b\n\n-  [x] a"],
+            'a backtick run with a backtick after it counts as a fence' => ["  ``` a`b\n-  [x] a", "  \\`\\`\\` a\\`b\n\n-  [x] a"],
         ];
     }
 
@@ -1063,5 +1063,181 @@ DJOT;
         $djot = $this->converter->convert("<pre>\ncode\n</pre>\nTitle\n---\n");
 
         $this->assertStringContainsString("\n\n## Title\n", $djot);
+    }
+
+    #[DataProvider('inlineLiteralProvider')]
+    public function testInlineLiterals(string $markdown, string $djot): void
+    {
+        $this->assertSame($djot, $this->converter->convert($markdown));
+    }
+
+    /**
+     * @return array<string, array{string, string}>
+     */
+    public static function inlineLiteralProvider(): array
+    {
+        return [
+            'unclosed run' => ['Use ```md and **bold**', 'Use \\`\\`\\`md and *bold*'],
+            'run closed on a later line' => ["a `*x*\n*y*` *z*", "a `*x*\n*y*` _z_"],
+            'run closed in another block' => ["a ` *b*\n- c ` d", "a ` _b_\n\n- c ` d"],
+            'unclosed run in a fence in an item' => ["- a\n\n  ~~~\n  b ` c\n  ~~~", "- a\n\n  ~~~\n  b ` c\n  ~~~"],
+            'unclosed run in indented code' => ["a\n\n    b ` c", "a\n\n    b ` c"],
+            'padded span' => ['a `` x `` b', 'a ``x`` b'],
+            'padding next to a backtick' => ['`` `a` ``', '`` `a` ``'],
+            'span of spaces' => ['a `  ` b', 'a `  ` b'],
+            'escaped markers' => ['\*x\* and *y*', '\*x\* and _y_'],
+            'escaped dollar signs' => ['\$5 and \$6', '\$5 and \$6'],
+            'escaped backtick' => ['\`a\` *b*', '\`a\` _b_'],
+            'backslash in a code span' => ['`a\` *b*', '`a\` _b_'],
+            'escape in an abbreviation title' => ['<abbr title="a\*b">x</abbr>', '[x]{abbr="a\\\\*b"}'],
+            'escape in a reference label' => ["![a\\.b]\n\n[a\\.b]: /u", "![a\\.b][]\n\n[a\\.b]: /u"],
+            'decoded pipe in a table' => ["|h|\n|-|\n|a&#124;b|", "|h|\n|-|\n|a\\|b|"],
+            'decoded pipe in a reference definition' => ['[x]: /a&#124;b', '[x]: /a|b'],
+            'empty pointy destination' => ['[a](<> "tip")', '[a](){title="tip"}'],
+            'escape in a pointy destination' => ['[x](</a\>b>)', '[x](/a\>b)'],
+            'run in a heading' => ["# Use `\n*a* and `b`", "# Use `\n\n_a_ and `b`"],
+            'pipe in a span over two lines' => ["run `a\n| grep b` or `c`", "run `a\n| grep b` or `c`"],
+            'run in a reference definition' => ["[r]: /a`b\n\n[r]", "[r]: /a`b\n\n[r][]"],
+            'emphasis after an escaped marker' => ['Use \*literal* and *em*.', 'Use \*literal* and _em_.'],
+            'spaced stars' => ['2 * 3 * 4', '2 * 3 * 4'],
+            'run in a reference label' => ["[x][a`b]\n\n[a`b]: /u", "[x][a`b]\n\n[a`b]: /u"],
+            'code with emphasis in a reference label' => ["[x][`*r*`]\n\n[`*r*`]: /u", "[x][`*r*`]\n\n[`*r*`]: /u"],
+            'link end without an opener' => ['Use ](`foo)bar`) *e*', 'Use ](`foo)bar`) _e_'],
+            'code and emphasis in a reference label' => ["[x][*f*`b`]\n\n[*f*`b`]: /u", "[x][*f*`b`]\n\n[*f*`b`]: /u"],
+            'reference after a stray bracket' => ["] [x][a`b]\n\n[a`b]: /u", "] [x][a`b]\n\n[a`b]: /u"],
+            'entity in a destination with a backtick' => ['[x](/?q=`a`&amp;l=en)', '[x](/?q=`a`&l=en)'],
+            'link over two lines' => ["[x\ny](a`b) *em* `code`", "[x\ny](a`b) _em_ `code`"],
+            'run in a link title' => ["[x](/u \"a`b\")\n`z` *e*", "[x](/u \"a`b\")\n`z` _e_"],
+            'link in a code span' => ['`[x](/u "a` *b*', '`[x](/u "a` _b_'],
+            'runs in two table rows' => ["|h|\n|-|\n|a ` b|\n|*c* ` d|", "|h|\n|-|\n|a ` b|\n|_c_ ` d|"],
+            'comment between code spans' => ['`a`<!-- -->`b`', '`a`{}`b`'],
+        ];
+    }
+
+    public function testCodeSpanDelimiterLongerThanThePcreLimit(): void
+    {
+        $run = str_repeat('`', 70000);
+
+        $this->assertSame("a {$run}b\nc{$run} _d_", $this->converter->convert("a {$run}b\nc{$run} *d*"));
+    }
+
+    #[DataProvider('scalingProvider')]
+    public function testInlineScanScalesLinearly(string $unit): void
+    {
+        $cpu = function (int $count) use ($unit): float {
+            $markdown = str_repeat($unit, $count);
+            $best = INF;
+            for ($i = 0; $i < 2; $i++) {
+                $start = getrusage()['ru_utime.tv_sec'] + getrusage()['ru_utime.tv_usec'] / 1e6;
+                $this->converter->convert($markdown);
+                $best = min($best, getrusage()['ru_utime.tv_sec'] + getrusage()['ru_utime.tv_usec'] / 1e6 - $start);
+            }
+
+            return $best;
+        };
+
+        // Eight times the lines: linear work takes about eight times as long, quadratic 64.
+        $this->assertLessThan(32, $cpu(8000) / max(0.001, $cpu(1000)));
+    }
+
+    /**
+     * @return array<string, array{string}>
+     */
+    public static function scalingProvider(): array
+    {
+        return [
+            'runs closed on the next line' => ["a ` b\n"],
+            'runs of several lengths' => ["a ` b `` c ``` d\n"],
+            'escapes and brackets on one line' => ['[a] \* '],
+            'link ends on one line' => ['[a](<b "c` '],
+            'highlights on one line' => ['{=x=} '],
+            'unclosed container fences' => ["  ```x\n"],
+        ];
+    }
+
+    #[DataProvider('containerFenceProvider')]
+    public function testFenceInContainerStaysCode(string $markdown): void
+    {
+        $this->assertSame($markdown, $this->converter->convert($markdown));
+    }
+
+    /**
+     * @return array<string, array{string}>
+     */
+    public static function containerFenceProvider(): array
+    {
+        return [
+            'indented' => ["  ~~~\n  **b**\n  ~~~"],
+            'item' => ["- a\n\n  ```\n  **b**\n  ```"],
+            'marker line' => ["- ```\n  **b**\n  ```"],
+            'ordered with parenthesis' => ["1) a\n\n   ~~~\n   **b**\n   ~~~"],
+            'nested items' => ["- a\n\n  - b\n\n    ~~~\n    # c\n    **d**\n    ~~~"],
+            'quote' => ["> ```\n> **b**\n> ```"],
+            'item in a quote' => ["> - ~~~\n>   **b**\n>   ~~~"],
+            'blank lines' => ["  ~~~\n  a\n\n\n\n  b\n  ~~~"],
+            'spaces in a blank line' => ["  ~~~\n  x\n    \n  y\n  ~~~"],
+            'longer closer' => ["  ```\n  ``\n  **b**\n  ````"],
+        ];
+    }
+
+    public function testHeadingAfterFenceOnMarkerLineStaysInTheItem(): void
+    {
+        $markdown = "- ~~~\n  x\n  ~~~\n\n  A\n  ===";
+
+        $this->assertSame($markdown, $this->converter->convert($markdown));
+    }
+
+    #[DataProvider('notAFenceProvider')]
+    public function testUnclearContainerFenceIsLeftToTheLineRules(string $markdown, string $expected): void
+    {
+        $this->assertStringContainsString($expected, $this->converter->convert($markdown));
+    }
+
+    /**
+     * @return array<string, array{string, string}>
+     */
+    public static function notAFenceProvider(): array
+    {
+        return [
+            'indented too far' => ["Example\n    ~~~\n    **b**\n    ~~~", ' *b*'],
+            'quote ends before the closer' => ["> ~~~\n\n**b**\n\n> ~~~", '*b*'],
+            'item ends before the closer' => ["- ~~~\n**b**\n  ~~~", '*b*'],
+            'never closed' => ["  ~~~\n\n  **b**", ' *b*'],
+        ];
+    }
+
+    public function testTaskBoxInMetadataStaysUnchanged(): void
+    {
+        $markdown = "---yaml\nexample: |\n  -  [x] task\n---\n";
+
+        $this->assertStringContainsString("\n  -  [x] task\n", $this->converter->convert($markdown));
+    }
+
+    public function testHtmlInCodeOpensNoHtmlBlock(): void
+    {
+        $djot = $this->converter->convert("  ~~~html\n<div>\n  ~~~\nTitle\n---\n");
+
+        $this->assertStringContainsString("\n## Title\n", $djot);
+    }
+
+    public function testQuoteInAFencedItemKeepsTheList(): void
+    {
+        $markdown = "- ~~~\n  x\n  ~~~\n\n  > quote\n\n  Title\n  ===";
+
+        $this->assertSame($markdown, $this->converter->convert($markdown));
+    }
+
+    public function testHeadingBelowAFencedItemEndsTheList(): void
+    {
+        $djot = $this->converter->convert("1. ~~~\n   x\n   ~~~\n\n  Title\n  ===\n");
+
+        $this->assertStringContainsString("\n# Title\n", $djot);
+    }
+
+    public function testSeparatorInAFenceMakesNoTableBelow(): void
+    {
+        $markdown = "~~~\n|---|\n~~~\nTry `ls\n| grep *foo*` next.";
+
+        $this->assertStringContainsString("Try `ls\n| grep *foo*` next.", $this->converter->convert($markdown));
     }
 }

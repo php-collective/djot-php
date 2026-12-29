@@ -18,6 +18,13 @@ use Djot\Parser\Utility\AttributeParser;
 class FencedBlockParser
 {
     /**
+     * What `\s` matches in a regex.
+     *
+     * @var string
+     */
+    protected const WHITESPACE = " \t\n\r\v\f";
+
+    /**
      * Check if a line opens a code block fence.
      *
      * @param string $line The line to check
@@ -52,14 +59,6 @@ class FencedBlockParser
             return null;
         }
 
-        // Check for inline code on a single line: ``` foo ``` should be inline code
-        if ($fenceChar === '`') {
-            $closingPattern = '/`{' . $fenceLength . ',}/';
-            if (preg_match($closingPattern, $info)) {
-                return null;
-            }
-        }
-
         return [
             'fence' => $fence,
             'char' => $fenceChar,
@@ -80,12 +79,19 @@ class FencedBlockParser
      */
     public function isCodeFenceCloser(string $line, string $fenceChar, int $fenceLength): bool
     {
-        $at = strspn($line, " \t\n\r\v\f");
-        if (($fenceChar === '`' || $fenceChar === '~') && ($line[$at] ?? '') !== $fenceChar) {
-            return false;
-        }
+        return $this->isRunOfAtLeast($line, $fenceChar, $fenceLength, strspn($line, self::WHITESPACE));
+    }
 
-        return preg_match('/^\s*' . preg_quote($fenceChar, '/') . '{' . $fenceLength . ',}\s*$/', $line) === 1;
+    /**
+     * Whether $line holds nothing but a run of at least $length $char from $at on.
+     *
+     * Not a regex: PCRE refuses a `{n,}` quantifier above 65535.
+     */
+    protected function isRunOfAtLeast(string $line, string $char, int $length, int $at): bool
+    {
+        $run = strspn($line, $char, $at);
+
+        return $run >= $length && $at + $run + strspn($line, self::WHITESPACE, $at + $run) === strlen($line);
     }
 
     /**
@@ -148,11 +154,7 @@ class FencedBlockParser
      */
     public function isDivFenceCloser(string $line, int $fenceLength): bool
     {
-        if ($fenceLength > 0 && ($line[0] ?? '') !== ':') {
-            return false;
-        }
-
-        return preg_match('/^:{' . $fenceLength . ',}\s*$/', $line) === 1;
+        return $this->isRunOfAtLeast($line, ':', $fenceLength, 0);
     }
 
     /**
@@ -250,7 +252,7 @@ class FencedBlockParser
      */
     public function isFencedCommentCloser(string $line, int $fenceLength): bool
     {
-        return preg_match('/^\s*%{' . $fenceLength . ',}\s*$/', $line) === 1;
+        return $this->isRunOfAtLeast($line, '%', $fenceLength, strspn($line, self::WHITESPACE));
     }
 
     /**
