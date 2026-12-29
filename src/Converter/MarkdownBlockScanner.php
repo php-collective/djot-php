@@ -60,10 +60,33 @@ class MarkdownBlockScanner
     protected const MAX_FENCE = 65535;
 
     /**
-     * Open containers: `width` is the indent a line needs to continue an item or footnote, relative
-     * to its parent; `piece` its Djot continuation prefix.
+     * @var int
+     */
+    protected const QUOTE = 0;
+
+    /**
+     * @var int
+     */
+    protected const ITEM = 1;
+
+    /**
+     * @var int
+     */
+    protected const FOOTNOTE = 2;
+
+    /**
+     * Set on an item that has no content yet.
      *
-     * @var list<array{type: string, width: int, piece: string, empty?: bool}>
+     * @var int
+     */
+    protected const EMPTY = 4;
+
+    /**
+     * Open containers, one int each to keep deep nesting small: the type in the low bits, then
+     * the indent a line needs to continue an item or footnote (relative to its parent) from bit 3,
+     * then the width of its Djot continuation prefix from bit 32.
+     *
+     * @var array<int, int>
      */
     protected array $stack = [];
 
@@ -76,6 +99,23 @@ class MarkdownBlockScanner
      * Whether the open top-level leaf passes through unchanged.
      */
     protected bool $raw = false;
+
+    /**
+     * Bumped whenever an open container changes, so a blank line can reuse `$blankStop`.
+     */
+    protected int $version = 0;
+
+    /**
+     * @var array<int, string>
+     */
+    protected array $spaces = [];
+
+    /**
+     * For a blank line: [version, stack size, number of containers it continues].
+     *
+     * @var array{int, int, int}
+     */
+    protected array $blankStop = [-1, 0, 0];
 
     protected string $fenceChar = '';
 
@@ -100,7 +140,7 @@ class MarkdownBlockScanner
     /**
      * The scan so far, one list per field, to keep long documents small.
      *
-     * @var array{kind: array<int, string>, top: array<int, bool>, line: array<int, string>, separator: array<int, string|null>, closer: array<int, string|null>, quoted: array<int, bool>, continued: array<int, bool>}
+     * @var array{kind: array<int, string>, top: array<int, true>, line: array<int, string>, separator: array<int, string>, closer: array<int, string>, quoted: array<int, true>, continued: array<int, true>}
      */
     protected array $out = ['kind' => [], 'top' => [], 'line' => [], 'separator' => [], 'closer' => [], 'quoted' => [], 'continued' => []];
 
@@ -152,7 +192,7 @@ class MarkdownBlockScanner
      *
      * @param list<string> $lines
      *
-     * @return array{kind: array<int, string>, top: array<int, bool>, line: array<int, string>, separator: array<int, string|null>, closer: array<int, string|null>, quoted: array<int, bool>, continued: array<int, bool>}
+     * @return array{kind: array<int, string>, top: array<int, true>, line: array<int, string>, separator: array<int, string>, closer: array<int, string>, quoted: array<int, true>, continued: array<int, true>}
      */
     public function scan(array $lines): array
     {
@@ -163,7 +203,14 @@ class MarkdownBlockScanner
         $this->djotParagraph = false;
         $this->raw = false;
         $this->out = ['kind' => [], 'top' => [], 'line' => [], 'separator' => [], 'closer' => [], 'quoted' => [], 'continued' => []];
+        $this->blankStop = [-1, 0, 0];
+        $frontmatter = $this->frontmatterEnd($lines);
         foreach ($lines as $this->lineIndex => $line) {
+            if ($this->lineIndex < $frontmatter) {
+                $this->result(self::TEXT, $line, true);
+
+                continue;
+            }
             $this->scanLine($line);
         }
         // A code line that Markdown keeps but Djot would read as the closer: lengthen the fence.
@@ -175,7 +222,7 @@ class MarkdownBlockScanner
             $open = $fence['open'];
             $this->out['line'][$open] = $this->replaceRun($this->out['line'][$open], $fence['char'], $fence['length'], $longer);
             $close = $fence['close'];
-            if ($close !== null && $this->out['closer'][$close] !== null) {
+            if ($close !== null && isset($this->out['closer'][$close])) {
                 $this->out['closer'][$close] = $this->replaceRun($this->out['closer'][$close], $fence['char'], 3, $longer);
             } elseif ($close !== null) {
                 $this->out['line'][$close] = $this->replaceRun($this->out['line'][$close], $fence['char'], 3, $longer);
@@ -200,6 +247,11 @@ class MarkdownBlockScanner
 
     protected function scanLine(string $line): void
     {
+        if ($this->stack !== [] && ($this->leaf === '' || $this->leaf === 'paragraph') && trim($line) === '') {
+            $this->blankLine();
+
+            return;
+        }
         [$text, $map] = $this->expandTabs($line);
         $this->breakSuffix = [];
         $inContainer = $this->stack !== [];
@@ -208,10 +260,12 @@ class MarkdownBlockScanner
         $matched = 0;
         // The Djot prefix, built from the containers rather than copied from the Markdown line.
         $prefix = '';
+        $inQuote = false;
         foreach ($this->stack as $depth => $container) {
             // Bounded by what this container needs, so deep nesting stays linear.
-            $indent = strspn($text, ' ', $pos, max(4, $container['width']));
-            if ($container['type'] === 'quote') {
+            $width = ($container >> 3) & 0x1FFFFFFF;
+            $indent = strspn($text, ' ', $pos, max(4, $width));
+            if (($container & 3) === self::QUOTE) {
                 if ($indent > 3 || ($text[$pos + $indent] ?? '') !== '>') {
                     break;
                 }
@@ -219,26 +273,27 @@ class MarkdownBlockScanner
                 if (($text[$pos] ?? '') === ' ') {
                     $pos++;
                 }
+                $inQuote = true;
             } elseif ($pos >= $end) {
                 // A blank line continues an item or footnote, except an item that has no content yet.
-                if ($container['empty'] ?? false) {
+                if (($container & self::EMPTY) !== 0) {
                     break;
                 }
-                $pos += min($indent, $container['width']);
-            } elseif ($indent >= $container['width']) {
-                $pos += $container['width'];
-                $this->stack[$depth]['empty'] = false;
+                $pos += min($indent, $width);
+            } elseif ($indent >= $width) {
+                $pos += $width;
+                if (($container & self::EMPTY) !== 0) {
+                    $this->stack[$depth] = $container & ~self::EMPTY;
+                    $this->version++;
+                }
             } else {
                 break;
             }
-            $prefix .= $container['piece'];
+            $prefix .= $this->piece($container);
             $matched++;
         }
         $allMatched = $matched === count($this->stack);
-        $this->inQuote = false;
-        for ($i = 0; $i < $matched; $i++) {
-            $this->inQuote = $this->inQuote || $this->stack[$i]['type'] === 'quote';
-        }
+        $this->inQuote = $inQuote;
 
         if ($this->leaf === 'fence') {
             if ($allMatched) {
@@ -293,6 +348,8 @@ class MarkdownBlockScanner
             $separator = rtrim($prefix);
         }
         $fenceStart = null;
+        // A footnote opened on this line: [stack index, width of its marker].
+        $footnote = null;
         while (true) {
             $indent = strspn($text, ' ', $pos, 4);
             if ($indent > 3 || $pos + $indent >= $end) {
@@ -306,7 +363,8 @@ class MarkdownBlockScanner
                 if ($paragraphContext) {
                     $separator = rtrim($prefix);
                 }
-                $this->open($matched, $opened, ['type' => 'quote', 'width' => 0, 'piece' => '> ']);
+                $this->alignFootnote($footnote, $matched);
+                $this->open($matched, $opened, $this->container(self::QUOTE, 0, 2));
                 $pos = $start + 1 + (($text[$start + 1] ?? '') === ' ' ? 1 : 0);
                 $prefix .= '> ';
 
@@ -314,7 +372,8 @@ class MarkdownBlockScanner
             }
             if ($text[$start] === '[' && preg_match('/\G\[\^[^\]]+\]:[ ]?/', $text, $match, 0, $start) === 1) {
                 // Djot reads footnote content two columns in, Markdown four.
-                $this->open($matched, $opened, ['type' => 'footnote', 'width' => 4, 'piece' => '  ']);
+                $this->open($matched, $opened, $this->container(self::FOOTNOTE, 4, 2));
+                $footnote = [$matched - 1, strlen(rtrim($match[0]) . ' ')];
                 $pos = $start + strlen($match[0]);
                 $prefix .= rtrim($match[0]) . ' ';
 
@@ -336,7 +395,7 @@ class MarkdownBlockScanner
                     break;
                 }
                 // A sibling item closes the previous one; Djot needs no blank line there.
-                if (($this->stack[$matched]['type'] ?? '') === 'item' && !$opened) {
+                if (isset($this->stack[$matched]) && ($this->stack[$matched] & 3) === self::ITEM && !$opened) {
                     $separator = null;
                 } elseif ($paragraphContext) {
                     $separator = rtrim($prefix);
@@ -348,15 +407,22 @@ class MarkdownBlockScanner
                 $byte = $map[$content] ?? $content;
                 // The box is read on the original bytes: a tab inside it is a space wherever it sits.
                 $isBox = !$ordered && preg_match('/\G\[[ \txX]\](?:[ \t]|\r?$)/', $line, $box, 0, $byte) === 1;
+                $gapText = null;
                 if (!$empty && $after <= 4 && ($text[$content] ?? '') === '[' && !$isBox) {
                     $gap = max(2, $after);
+                    // djot-php reads `[-]` after any run of spaces as a task box, but not after a tab:
+                    // keep the Markdown's own gap there.
+                    if (!$ordered && preg_match('/\G\[.\](?:\{[^{}]+\})?(?:[ \t]|\r?$)/', $line, $box, 0, $byte) === 1) {
+                        $gapText = substr($line, $map[$markerEnd] ?? $markerEnd, $byte - ($map[$markerEnd] ?? $markerEnd));
+                    }
                 }
                 if ($isBox && !$empty && $after <= 4 && $line[$byte + 1] === "\t") {
                     $line[$byte + 1] = ' ';
                 }
                 $markerText = substr($text, $start, $markerEnd - $start);
-                $this->open($matched, $opened, ['type' => 'item', 'width' => $content - $pos, 'piece' => str_repeat(' ', strlen($markerText) + $gap), 'empty' => $empty]);
-                $prefix .= $markerText . str_repeat(' ', $gap);
+                $this->alignFootnote($footnote, $matched);
+                $this->open($matched, $opened, $this->container(self::ITEM, $content - $pos, strlen($markerText) + $gap) | ($empty ? self::EMPTY : 0));
+                $prefix .= $markerText . ($gapText ?? str_repeat(' ', $gap));
                 $leafBefore = '';
                 $pos = $empty ? $end : $content;
 
@@ -418,13 +484,15 @@ class MarkdownBlockScanner
             $this->continued = true;
             $rest = $this->tail($line, $map, $pos);
             $trimmed = ltrim($rest, " \t");
-            if ($allMatched || $trimmed === '' || ($trimmed[0] !== '`' && $trimmed[0] !== '~')) {
+            if ($allMatched || preg_match('/^(?:`{3}|~{3})/', $trimmed) !== 1) {
                 $this->result(self::TEXT, $this->join($prefix, $rest));
 
                 return;
             }
             // Djot would open a fence on this lazy line: repeat the container prefix to keep it in the paragraph.
-            $this->inQuote = in_array('quote', array_column($this->stack, 'type'), true);
+            foreach ($this->stack as $container) {
+                $this->inQuote = $this->inQuote || ($container & 3) === self::QUOTE;
+            }
 
             $this->result(self::TEXT, $this->containerPrefix() . $trimmed);
 
@@ -548,6 +616,19 @@ class MarkdownBlockScanner
         return $rest === '' || $rest === "\r" ? rtrim($prefix) . $rest : $prefix . $rest;
     }
 
+    protected function container(int $type, int $width, int $piece): int
+    {
+        return $type | $width << 3 | $piece << 32;
+    }
+
+    /**
+     * The Djot continuation prefix of one open container.
+     */
+    protected function piece(int $container): string
+    {
+        return ($container & 3) === self::QUOTE ? '> ' : ($this->spaces[$container >> 32] ??= str_repeat(' ', $container >> 32));
+    }
+
     /**
      * The Djot continuation prefix of the first $depth open containers (all by default).
      */
@@ -555,7 +636,7 @@ class MarkdownBlockScanner
     {
         $prefix = '';
         foreach (array_slice($this->stack, 0, $depth) as $container) {
-            $prefix .= $container['piece'];
+            $prefix .= $this->piece($container);
         }
 
         return $prefix;
@@ -604,18 +685,78 @@ class MarkdownBlockScanner
     }
 
     /**
+     * A container that starts on the footnote's marker line sits behind the marker in Djot,
+     * so the footnote's continuation lines take the marker's width.
+     *
+     * @param array{int, int}|null $footnote
+     * @param int $matched
+     */
+    protected function alignFootnote(?array $footnote, int $matched): void
+    {
+        if ($footnote !== null && $footnote[0] === $matched - 1) {
+            $this->stack[$footnote[0]] = $this->container(self::FOOTNOTE, 4, $footnote[1]);
+        }
+    }
+
+    /**
+     * A whitespace-only line outside code: it continues the open items and footnotes up to the
+     * first blockquote or empty item, without matching them one by one.
+     */
+    protected function blankLine(): void
+    {
+        $count = count($this->stack);
+        if ($this->blankStop[0] !== $this->version || $this->blankStop[1] !== $count) {
+            $stop = 0;
+            while ($stop < $count && ($this->stack[$stop] & 3) !== self::QUOTE && ($this->stack[$stop] & self::EMPTY) === 0) {
+                $stop++;
+            }
+            $this->blankStop = [$this->version, $count, $stop];
+        }
+        if ($this->blankStop[2] < $count) {
+            array_splice($this->stack, $this->blankStop[2]);
+        }
+        $this->leaf = '';
+        $this->inQuote = false;
+        $this->djotParagraph = false;
+
+        $this->result(self::TEXT, '');
+    }
+
+    /**
+     * Lines up to and including the closing delimiter of a frontmatter block, as
+     * FrontmatterExtension reads it; 0 without one.
+     *
+     * @param array<int, string> $lines
+     */
+    protected function frontmatterEnd(array $lines): int
+    {
+        if (preg_match('/^---(\w*)\s*$/', $lines[0] ?? '') !== 1) {
+            return 0;
+        }
+        $count = count($lines);
+        for ($i = 1; $i < $count; $i++) {
+            if (preg_match('/^---\s*$/', $lines[$i]) === 1) {
+                return $i + 1;
+            }
+        }
+
+        return 0;
+    }
+
+    /**
      * Open a container at the current depth, closing the unmatched ones first.
      *
      * @param int $matched
      * @param bool $opened
-     * @param array{type: string, width: int, piece: string, empty?: bool} $container
+     * @param int $container
      */
-    protected function open(int &$matched, bool &$opened, array $container): void
+    protected function open(int &$matched, bool &$opened, int $container): void
     {
         if (count($this->stack) > $matched) {
             $this->stack = array_slice($this->stack, 0, $matched);
         }
         $this->stack[] = $container;
+        $this->version++;
         $matched++;
         $opened = true;
         $this->leaf = '';
@@ -631,13 +772,25 @@ class MarkdownBlockScanner
         $continued = $this->continued;
         $this->continued = false;
 
+        // Only kind and line are kept for every line; the rest only where set, to keep memory low.
+        $i = count($this->out['kind']);
         $this->out['kind'][] = $kind;
-        $this->out['top'][] = $top;
         $this->out['line'][] = $line;
-        $this->out['separator'][] = $separator;
-        $this->out['closer'][] = $closer;
-        $this->out['quoted'][] = $this->inQuote;
-        $this->out['continued'][] = $continued;
+        if ($top) {
+            $this->out['top'][$i] = true;
+        }
+        if ($separator !== null) {
+            $this->out['separator'][$i] = $separator;
+        }
+        if ($closer !== null) {
+            $this->out['closer'][$i] = $closer;
+        }
+        if ($this->inQuote) {
+            $this->out['quoted'][$i] = true;
+        }
+        if ($continued) {
+            $this->out['continued'][$i] = true;
+        }
     }
 
     /**

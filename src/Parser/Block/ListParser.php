@@ -93,9 +93,8 @@ class ListParser
         // Standard markers: ' ' (unchecked), 'x'/'X' (checked)
         // Extended markers: '-' (cancelled), '/' (partial), '>' (deferred), etc.
         $matches = [];
-        // One space before the box, as in djot.js: `-  [x]` is a plain item.
-        $content = ($line[2] ?? '') === '['
-            ? $this->matchMarker('/^(?<marker>[-*+]) \[(?<task>.)\](?:\{(?<attrs>[^{}]+)\})?(?:[ \t]+|$)/', $line, $matches)
+        $content = ($line[strspn($line, ' ', 1) + 1] ?? '') === '['
+            ? $this->matchMarker('/^(?<marker>[-*+]) +\[(?<task>.)\](?:\{(?<attrs>[^{}]+)\})?(?:[ \t]+|$)/', $line, $matches)
             : null;
         if ($content !== null) {
             $taskMarker = $matches['task'];

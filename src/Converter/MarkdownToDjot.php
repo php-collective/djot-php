@@ -25,7 +25,7 @@ class MarkdownToDjot
     protected array $referenceLabels = [];
 
     /**
-     * @var array{string, array{kind: array<int, string>, top: array<int, bool>, line: array<int, string>, separator: array<int, string|null>, closer: array<int, string|null>, quoted: array<int, bool>, continued: array<int, bool>}}|null
+     * @var array{string, array{kind: array<int, string>, top: array<int, true>, line: array<int, string>, separator: array<int, string>, closer: array<int, string>, quoted: array<int, true>, continued: array<int, true>}}|null
      */
     private ?array $scanned = null;
 
@@ -53,12 +53,12 @@ class MarkdownToDjot
             $trimmed = trim($line);
             $scan = [
                 'kind' => $scans['kind'][$i],
-                'top' => $scans['top'][$i],
+                'top' => isset($scans['top'][$i]),
                 'line' => $scans['line'][$i],
-                'separator' => $scans['separator'][$i],
-                'closer' => $scans['closer'][$i],
-                'quoted' => $scans['quoted'][$i],
-                'continued' => $scans['continued'][$i],
+                'separator' => $scans['separator'][$i] ?? null,
+                'closer' => $scans['closer'][$i] ?? null,
+                'quoted' => isset($scans['quoted'][$i]),
+                'continued' => isset($scans['continued'][$i]),
             ];
             if ($scan['top'] || $scan['kind'] === MarkdownBlockScanner::TEXT || $scan['kind'] === MarkdownBlockScanner::OPEN) {
                 $line = $scan['line'];
@@ -491,7 +491,7 @@ class MarkdownToDjot
     /**
      * Block scan of a document, kept for the document converted last.
      *
-     * @return array{kind: array<int, string>, top: array<int, bool>, line: array<int, string>, separator: array<int, string|null>, closer: array<int, string|null>, quoted: array<int, bool>, continued: array<int, bool>}
+     * @return array{kind: array<int, string>, top: array<int, true>, line: array<int, string>, separator: array<int, string>, closer: array<int, string>, quoted: array<int, true>, continued: array<int, true>}
      */
     private function scan(string $markdown): array
     {

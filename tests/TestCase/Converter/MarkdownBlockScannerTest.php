@@ -102,9 +102,9 @@ class MarkdownBlockScannerTest extends TestCase
         $scans = (new MarkdownBlockScanner())->scan(['> q', '> ```', '> x', '> ```', '- a', '- ```']);
 
         $this->assertSame('>', $scans['separator'][1]);
-        $this->assertNull($scans['separator'][5]);
-        $this->assertTrue((new MarkdownBlockScanner())->scan(['```'])['top'][0]);
-        $this->assertFalse($scans['top'][1]);
+        $this->assertArrayNotHasKey(5, $scans['separator']);
+        $this->assertArrayHasKey(0, (new MarkdownBlockScanner())->scan(['```'])['top']);
+        $this->assertArrayNotHasKey(1, $scans['top']);
     }
 
     public function testVeryLongFenceSwitchesCharacter(): void
@@ -144,6 +144,51 @@ class MarkdownBlockScannerTest extends TestCase
         return [
             'quotes' => ['   > ', '   > ', '    code', 10000],
             'list items' => ['- ', '  ', 'b', 5000],
+        ];
+    }
+
+    /**
+     * Deep containers with many lines: time grows with the input and the output stays near its size.
+     */
+    #[DataProvider('deepInputProvider')]
+    public function testDeepInputScalesLinearly(string $shape): void
+    {
+        $lines = function (int $n) use ($shape): array {
+            return match ($shape) {
+                'lazy backticks' => array_merge([str_repeat('>', $n) . ' a'], array_fill(0, $n, '`x')),
+                default => array_merge([str_repeat('- ', $n) . 'a'], array_fill(0, $n, '')),
+            };
+        };
+        $measure = function (int $n) use ($lines): array {
+            $input = $lines($n);
+            $best = INF;
+            $size = 0;
+            for ($i = 0; $i < 3; $i++) {
+                $start = hrtime(true);
+                $scan = (new MarkdownBlockScanner())->scan($input);
+                $best = min($best, hrtime(true) - $start);
+                $size = strlen(implode("\n", $scan['line']));
+            }
+
+            return [$best, $size, strlen(implode("\n", $input))];
+        };
+
+        [$small] = $measure(500);
+        $measure(1000);
+        [$large, $size, $inputSize] = $measure(2000);
+        // Four times the input: linear work takes about four times as long, quadratic sixteen.
+        $this->assertLessThan(8, $large / max(1, $small));
+        $this->assertLessThan(3 * $inputSize, $size);
+    }
+
+    /**
+     * @return array<string, array{string}>
+     */
+    public static function deepInputProvider(): array
+    {
+        return [
+            'lazy backticks' => ['lazy backticks'],
+            'blank lines in deep lists' => ['blank lines'],
         ];
     }
 }

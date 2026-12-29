@@ -976,6 +976,15 @@ DJOT;
             'frontmatter keeps its indentation' => ["---\ndescription: |\n  first\n\n  second\n---", "---\ndescription: |\n  first\n\n  second\n---"],
             'fence closer keeps the list tight' => ["  - a\n  - ~~~\n    txt\n    ~~~\n  - b", "- a\n- ~~~\n  txt\n  ~~~\n- b"],
             'top-level indented code right after an item' => ["+    ```\n   \n\n    tail **b**\n    more\npara **b**", "+ ```\n\n\n  ```\n```\ntail **b**\nmore\n```\npara *b*"],
+            'tab before a bracket that djot-php reads as a task' => ["-\t[-] y", "-\t[-] y"],
+            'spaces before a bracket that djot-php reads as a task' => ['-   [-] y', '-   [-] y'],
+            'frontmatter is left alone' => ["---\ndescription: |\n  - one\n  - two\n---\n-  [x] a", "---\ndescription: |\n  - one\n  - two\n---\n\n- [x] a"],
+            'unclosed frontmatter is Markdown' => ["---\n  - one", "---\n\n- one"],
+            'list on a footnote marker line' => ["[^1]: - [x] foo\n\n        -  [ ] nested", "[^1]: - [x] foo\n\n        - [ ] nested"],
+            'quote on a footnote marker line' => ["[^1]: > a\n    > b", "[^1]: > a\n      > b"],
+            'lazy line with a fence run in a quote' => ["> > a\n```a`b", "> > a\n> > ```a`b"],
+            'lazy line with a short backtick run in a quote' => ["> > a\n``x", "> > a\n``x"],
+            'blank lines end an empty item before a quote' => ["> - a\n>\n> -\n\n  b", "> - a\n>\n> -\n\n  b"],
             'blank lines after indented code in an item' => ["- a\n\n      code\n\n\n\npara", "- a\n\n  ```\n  code\n  ```\n\npara"],
         ];
     }
