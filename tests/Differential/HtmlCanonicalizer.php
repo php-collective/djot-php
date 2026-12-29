@@ -16,9 +16,10 @@ use DOMXPath;
  *
  * Dropped by design: attributes other than href, src, alt, title, start and table
  * alignment (an empty alt and start="1" count as absent); span, div, label and
- * section wrappers; list tightness. Whitespace in code is kept. A footnote reference
- * is replaced by the canonical content of the note it points to, so a reference
- * that resolves to the wrong note shows up as a difference.
+ * section wrappers; list tightness. Whitespace in code and attribute values is
+ * kept. A footnote reference becomes an `<fn>` element holding the canonical content
+ * of the note it points to, so a reference that resolves to the wrong note, or to
+ * none, shows up as a difference.
  */
 class HtmlCanonicalizer
 {
@@ -109,7 +110,8 @@ class HtmlCanonicalizer
     private function node(DOMNode $node): string
     {
         if ($node instanceof DOMText) {
-            return htmlspecialchars((string)preg_replace('/\s+/u', ' ', $node->data), ENT_NOQUOTES);
+            // Only HTML whitespace collapses; a non-breaking space stays.
+            return htmlspecialchars((string)preg_replace('/[ \t\n\r\f]+/', ' ', $node->data), ENT_NOQUOTES);
         }
         if (!$node instanceof DOMElement) {
             return '';
@@ -194,7 +196,7 @@ class HtmlCanonicalizer
         }
         $out = '';
         foreach ($attributes as $name => $value) {
-            $out .= ' ' . $name . '="' . htmlspecialchars($value, ENT_QUOTES) . '"';
+            $out .= ' ' . $name . '="' . strtr(htmlspecialchars($value, ENT_QUOTES), self::VERBATIM) . '"';
         }
 
         return $out;
@@ -216,13 +218,13 @@ class HtmlCanonicalizer
         $id = ltrim($node->getAttribute('href'), '#');
         $note = $this->notes[$id] ?? null;
         if ($note === null || isset($this->expanding[$id])) {
-            return '[^?]';
+            return '<fn></fn>';
         }
         $this->expanding[$id] = true;
         $content = $this->tidy($this->children($note));
         unset($this->expanding[$id]);
 
-        return '[^' . $content . ']';
+        return '<fn>' . $content . '</fn>';
     }
 
     /**
