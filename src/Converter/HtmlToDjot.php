@@ -443,7 +443,10 @@ class HtmlToDjot
         $last = substr($left, -1);
         // `$` right before a code span opens inline math (`$`x``).
         if ($last === '$' && $right[0] === '`') {
-            return substr($left, -2) !== '\\$';
+            $body = substr($left, 0, -1);
+
+            // An odd run of backslashes escapes the `$`.
+            return (strlen($body) - strlen(rtrim($body, '\\'))) % 2 === 0;
         }
         if ($last === '' || $last !== $right[0]) {
             return false;
@@ -633,13 +636,7 @@ class HtmlToDjot
                 return $this->processBlock($node);
             }
 
-            $content = trim($this->processChildren($node));
-            $output = $attrs . ":::\n";
-            if ($content !== '') {
-                $output .= $content . "\n";
-            }
-
-            return $output . ":::\n\n";
+            return $this->fencedDiv($attrs, '', trim($this->processChildren($node)));
         }
         if ($fenceClass === 'djot-content' && $classes === [] && $node->getAttribute('id') === '') {
             $hasExtraAttrs = false;
@@ -671,12 +668,24 @@ class HtmlToDjot
             $parts[] = $value === '' ? $name : $name . '=' . $this->quoteAttributeValue($value);
         }
         $attrs = $parts === [] ? '' : '{' . implode(' ', $parts) . "}\n";
-        $output = $attrs . rtrim('::: ' . $fenceClass) . "\n";
+
+        return $this->fencedDiv($attrs, (string)$fenceClass, $content);
+    }
+
+    /**
+     * A fenced div whose fence is longer than any fence inside it, so a nested
+     * bare `:::` opener cannot close it.
+     */
+    protected function fencedDiv(string $attrs, string $name, string $content): string
+    {
+        preg_match_all('/^[ \t]*(:{3,})/m', $content, $matches);
+        $fence = str_repeat(':', max([2, ...array_map('strlen', $matches[1])]) + 1);
+        $output = $attrs . rtrim($fence . ' ' . $name) . "\n";
         if ($content !== '') {
             $output .= $content . "\n";
         }
 
-        return $output . ":::\n\n";
+        return $output . $fence . "\n\n";
     }
 
     /**
@@ -718,12 +727,8 @@ class HtmlToDjot
         $content = $this->processAdmonitionContent($node);
 
         $attrs = $parts === [] ? '' : '{' . implode(' ', $parts) . "}\n";
-        $output = $attrs . '::: ' . $type . "\n";
-        if ($content !== '') {
-            $output .= $content . "\n";
-        }
 
-        return $output . ":::\n\n";
+        return $this->fencedDiv($attrs, $type, $content);
     }
 
     /**
@@ -772,12 +777,8 @@ class HtmlToDjot
         }
 
         $content = trim($this->processBlock($node));
-        $output = $attrs . '::: ' . $tagName . "\n";
-        if ($content !== '') {
-            $output .= $content . "\n";
-        }
 
-        return $output . ":::\n\n";
+        return $this->fencedDiv($attrs, $tagName, $content);
     }
 
     /**
@@ -824,12 +825,8 @@ class HtmlToDjot
 
         // Collapsible admonitions always have at least the 'collapsible' attribute
         $attrs = '{' . implode(' ', $parts) . "}\n";
-        $output = $attrs . '::: ' . $type . "\n";
-        if ($content !== '') {
-            $output .= $content . "\n";
-        }
 
-        return $output . ":::\n\n";
+        return $this->fencedDiv($attrs, $type, $content);
     }
 
     /**
@@ -1112,9 +1109,8 @@ class HtmlToDjot
         }
 
         // A code span cannot hold a blank line, and HTML shows a newline in it as a space.
-        $content = str_replace(["\r\n", "\n", "\r"], ' ', $node->textContent);
-
-        $backticks = StringUtil::findSafeCodeFence($content, 1);
+        $text = $node->textContent;
+        $content = str_replace(["\r\n", "\n", "\r"], ' ', $text);
         $attrs = $this->formatInlineAttributes($node);
 
         // A space directly before an initial backtick or after a final
@@ -1125,6 +1121,7 @@ class HtmlToDjot
             // Raw HTML skips the renderer's attribute hardening, so only inert
             // attributes are kept: identity, language and plain data attributes.
             $safeAttrs = '';
+            $dropped = false;
             /** @var \DOMAttr $attr */
             foreach ($node->attributes as $attr) {
                 $name = strtolower($attr->name);
@@ -1132,13 +1129,23 @@ class HtmlToDjot
                     || (preg_match('/^data-[a-z0-9_.-]+$/', $name) === 1 && !str_starts_with($name, 'data-djot-'));
                 if ($inert && preg_match('/^\s*(?:javascript|vbscript|data):/i', $attr->value) !== 1) {
                     $safeAttrs .= ' ' . $name . '="' . htmlspecialchars($attr->value, ENT_QUOTES | ENT_HTML5) . '"';
+                } else {
+                    $dropped = true;
                 }
             }
-            $html = '<code' . $safeAttrs . '>' . htmlspecialchars($content, ENT_QUOTES | ENT_HTML5) . '</code>';
-            $fence = StringUtil::findSafeCodeFence($html, 1);
+            // A boundary newline kept as is loses only that whitespace, not attributes.
+            $kept = (string)preg_replace(['/^ (?=`)/', '/(?<=`) $/'], ["\n", "\n"], $content);
+            $restorable = (!str_starts_with($content, ' `') || in_array($text[0], ["\n", "\r"], true))
+                && (!str_ends_with($content, '` ') || in_array($text[-1], ["\n", "\r"], true));
+            if (!$dropped || !$restorable) {
+                $html = '<code' . $safeAttrs . '>' . htmlspecialchars($content, ENT_QUOTES | ENT_HTML5) . '</code>';
+                $fence = StringUtil::findSafeCodeFence($html, 1);
 
-            return $fence . $html . $fence . '{=html}';
+                return $fence . $html . $fence . '{=html}';
+            }
+            $content = $kept;
         }
+        $backticks = StringUtil::findSafeCodeFence($content, 1);
 
         // Add only the padding needed to separate a boundary backtick from
         // the fence. Djot strips the two ends independently.
@@ -1722,6 +1729,11 @@ class HtmlToDjot
                         $output .= $indent . $prefix . $firstLine . "\n";
                         foreach ($firstPartLines as $line) {
                             if (trim($line) !== '') {
+                                // A line that is one brace span reads as item attributes;
+                                // an empty attribute set in front keeps it inline.
+                                if (preg_match('/^\{[^{}]+\}\s*$/', ltrim($line)) === 1) {
+                                    $line = '{}' . ltrim($line);
+                                }
                                 $output .= $continuation . $line . "\n";
                             }
                         }
@@ -2079,10 +2091,13 @@ class HtmlToDjot
             $char = $content[$i];
             if ($char === '\\' && $i + 1 < $length) {
                 if ($content[$i + 1] === "\n") {
-                    $out = $this->appendInline($out, '`<br>`{=html}');
-                } else {
-                    $out .= $char . $content[$i + 1];
+                    // Spaces keep the words apart where safe mode drops raw HTML.
+                    $out = rtrim($out, ' ') . ' `<br>`{=html} ';
+                    $i += 2 + strspn($content, " \t\n", $i + 2);
+
+                    continue;
                 }
+                $out .= $char . $content[$i + 1];
                 $i += 2;
 
                 continue;

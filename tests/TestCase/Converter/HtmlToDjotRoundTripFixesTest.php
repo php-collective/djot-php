@@ -6,6 +6,7 @@ namespace Djot\Test\TestCase\Converter;
 
 use Djot\Converter\HtmlToDjot;
 use Djot\DjotConverter;
+use Djot\SafeMode;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 
@@ -52,7 +53,7 @@ class HtmlToDjotRoundTripFixesTest extends TestCase
             ],
             'code span before a hard break in a table cell' => [
                 "<table>\n<tr>\n<td><code>x</code><br>\ny</td>\n</tr>\n</table>",
-                "| `x`{}`<br>`{=html} y |\n",
+                "| `x` `<br>`{=html} y |\n",
             ],
             'backslash before a pipe in code in a table cell' => [
                 "<table>\n<tr>\n<td><code>a\\|b</code></td>\n</tr>\n</table>",
@@ -60,7 +61,7 @@ class HtmlToDjotRoundTripFixesTest extends TestCase
             ],
             'dollar before a hard break in a table cell' => [
                 "<table>\n<tr>\n<td>5\$<br>\nnext</td>\n</tr>\n</table>",
-                "| 5\${}`<br>`{=html} next |\n",
+                "| 5\$ `<br>`{=html} next |\n",
             ],
             'dollar before a code span' => ['<p>5$<code>x</code></p>', "5\${}`x`\n"],
             'lone loose item in a footnote' => [
@@ -109,11 +110,24 @@ class HtmlToDjotRoundTripFixesTest extends TestCase
             ],
             'hard break in a table cell' => [
                 "<table>\n<tr>\n<td>a<br>\nb</td>\n</tr>\n</table>",
-                "| a`<br>`{=html} b |\n",
+                "| a `<br>`{=html} b |\n",
             ],
             'code span with a pipe and spaces in a table cell' => [
                 "<table>\n<tr>\n<td><code>a|  b</code></td>\n</tr>\n</table>",
                 "| `a|  b` |\n",
+            ],
+            'brace span after a hard break in a list item' => [
+                "<ul>\n<li>\nfoo<br>\n<mark>bar</mark>\n</li>\n</ul>\n<ol>\n<li>\na<br>\n<ins>b</ins>\n</li>\n</ol>",
+                "- foo\\\n  {}{=bar=}\n\n1. a\\\n   {}{+b+}\n",
+            ],
+            'div with a dotted class inside a div' => [
+                "<div class=\"outer\">\n<div class=\"a.b\">\n<p>x</p>\n</div>\n<p>z</p>\n</div>",
+                ":::: outer\n{class=\"a.b\"}\n:::\nx\n:::\n\nz\n::::\n",
+            ],
+            'escaped backslash before a dollar and a code span' => ['<p>\\$<code>x</code></p>', "\\\\\${}`x`\n"],
+            'escaped dollar before a hard break in a table cell' => [
+                "<table>\n<tr>\n<td>\\\$<br>\ny</td>\n</tr>\n</table>",
+                "| \\\\\$ `<br>`{=html} y |\n",
             ],
             'two adjacent lists' => [
                 "<ul>\n<li>\na\n</li>\n</ul>\n<ul>\n<li>\nb\n</li>\n</ul>\n<ol>\n<li>\nc\n</li>\n</ol>\n<ol>\n<li>\nd\n</li>\n</ol>",
@@ -193,8 +207,13 @@ class HtmlToDjotRoundTripFixesTest extends TestCase
                 "| ``` a\\ ``` | ``` b\\\\|c d ``` |\n",
                 "<table>\n<tr>\n<td><code> a\\ </code></td>\n<td><code> b\\|c d </code></td>\n</tr>\n</table>",
             ],
+            'boundary newline in a code span with attributes' => [
+                "<p><code aria-label=\"snippet\">foo`\n</code></p>",
+                "``foo`\n``{aria-label=snippet}\n",
+                "<p><code aria-label=\"snippet\">foo`\n</code></p>",
+            ],
             'raw code fallback keeps inert attributes only' => [
-                "<p><code data-lang=\"php\" onclick=\"x\" data-x=\"javascript:y\">\n`x</code></p>",
+                '<p><code data-lang="php" onclick="x" data-x="javascript:y"> `x</code></p>',
                 "``<code data-lang=\"php\"> `x</code>``{=html}\n",
                 '<p><code data-lang="php"> `x</code></p>',
             ],
@@ -218,6 +237,18 @@ class HtmlToDjotRoundTripFixesTest extends TestCase
 
         $this->assertSame($expectedDjot, $djot);
         $this->assertSame($expectedHtml, trim((new DjotConverter())->convert($djot)));
+    }
+
+    /**
+     * A hard break in a table cell is raw HTML; where safe mode drops or escapes it,
+     * the words stay apart.
+     */
+    public function testTableCellBreakInSafeMode(): void
+    {
+        $djot = (new HtmlToDjot())->convert('<table><tr><td>first<br>second</td></tr></table>');
+
+        $this->assertStringContainsString('first &lt;br&gt; second', (new DjotConverter(safeMode: true))->convert($djot));
+        $this->assertStringContainsString('first  second', (new DjotConverter(safeMode: SafeMode::strict()))->convert($djot));
     }
 
     /**
