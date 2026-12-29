@@ -1053,7 +1053,7 @@ DJOT;
 
     public function testMetadataAfterBlankLinesOrAttributesStaysUnchanged(): void
     {
-        foreach (["\n---yaml\ntitle: X\n---\n\nBody\n", "{.a}\n---\ntitle: X\n---\n\nBody\n"] as $markdown) {
+        foreach (["{}\n---\ntitle: X\n---\n", "{a=\"{b}\"}\n---\ntitle: X\n---\n", "\n---yaml\ntitle: X\n---\n\nBody\n", "{.a}\n---\ntitle: X\n---\n\nBody\n"] as $markdown) {
             $this->assertStringContainsString("\ntitle: X\n---\n", $this->converter->convert($markdown));
         }
     }

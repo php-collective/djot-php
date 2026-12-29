@@ -475,7 +475,7 @@ class MarkdownToDjot
         $lineCount = count($lines);
         $start = 0;
         // Blank lines and block attributes may come first
-        while ($start < $lineCount && preg_match('/^\s*(?:\{\s*[.#%\w][^{}]*\}\s*)?$/', $lines[$start]) === 1) {
+        while ($start < $lineCount && preg_match('/^\s*(?:\{.*\}\s*)?$/', $lines[$start]) === 1) {
             $start++;
         }
         if (preg_match('/^---\w*\s*$/', $lines[$start] ?? '') !== 1) {
