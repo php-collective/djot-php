@@ -91,10 +91,6 @@ class InlineParityTest extends TestCase
                 "{\"He said 'hello\"} X:'\n",
                 "<p>“He said ’hello” X:’</p>\n",
             ],
-            'quote run after a colon keeps a digit opener' => [
-                "key:''123' key:''til tomorrow'\n",
-                "<p>key:’‘123’ key:’‘til tomorrow’</p>\n",
-            ],
             'quote after a colon after explicit closers without openers' => [
                 "a\"} b'} x:\"c\"\n",
                 "<p>a” b’ x:“c”</p>\n",

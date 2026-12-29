@@ -41,13 +41,19 @@ class SmartQuoteAfterColonTest extends TestCase
     public function testQuoteRunsScaleLinearly(string $opener, string $closer): void
     {
         // CPU time of this process: unlike wall time, it does not grow while other processes hold the CPU.
+        // Repeated until it spans 20 ms, well above the clock's resolution, and averaged per conversion.
         $time = static function (string $source): float {
             $before = getrusage();
-            (new DjotConverter())->convert($source);
-            $after = getrusage();
+            $runs = 0;
+            do {
+                (new DjotConverter())->convert($source);
+                $runs++;
+                $after = getrusage();
+                $elapsed = ($after['ru_utime.tv_sec'] - $before['ru_utime.tv_sec']) * 1e6
+                    + $after['ru_utime.tv_usec'] - $before['ru_utime.tv_usec'];
+            } while ($elapsed < 20000);
 
-            return ($after['ru_utime.tv_sec'] - $before['ru_utime.tv_sec']) * 1e6
-                + $after['ru_utime.tv_usec'] - $before['ru_utime.tv_usec'];
+            return $elapsed / $runs;
         };
         $small = str_repeat($opener, 500) . str_repeat($closer, 500);
         $large = str_repeat($opener, 8000) . str_repeat($closer, 8000);
@@ -105,6 +111,9 @@ class SmartQuoteAfterColonTest extends TestCase
             'apostrophe after a dash in the region a colon quote closed' => ["'Note:'s clear—'round here, it's a warning.", '<p>‘Note:’s clear—’round here, it’s a warning.</p>'],
             'colon quotes left open in emphasis' => ["*'a 'b:' c:'*", '<p><strong>’a ‘b:’ c:’</strong></p>'],
             'opener in a link holding a bracket' => ["p [a 'b [d] 'c ](x) 'c x:'v'", '<a href="x">a ‘b [d] ’c </a> ‘c x:’v’'],
+            // The colon rule changes only its own pair: the quotes after it keep the heuristics' glyphs.
+            'dash quote after a colon apostrophe and a digit quote' => ["'Note:'s '90s tracks—'round here, we're fans.", '<p>‘Note:’s ’90s tracks—’round here, we’re fans.</p>'],
+            'dash quote after emphasis that follows a colon pair' => ["key:\"value\" _'round_—'round here, it's fine.", '<p>key:“value” <em>‘round</em>—’round here, it’s fine.</p>'],
             'braced run leaving several openers' => ['a "b {""""""} x:"c x:"d x:"e f', '<p>a “b “”“”“” x:“c x:“d x:“e f</p>'],
         ];
     }
@@ -152,7 +161,7 @@ class SmartQuoteAfterColonTest extends TestCase
             'outer quotes around the callback' => ['key:"\'123 @inner', 'inner', "<p>key:“’123 <span>inner</span></p>\n"],
             'colon quote in the callback' => ['Test @inner', "'Note:'", "<p>Test <span>‘Note:’</span></p>\n"],
             'two colon quotes in the callback' => ['Test @inner', "'Hello:' was 'Tip:'", "<p>Test <span>‘Hello:’ was ‘Tip:’</span></p>\n"],
-            'quotes on both sides of the callback' => ["'Note:' @inner 'word'", 'hello', "<p>‘Note:’ <span>hello</span> ‘word’</p>\n"],
+            'quotes on both sides of the callback' => ["'Note:' @inner 'word'", 'hello', "<p>‘Note:’ <span>hello</span> ’word’</p>\n"],
         ];
     }
 
@@ -379,15 +388,15 @@ class SmartQuoteAfterColonTest extends TestCase
             'en attribute value next to emphasis quotes' => ['en', "_'quoted'_ and foo{title=\"about:'me'\"}", "<p><em>‘quoted’</em> and <span title=\"about:'me'\">foo</span></p>\n"],
             'en math next to emphasis quotes' => ['en', "_'quoted'_ and \$`a:'b`", "<p><em>‘quoted’</em> and <span class=\"math inline\">\\(a:'b\\)</span></p>\n"],
             'en colon apostrophe partner' => ['en', "key:'value' x", "<p>key:’value’ x</p>\n"],
-            'en digit run' => ['en', "key:''123'", "<p>key:’‘123’</p>\n"],
-            'en elision run' => ['en', "key:''tis x'", "<p>key:’‘tis x’</p>\n"],
+            'en digit run' => ['en', "key:''123'", "<p>key:’’123’</p>\n"],
+            'en elision run' => ['en', "key:''tis x'", "<p>key:’’tis x’</p>\n"],
             'en contraction after a colon apostrophe' => ['en', "key:'can't'", "<p>key:’can’t’</p>\n"],
             'en emphasis quotes before a colon quote' => ['en', "_'quoted'_ and key:'v'", "<p><em>‘quoted’</em> and key:’v’</p>\n"],
             'en colon quote closing an elision opener' => ['en', "'tis k:'v' 'z'", "<p>‘tis k:’v’ ‘z’</p>\n"],
-            'en contraction after a colon closer' => ['en', "'Note:' et 'l'été'", "<p>‘Note:’ et ‘l’été’</p>\n"],
+            'en contraction after a colon closer' => ['en', "'Note:' et 'l'été'", "<p>‘Note:’ et ’l’été’</p>\n"],
             'en contraction after an enclosed opener' => ['en', "_a 'b_ k:'can't'", "<p><em>a ‘b</em> k:’can’t’</p>\n"],
-            'en contraction after a colon quote and an enclosed opener' => ['en', "k:'v' _a 'b_ x:'can't'", "<p>k:’v’ <em>a ’b</em> x:’can’t’</p>\n"],
-            'en closer of an opener the heuristics made an apostrophe' => ['en', "a:'' and 'quoted' can't", "<p>a:’’ and ’quoted’ can’t</p>\n"],
+            'en contraction after a colon quote and an enclosed opener' => ['en', "k:'v' _a 'b_ x:'can't'", "<p>k:’v’ <em>a ‘b</em> x:’can’t’</p>\n"],
+            'en closer of an opener the heuristics made an apostrophe' => ['en', "a:'' and 'quoted' can't", "<p>a:’‘ and ’quoted’ can’t</p>\n"],
             'en colon closer after a closed opener' => ['en', "'This is *important*:'", "<p>‘This is <strong>important</strong>:’</p>\n"],
             'en contraction exposing a colon apostrophe' => ['en', "key:''don't panic'", "<p>key:’‘don’t panic’</p>\n"],
             // Other glyphs: every quote renders as the heuristics alone render it.

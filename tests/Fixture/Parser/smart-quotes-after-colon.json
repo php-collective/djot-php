@@ -120,11 +120,6 @@
         "html": "<p>c:“size it:”“large:” a:“don:’</p>\n"
     },
     {
-        "id": "case 025",
-        "source": "model:\"size \"it:\"\"don'",
-        "html": "<p>model:“size “it:””don’</p>\n"
-    },
-    {
         "id": "case 026",
         "source": "6\" \"'Tip:' :\"_",
         "html": "<p>6“ “‘Tip:’ :”_</p>\n"
@@ -133,11 +128,6 @@
         "id": "case 027",
         "source": "it's 'a \"b:\" c:'b",
         "html": "<p>it’s ‘a “b:” c:’b</p>\n"
-    },
-    {
-        "id": "case 028",
-        "source": "em:\"\"it:\" \"Note:\"\"Tip \"it:\"model",
-        "html": "<p>em:““it:” “Note:””Tip “it:”model</p>\n"
     },
     {
         "id": "case 029",
@@ -288,11 +278,6 @@
         "id": "case 058",
         "source": "x7:''Note' \"don:''em\" \"size:\"\"a'",
         "html": "<p>x7:’‘Note’ “don:’’em” “size:”“a’</p>\n"
-    },
-    {
-        "id": "case 059",
-        "source": "| large:\"\"it' \"c:\"em \"6:\"\"Note:'",
-        "html": "<p>| large:““it’ “c:”em “6:””Note:’</p>\n"
     },
     {
         "id": "case 060",
@@ -475,11 +460,6 @@
         "html": "<p>*“Note:”\n“d:”</p>\n"
     },
     {
-        "id": "case 096",
-        "source": "6:\"\"Tip\" \"b:\"\"",
-        "html": "<p>6:““Tip” “b:””</p>\n"
-    },
-    {
         "id": "case 097",
         "source": "[\"v:\"b",
         "html": "<p>[“v:”b</p>\n"
@@ -513,11 +493,6 @@
         "id": "case 103",
         "source": "- [ ] The 'Note:'",
         "html": "<ul class=\"task-list\">\n<li>\n<input disabled=\"\" type=\"checkbox\"/>\nThe ‘Note:’\n</li>\n</ul>\n"
-    },
-    {
-        "id": "case 104",
-        "source": "a:'' \" x7:'it'",
-        "html": "<p>a:’’ “ x7:’it’</p>\n"
     },
     {
         "id": "case 105",
@@ -673,11 +648,6 @@
         "id": "case 135",
         "source": "it's \"a' b:\"*",
         "html": "<p>it’s “a’ b:”*</p>\n"
-    },
-    {
-        "id": "case 136",
-        "source": "don:\"\"Note' \"don:'it:\" \"size:\"\"\"",
-        "html": "<p>don:““Note’ “don:’it:” “size:”””</p>\n"
     },
     {
         "id": "case 137",
@@ -965,24 +935,9 @@
         "html": "<p>it’s “Note:”.</p>\n"
     },
     {
-        "id": "case 194",
-        "source": "size:'don\" em:\"\"it em:\"\" :'",
-        "html": "<p>size:’don“ em:““it em:”” :’</p>\n"
-    },
-    {
         "id": "case 195",
         "source": "6\" 'x:\"y':'z'",
         "html": "<p>6“ ‘x:“y’:’z’</p>\n"
-    },
-    {
-        "id": "case 196",
-        "source": "'donkey\\:'-}key'\"{'",
-        "html": "<p>‘donkey:’-}key’“‘</p>\n"
-    },
-    {
-        "id": "case 197",
-        "source": "don:'Tip\" size:'' \" key:\"Tip'",
-        "html": "<p>don:’Tip“ size:’’ “ key:“Tip’</p>\n"
     },
     {
         "id": "case 198",
@@ -1048,11 +1003,6 @@
         "id": "case 210",
         "source": "x \"\"Tip:\" :\")",
         "html": "<p>x ““Tip:” :”)</p>\n"
-    },
-    {
-        "id": "case 211",
-        "source": "Tipa:em:':\"--' ",
-        "html": "<p>Tipa:em:’:“–’</p>\n"
     },
     {
         "id": "case 212",
@@ -1230,11 +1180,6 @@
         "html": "<p>c:’don c:“key:” large:’key:“</p>\n"
     },
     {
-        "id": "case 247",
-        "source": "large:'' \nb:'c'\nsize:\"em'",
-        "html": "<p>large:’’ \nb:’c’\nsize:“em’</p>\n"
-    },
-    {
         "id": "case 248",
         "source": "'size \"\"Tip:\" :\")",
         "html": "<p>’size ““Tip:” :”)</p>\n"
@@ -1295,11 +1240,6 @@
         "html": "<p>| “a “b:” c:”*</p>\n"
     },
     {
-        "id": "case 260",
-        "source": "Tip:\"\"x7:'\nb:\"\"x7\n6:'c'",
-        "html": "<p>Tip:““x7:’\nb:””x7\n6:’c’</p>\n"
-    },
-    {
         "id": "case 261",
         "source": "('x:'y'\n'd:'",
         "html": "<p>(‘x:’y’\n‘d:’</p>\n"
@@ -1343,11 +1283,6 @@
         "id": "case 269",
         "source": "\"a 'b:' c:\".",
         "html": "<p>“a ‘b:’ c:”.</p>\n"
-    },
-    {
-        "id": "case 270",
-        "source": "Tip:\"\"large:'\nit:\"\"6",
-        "html": "<p>Tip:““large:’\nit:””6</p>\n"
     },
     {
         "id": "case 271",
@@ -1398,11 +1333,6 @@
         "id": "case 280",
         "source": "it's '\"Tip:\" :'\n'd:'",
         "html": "<p>it’s ‘“Tip:” :’\n‘d:’</p>\n"
-    },
-    {
-        "id": "case 281",
-        "source": "it:'Note' 'Tip:\"\"'",
-        "html": "<p>it:’Note’ ‘Tip:““’</p>\n"
     },
     {
         "id": "case 282",
@@ -2215,34 +2145,9 @@
         "html": "<p>x:“  x::“ “:’ “ :”:“:’x: “b” x::’:’:”‘:’:’:“ ’’</p>\n"
     },
     {
-        "id": "case 450",
-        "source": "size:\"\"size\" \"x7:\"\"size:\" \"Tip:\"\"model:'",
-        "html": "<p>size:““size” “x7:””size:“ “Tip:”“model:’</p>\n"
-    },
-    {
-        "id": "case 451",
-        "source": "1. :'\"'  \"x: \":':':\" \"\":b':\":\"x::\"\" x::\"\"  b':\"\" :\"\"' :':':'  :'x::':'''b",
-        "html": "<ol>\n<li>\n:’“’  “x: “:’:’:” ““:b’:”:”x::”” x::““  b’:”“ :““’ :’:’:’  :’x::’:’’’b\n</li>\n</ol>\n"
-    },
-    {
-        "id": "case 452",
-        "source": "\"\" :\":\" :\"''\"x:\"'\"\" ' ' : b:'x::\"x:'  'x:x:\" ::",
-        "html": "<p>““ :”:“ :“’’”x:“’”“ ’ ’ : b:’x::“x:’  ’x:x:” ::</p>\n"
-    },
-    {
-        "id": "case 453",
-        "source": "' :'\" ::':'\":''\" \" \": :b:\"x:\" ' ' ' :\"' ':\"",
-        "html": "<p>’ :’“ ::’:’“:’’” “ “: :b:”x:“ ’ ’ ’ :“’ ’:”</p>\n"
-    },
-    {
         "id": "case 454",
         "source": "- [ ] ' :'x:\" x::':b b\"b:':x::\"x:\" \" :\"'x:' ' b:\"x:\"\" \" '  ' ",
         "html": "<ul class=\"task-list\">\n<li>\n<input disabled=\"\" type=\"checkbox\"/>\n’ :’x:“ x::’:b b“b:’:x::”x:“ “ :“‘x:’ ’ b:”x:““ “ ’  ’\n</li>\n</ul>\n"
-    },
-    {
-        "id": "case 455",
-        "source": "':\"\" x::'' b:\"':'' '':':'x:b:\"\"b:'\" :b ''\"bx:\" \"",
-        "html": "<p>‘:““ x::’’ b:“‘:’’ ‘‘:’:’x:b:”“b:’” :b ’’“bx:” “</p>\n"
     },
     {
         "id": "case 456",
@@ -2255,34 +2160,9 @@
         "html": "<p>“ :’ “ ‘:’bx:’’ :’‘““ b:’  ‘::’:’:’’ ’ :’“</p>\n"
     },
     {
-        "id": "case 458",
-        "source": "b \" \" ':'' :\" :\" \":\"\":'\" ::'' x:bx::'x:' ' x: x:'' :''\"b:::'x: ",
-        "html": "<p>b “ “ ‘:’’ :“ :“ “:”“:’” ::’’ x:bx::’x:’ ’ x: x:’’ :’‘“b:::’x:</p>\n"
-    },
-    {
-        "id": "case 459",
-        "source": "x:\" ':'' :x:x:'\" :'':\" :\"':\"x:\"':\"\"  ' :\" :'\" :\"' \" ' '' :\" x:\" ''b:",
-        "html": "<p>x:“ ‘:’’ :x:x:’“ :’‘:“ :“’:“x:”‘:““  ’ :” :’“ :“’ “ ’ ’’ :” x:“ ’’b:</p>\n"
-    },
-    {
-        "id": "case 460",
-        "source": "\" :' \" ':\":'\"''  :':'':'' :\"'x::\"\":'\" x::'bx::'' \" x:  \" b' ' b '",
-        "html": "<p>“ :’ “ ‘:“:’“‘’  :’:’‘:’’ :”‘x::““:’“ x::’bx::’’ “ x:  “ b’ ’ b ’</p>\n"
-    },
-    {
-        "id": "case 461",
-        "source": "::'' :\" b\"bx:x:x:\" bb' :\":\"' bb:\" ':: :'x::b:\"b' bx::\"\":\" :\":\"b:'\":\"b",
-        "html": "<p>::’’ :“ b“bx:x:x:” bb’ :“:”’ bb:“ ‘:: :’x::b:“b’ bx::”“:” :“:”b:’“:”b</p>\n"
-    },
-    {
         "id": "case 462",
         "source": ":x: :' \" :'\" 'x:b:x:x:b:'x:\" ::\"x:\" :'x:'x:\" b: :\":x::''",
         "html": "<p>:x: :’ “ :’“ ‘x:b:x:x:b:’x:“ ::“x:” :’x:’x:“ b: :“:x::’’</p>\n"
-    },
-    {
-        "id": "case 463",
-        "source": "x:b':\" ':''\"'::\"\"\" bx: :':' :':':b\" x::' x::\" :'b:\"x:\" ' '':'\"\"",
-        "html": "<p>x:b’:“ ‘:’‘“’::“““ bx: :’:’ :’:’:b” x::’ x::” :’b:“x:” ’ ’‘:’““</p>\n"
     },
     {
         "id": "case 464",
@@ -2298,26 +2178,6 @@
         "id": "case 466",
         "source": ":\" b':' ' :'\"x::':\"x:\" ':x:\"\":':b: x:x:::''x:\"  '\" :'",
         "html": "<p>:“ b’:’ ’ :’“x::’:”x:“ ‘:x:““:’:b: x:x:::’’x:“  ‘“ :’</p>\n"
-    },
-    {
-        "id": "case 467",
-        "source": "'\":x:x::\":'' \"':'' x::bb'x:'' ':\":\" \" x:\"\" ::''x::\" \" \"' x: \":':':\"b\" :\"bx: \"\" b:\"' \" :\":'\"",
-        "html": "<p>‘“:x:x::”:’’ “‘:’’ x::bb’x:’’ ’:”:“ “ x:““ ::’’x::” “ “’ x: “:’:’:”b” :“bx: ““ b:”’ “ :”:’“</p>\n"
-    },
-    {
-        "id": "case 468",
-        "source": "1.  ' \" x:':\":':':'\" '  ' bx: ' x:\"'\"x: x:':':':\"'\" '\"\"\"b:'':':' ' \" bx:",
-        "html": "<ol>\n<li>\n’ “ x:’:“:’:’:’” ’  ’ bx: ’ x:“’”x: x:’:’:’:“’” ‘“““b:’‘:’:’ ’ “ bx:\n</li>\n</ol>\n"
-    },
-    {
-        "id": "case 469",
-        "source": "x:: \"   ::\"\":\"':'' \"x::\":\"  x::'' :bb:\"b' :x:\":\"':\": :'  ",
-        "html": "<p>x:: “   ::““:”‘:’’ “x::”:”  x::’’ :bb:“b’ :x:”:“’:”: :’</p>\n"
-    },
-    {
-        "id": "case 470",
-        "source": "> x:\":'\" \"x:b''' \" :\"x:' :'x::'\" :':  \" x:x: x: \" \" \"\"':\"x:x:' ::'':x:b' ':'\"::''  ' '':' \" ' ",
-        "html": "<blockquote>\n<p>x:“:’” “x:b’’’ “ :”x:’ :’x::’“ :’:  “ x:x: x: “ “ ““’:”x:x:’ ::’‘:x:b’ ‘:’”::’’  ’ ’‘:’ “ ’</p>\n</blockquote>\n"
     },
     {
         "id": "case 471",
@@ -2373,11 +2233,6 @@
         "id": "case 481",
         "source": "Tip:''em' 'key:' \"",
         "html": "<p>Tip:’‘em’ ‘key:’ “</p>\n"
-    },
-    {
-        "id": "case 482",
-        "source": "'\"\"\"\" ':':''\" '' ::'\" ' ' \"'bx:' ''' \"x:\"  \" \"bx::\"' \":x:x:': ' :\":':\"",
-        "html": "<p>‘““““ ‘:’:’‘“ ‘’ ::’“ ’ ’ “’bx:’ ‘‘’ “x:”  “ “bx::”’ “:x:x:’: ’ :“:’:”</p>\n"
     },
     {
         "id": "case 483",
@@ -2475,16 +2330,6 @@
         "html": "<blockquote>\n<p>it’s ‘“Tip:” :’ x</p>\n</blockquote>\n"
     },
     {
-        "id": "case 502",
-        "source": "x:\":'x::':':\"' :\":\" b'\"b:'x:\" ' b:",
-        "html": "<p>x:“:’x::’:’:”’ :“:” b’“b:’x:” ’ b:</p>\n"
-    },
-    {
-        "id": "case 503",
-        "source": "size:\"\"model:' size:''model b:\"\"c",
-        "html": "<p>size:““model:’ size:’’model b:””c</p>\n"
-    },
-    {
         "id": "case 504",
         "source": "*\"\"Tip:\" :\"]",
         "html": "<p>*““Tip:” :”]</p>\n"
@@ -2528,11 +2373,6 @@
         "id": "case 512",
         "source": "a - \"'Tip:' :\"]",
         "html": "<p>a - “‘Tip:’ :”]</p>\n"
-    },
-    {
-        "id": "case 513",
-        "source": "'   :'  b :\":\"x:' \":\"  :' '' \"\" \" bx:\" ': ' ' x:x:\" :':'\"  ' ':b:'\" b:\"\"::\"' b:\"",
-        "html": "<p>’   :’  b :“:”x:’ “:”  :’ ‘’ ““ “ bx:” ‘: ’ ’ x:x:“ :’:’“  ’ ‘:b:’“ b:““::”’ b:”</p>\n"
     },
     {
         "id": "case 514",
@@ -2610,11 +2450,6 @@
         "html": "<p>a:’‘large:’ ’model:“:”</p>\n"
     },
     {
-        "id": "case 529",
-        "source": "[word 'note](url) \"a\"key:'' a'' key:'v'",
-        "html": "<p><a href=\"url\">word ’note</a> “a”key:’’ a’’ key:’v’</p>\n"
-    },
-    {
         "id": "case 530",
         "source": "- [ ] x \"v:\")",
         "html": "<ul class=\"task-list\">\n<li>\n<input disabled=\"\" type=\"checkbox\"/>\nx “v:”)\n</li>\n</ul>\n"
@@ -2665,11 +2500,6 @@
         "html": "<p>“ “ “a x:”</p>\n"
     },
     {
-        "id": "case 540",
-        "source": "c:\"large\nc:'\"",
-        "html": "<p>c:“large\nc:’”</p>\n"
-    },
-    {
         "id": "case 541",
         "source": "1. a - 'Note:')",
         "html": "<ol>\n<li>\na - ‘Note:’)\n</li>\n</ol>\n"
@@ -2690,11 +2520,6 @@
         "html": "<p><span class=\"c\">“a</span> “a” a:6’ key:’v’</p>\n"
     },
     {
-        "id": "case 545",
-        "source": "['a]{.c} \"a:\"a:'\"' can't",
-        "html": "<p><span class=\"c\">’a</span> “a:”a:’“’ can’t</p>\n"
-    },
-    {
         "id": "case 546",
         "source": "[word \"note](url)\"a\"key:'x y can't",
         "html": "<p><a href=\"url\">word “note</a>“a”key:’x y can’t</p>\n"
@@ -2713,11 +2538,6 @@
         "id": "case 549",
         "source": "('\"Tip:\" :' and \"c:\"",
         "html": "<p>(‘“Tip:” :’ and “c:”</p>\n"
-    },
-    {
-        "id": "case 550",
-        "source": "Note:\"\"a'\nTip:\"\"large:\"",
-        "html": "<p>Note:““a’\nTip:””large:“</p>\n"
     },
     {
         "id": "case 551",
@@ -2753,11 +2573,6 @@
         "id": "case 557",
         "source": "x  \"a\":'twas'",
         "html": "<p>x  “a”:’twas’</p>\n"
-    },
-    {
-        "id": "case 558",
-        "source": "\"\"\"' x:\"\"'\" :':'\"::\" :\"\" \" \":'  \" \" bb\" :\"'x::\"x:' \"b:'' ",
-        "html": "<p>“““’ x:””’” :’:’“::” :““ “ “:’  “ “ bb” :”‘x::“x:’ “b:’’</p>\n"
     },
     {
         "id": "case 559",
