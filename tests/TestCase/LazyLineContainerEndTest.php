@@ -437,6 +437,12 @@ class LazyLineContainerEndTest extends TestCase
                 1000,
                 4000,
             ],
+            // `:x` is no definition marker, so the definition runs on into the padded item.
+            'text that looks like a definition marker' => [
+                fn (int $n): string => ": t\n\n  paragraph\n:x\n\n  1." . str_repeat(' ', $n) . "x\n\n   ---\n" . str_repeat("c\n", $n) . "lazy\n",
+                2000,
+                4000,
+            ],
             // Each table row width copies a probe view made mostly of blank lines.
             'blank lines copied per indent width' => [
                 function (int $n): string {
@@ -587,6 +593,18 @@ class LazyLineContainerEndTest extends TestCase
             'lazy line padded to the column of a term in an item' => [
                 "1. a\n\n  : term\nmore\n",
                 "<ol>\n<li>\na\n<dl>\n<dt>term\nmore</dt>\n<dd>\n</dd>\n</dl>\n</li>\n</ol>\n",
+            ],
+            'fence left open by a marker-line sublist' => [
+                "- x\n\n  - - ~~~\n    - b\nlazy\n- y\n",
+                "<ul>\n<li>\nx\n<ul>\n<li>\n<ul>\n<li>\n<pre><code></code></pre>\n</li>\n<li>\nb\n</li>\n</ul>\n</li>\n</ul>\nlazy\n</li>\n<li>\ny\n</li>\n</ul>\n",
+            ],
+            'nested definition the tracker decides' => [
+                "- x\n\n  : t\n\n    description\n   continued\n>5 text\n- y\n",
+                "<ul>\n<li>\nx\n<dl>\n<dt>t</dt>\n<dd>\n<p>description\ncontinued</p>\n</dd>\n</dl>\n&gt;5 text\n</li>\n<li>\ny\n</li>\n</ul>\n",
+            ],
+            'long comment after the list' => [
+                "- x\n\n  - item\n  ---\noutside\n%%%\n" . str_repeat("c\n", 130) . "%%%\n",
+                "<ul>\n<li>\nx\n<ul>\n<li>\nitem\n</li>\n</ul>\n<hr>\n</li>\n</ul>\n<p>outside</p>\n",
             ],
             'lazy line after a nested item attribute' => [
                 "- x\n\n  - a\n    {#id}\ntail\n- y\n",

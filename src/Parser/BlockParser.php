@@ -2717,31 +2717,65 @@ class BlockParser
                 return true;
             }
             $line = $lines[$i];
-            $bytes += strlen($line) + 1;
             if (IndentationHelper::isBlankLine($line)) {
                 $blank = true;
+                $bytes += strlen($line) + 1;
 
                 continue;
             }
             $lead = strspn($line, ' ');
-            if ($lead > $baseIndent || ($line[$lead] ?? '') === "\t") {
+            if ($lead <= $baseIndent && ($line[$lead] ?? '') !== "\t") {
+                $trimmed = substr($line, $lead);
+                $marker = preg_match('/^:(?:[ \t]|$)/', $trimmed) === 1;
+                if ($definition && ($inTerms && $marker || preg_match('/^:[ \t]+\+$/', $trimmed) === 1)) {
+                    $blank = false;
+                    $bytes += strlen($line) + 1;
+
+                    continue;
+                }
+                // Stop where the collectors stop for good; a lazy line never follows a blank line.
+                if ($blank || ($definition ? $marker || $this->endsDefinitionBody($trimmed) : $this->endsListItem($trimmed))) {
+                    return false;
+                }
+            } else {
                 $inTerms = $inTerms && !$blank;
-                $blank = false;
-
-                continue;
             }
-            $trimmed = substr($line, $lead);
-            if ($definition && ($inTerms && $trimmed[0] === ':' || preg_match('/^:[ \t]+\+$/', $trimmed) === 1)) {
-                $blank = false;
-
-                continue;
-            }
-            if ($blank || ($definition ? $trimmed[0] === ':' : $this->listParser->parseListItemMarker($trimmed) !== null)) {
-                return false;
-            }
+            $blank = false;
+            $bytes += strlen($line) + 1;
         }
 
         return $bytes > static::LAZY_PROBE_MAX_BYTES;
+    }
+
+    /**
+     * A probe that met a decision only the lazy-line tracker makes cannot answer for the body
+     * around it; every enclosing probe then yields the tracker's answer.
+     */
+    private function markProbeUnsure(): void
+    {
+        if ($this->continuationLines !== null) {
+            $this->probeUnsure = true;
+        }
+    }
+
+    /**
+     * Whether an unindented line ends a list item's nested content rather than continuing it.
+     */
+    private function endsListItem(string $trimmed): bool
+    {
+        return $this->opensBlock($trimmed) || preg_match('/^:(?: |$)/', $trimmed) === 1;
+    }
+
+    /**
+     * Whether an unindented line ends a definition body rather than continuing it lazily.
+     */
+    private function endsDefinitionBody(string $line): bool
+    {
+        // A `>` opens a quote only before a space, a tab or the line end; `>5` is text.
+        return ($this->isBlockElementStart($line) && ($line[0] !== '>' || $this->isQuotePrefixAt($line, 0)))
+            // isBlockElementStart() misses breaks that mix `-` and `*`.
+            || preg_match('/^(?:[-*][ \t]*){3,}$/', $line) === 1
+            || preg_match('/^\[([^\]]*)\]:(?=[ \t]|$)|^\{/', $line) === 1;
     }
 
     /**
@@ -2770,6 +2804,8 @@ class BlockParser
         $firstTrackerCut = $trackerCuts === [] ? null : min(array_keys($trackerCuts));
         $cut = $this->firstNonLazyItemLine($bodyLines, $bodyRaw, $contentIndent, $subLines, $subRaw, $candidates);
         if ($cut === false) {
+            $this->markProbeUnsure();
+
             return $firstTrackerCut;
         }
 
@@ -3141,7 +3177,7 @@ class BlockParser
                             }
                             // A base-indent line that opens a real block ends the list
                             // content; `>x` or `***x` opens none and stays lazy text.
-                            if ($this->opensBlock($trimmedLine) || preg_match('/^:(?: |$)/', $trimmedLine) === 1) {
+                            if ($this->endsListItem($trimmedLine)) {
                                 break;
                             }
                             // Only an open paragraph takes a lazy line; the item's body parse decides for
@@ -3481,6 +3517,12 @@ class BlockParser
                             !$gatherState['paragraphOpen'] || $gathered === [] || $gathered[array_key_last($gathered)] === ''
                             || $this->opensBlock($subLine) || preg_match('/^:(?: |$)/', ltrim($subLine)) === 1
                         ) {
+                            // Whether a fence or comment the gathered lines leave open ends the
+                            // inner item here is the tracker's guess, not the block parser's.
+                            if ($gatherState['inFence'] || $gatherState['inComment']) {
+                                $this->markProbeUnsure();
+                            }
+
                             break;
                         }
                         $gathered[] = ltrim($subLine);
@@ -4103,8 +4145,10 @@ class BlockParser
         }
         $cut = $this->firstNonLazyLine(array_map($this->stripDefinitionIndent(...), $defLines), array_keys($probed));
         if ($cut === false) {
+            $this->markProbeUnsure();
             $cut = self::trackerLazyCut($candidates, $trackerCuts);
         } elseif ($cut === null && $captions !== []) {
+            $this->markProbeUnsure();
             $cut = self::trackerLazyCut($captions, $trackerCuts);
         }
         if ($cut === null) {
@@ -4459,11 +4503,7 @@ class BlockParser
                     $i++;
                 } elseif (
                     $defLines !== [] && $defLines[array_key_last($defLines)] !== ''
-                    // A `>` opens a quote only before a space, a tab or the line end; `>5` is text.
-                    && (!$this->isBlockElementStart($defLine) || ($defLine[0] === '>' && !$this->isQuotePrefixAt($defLine, 0)))
-                    // isBlockElementStart() misses breaks that mix `-` and `*`.
-                    && preg_match('/^(?:[-*][ \t]*){3,}$/', $defLine) !== 1
-                    && !preg_match('/^\[([^\]]*)\]:(?=[ \t]|$)|^\{/', $defLine)
+                    && !$this->endsDefinitionBody($defLine)
                 ) {
                     // A lazy line that interrupts a heading starts a paragraph.
                     if ($lazyState['headingOpen'] && $this->startsHeadingBlock($defLine)) {
@@ -4471,6 +4511,7 @@ class BlockParser
                     }
                     if (($oneSpaceLine && $deeperLine) || $this->lazyProbeOff === true) {
                         // The tracker decides here, and it ends the body at `>` text as it always has.
+                        $this->markProbeUnsure();
                         if (!$lazyState['paragraphOpen'] || $defLine[0] === '>') {
                             break;
                         }
