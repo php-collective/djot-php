@@ -4273,12 +4273,29 @@ class BlockParser
             $mergedCells = array_map(fn ($c) => $c['content'], $cellsWithAttrs);
             $cellAttributes = array_map(fn ($c) => $c['attributes'], $cellsWithAttrs);
             $baseLineForRow = $this->tableLineOffset + $i;
+            // Per merged cell: the row line of each joined segment and the offset of each joining space.
+            /** @var array<int, array{lines: list<int>, breaks: list<int>}> $cellSources */
+            $cellSources = [];
 
             $i++;
 
             // Check for continuation rows (lines starting with +)
             while ($i < $count && $this->tableParser->isContinuationRow($lines[$i])) {
                 $continuationCells = $this->tableParser->parseContinuationCells($lines[$i]);
+                foreach ($this->collectWarnings ? $continuationCells : [] as $idx => $continuation) {
+                    if (trim($continuation) === '') {
+                        continue;
+                    }
+                    $base = trim($mergedCells[$idx] ?? '');
+                    if ($base === '') {
+                        $cellSources[$idx] = ['lines' => [$this->tableLineOffset + $i], 'breaks' => []];
+
+                        continue;
+                    }
+                    $cellSources[$idx] ??= ['lines' => [$baseLineForRow], 'breaks' => []];
+                    $cellSources[$idx]['lines'][] = $this->tableLineOffset + $i;
+                    $cellSources[$idx]['breaks'][] = strlen($base);
+                }
                 $mergedCells = $this->tableParser->mergeCellContents($mergedCells, $continuationCells);
                 $i++;
             }
@@ -4289,6 +4306,7 @@ class BlockParser
                 $mergedCellsWithAttrs[] = [
                     'content' => $content,
                     'attributes' => $cellAttributes[$idx] ?? [],
+                    'source' => $cellSources[$idx] ?? null,
                 ];
             }
 
@@ -4423,8 +4441,21 @@ class BlockParser
                     if ($trimmedContent !== '' && $this->isPlainText($trimmedContent)) {
                         $cell->appendChild(new Text($trimmedContent));
                     } else {
-                        $cellLineMap = $this->blockInlineLineMap([$baseLineForRow]);
-                        $this->inlineParser->parse($cell, $trimmedContent, $cellLineMap[0] ?? $baseLineForRow, $cellLineMap, endsLine: false);
+                        $source = $cellData['source'] ?? null;
+                        $cellLines = $source['lines'] ?? [$baseLineForRow];
+                        $cellLineMap = $this->blockInlineLineMap($cellLines);
+                        if ($cellLineMap === null && $source !== null) {
+                            // Segment lines need not be consecutive, so the map is spelled out.
+                            $cellLineMap = array_map(fn (int $line): int => $line + $this->lineOffset, $cellLines);
+                        }
+                        $this->inlineParser->parse(
+                            $cell,
+                            $trimmedContent,
+                            $cellLineMap[0] ?? $cellLines[0],
+                            $cellLineMap,
+                            endsLine: false,
+                            segmentBreaks: $source['breaks'] ?? null,
+                        );
                     }
                     if (!$indexedSpans) {
                         $row->appendChild($cell);
