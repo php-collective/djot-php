@@ -228,7 +228,7 @@ class LazyLineContainerEndTest extends TestCase
     }
 
     /**
-     * Containers just past the probe limits, where the lazy-line tracker decides as without probes.
+     * Containers past the probe budget, where the lazy-line tracker decides as without probes.
      *
      * @return array<string, array{string}>
      */
@@ -240,13 +240,41 @@ class LazyLineContainerEndTest extends TestCase
         }
 
         return [
-            'nested list padding in a definition' => [": t\n\n  - next\n>5 text\n  ---\n  1." . str_repeat(' ', 130) . "# h\n" . str_repeat("  c\n", 130) . "\n   ---\n"],
-            'over-indented first nested line' => [": t\n\n  - next\n>5 text\n" . str_repeat(' ', 66) . "| a |\n" . $rows . '    ' . str_repeat('w', 2480) . "\n"],
-            'continuation descriptions' => [": t\n\n  - next\n>5 text\n  ---\n" . $rows . "\n: +\n\n  x\n    " . str_repeat('w', 2480) . "\n"],
-            'several terms' => [": a\n: b\n\n  - next\n>5 text\n" . str_repeat("  c\n", 130)],
-            'tab-indented lines in an item' => ["- x\n\n" . str_repeat("\tc\n", 130) . "\n  - a\n  ---\noutside\n"],
-            'bytes past the limit' => ["- x\n\n  " . str_repeat('w', 8200) . "\n\n  - a\n  ---\noutside\n"],
+            'nested list padding in a definition' => [": t\n\n  - next\n>5 text\n  ---\n  1." . str_repeat(' ', 130) . "# h\n" . str_repeat("  c\n", 600) . "\n   ---\n"],
+            'over-indented first nested line' => [": t\n\n  - next\n>5 text\n" . str_repeat(' ', 66) . "| a |\n" . $rows . '    ' . str_repeat('w', 33000) . "\n"],
+            'continuation descriptions' => [": t\n\n  - next\n>5 text\n  ---\n" . $rows . "\n: +\n\n  x\n    " . str_repeat('w', 33000) . "\n"],
+            'several terms' => [": a\n: b\n\n  - next\n>5 text\n" . str_repeat("  c\n", 600)],
+            'tab-indented lines in an item' => ["- x\n\n" . str_repeat("\tc\n", 600) . "\n  - a\n  ---\noutside\n"],
+            'large item body after a kept lazy line' => ["- x\n\n  : t\n\n    > quote\n    ^ first\n    x }\n    x }\n    }\n    {% c %}\nmore\n" . str_repeat("  c\n", 600)],
+            'bytes past the limit' => ["- x\n\n  " . str_repeat('w', 33000) . "\n\n  - a\n  ---\noutside\n"],
         ];
+    }
+
+    /**
+     * A container's lazy lines end where its own lines say, whatever follows it.
+     *
+     * @return array<string, array{string, string, string}>
+     */
+    public static function followingLinesProvider(): array
+    {
+        return [
+            'definition before a large one' => [
+                ": - a\n  ---\noutside\n",
+                ": other\n\n" . str_repeat("  x\n", 130),
+                "<dl>\n<dt></dt>\n<dd>\n<ul>\n<li>\na\n</li>\n</ul>\n<hr>\n</dd>\n</dl>\n<p>outside\n: other</p>\n",
+            ],
+            'item before a sibling' => [
+                "- x\n\n" . str_repeat("  c\n", 122) . "\n  - a\n  ---\noutside\n",
+                "- b\n",
+                "<hr>\n</li>\n</ul>\n<p>outside\n- b</p>\n",
+            ],
+        ];
+    }
+
+    #[DataProvider('followingLinesProvider')]
+    public function testLazyLineEndIgnoresFollowingLines(string $container, string $following, string $expected): void
+    {
+        $this->assertStringContainsString($expected, (new DjotConverter())->convert($container . $following));
     }
 
     #[DataProvider('pastProbeLimitProvider')]
@@ -260,7 +288,7 @@ class LazyLineContainerEndTest extends TestCase
     }
 
     /**
-     * The costliest container the limits let a probe through: its padded copies stay a few MB.
+     * A padded probe view past the budget is never built, so the parse stays a few MB.
      */
     public function testContainerAtProbeLimitStaysSmall(): void
     {
@@ -440,6 +468,12 @@ class LazyLineContainerEndTest extends TestCase
             // `:x` is no definition marker, so the definition runs on into the padded item.
             'text that looks like a definition marker' => [
                 fn (int $n): string => ": t\n\n  paragraph\n:x\n\n  1." . str_repeat(' ', $n) . "x\n\n   ---\n" . str_repeat("c\n", $n) . "lazy\n",
+                2000,
+                4000,
+            ],
+            // The attribute line belongs to the term, so the definition runs on into the padded item.
+            'term attribute before a padded item' => [
+                fn (int $n): string => ": t\n{#t}\n\n  1." . str_repeat(' ', $n) . "x\n\n     ---\n" . str_repeat("c\n", $n),
                 2000,
                 4000,
             ],
