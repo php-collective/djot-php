@@ -76,7 +76,7 @@ class BlockParser
      *
      * @var string
      */
-    private const HEADING_PATTERN = '/^[ ]{0,3}(#{1,6})(?: +(.*))?$/';
+    private const HEADING_PATTERN = '/^[ ]{0,3}(#{1,6})(?:[ \t]+(.*))?$/';
 
     /**
      * Maximum block-container nesting depth. Every level of blockquote / div /
@@ -1680,7 +1680,7 @@ class BlockParser
 
         // Match heading: optional leading spaces, 1-6 # characters, optionally followed by space(s) and content
         // Can be: "## Heading", "##", "   ## Heading", "##\n", etc.
-        // Space after # is syntax delimiter - must be space(s) per spec, not tab
+        // A space or tab separates the markers from the content, as in djot.js
         if (!preg_match(self::HEADING_PATTERN, $line, $matches)) {
             return null;
         }
@@ -1703,7 +1703,7 @@ class BlockParser
             // A repeated marker of the same level continues the heading.
             // e.g., "# Heading\n# more" becomes "Heading\nmore" for a level-1 heading.
             // A bare marker line ("#") continues the heading but contributes no content.
-            if (preg_match('/^[ ]{0,3}#{' . $level . '}(?: +(.*))?[ ]*$/', $nextLine, $contMatch)) {
+            if (preg_match('/^[ ]{0,3}#{' . $level . '}(?:[ \t]+(.*))?[ ]*$/', $nextLine, $contMatch)) {
                 $contContent = trim($contMatch[1] ?? '');
                 if ($contContent !== '') {
                     if ($content !== '') {
@@ -1713,7 +1713,7 @@ class BlockParser
                     $contentLines[] = $i;
                 }
                 $i++;
-            } elseif (preg_match('/^[ ]{0,3}#{1,6}(?: |$)/', $nextLine)) {
+            } elseif (preg_match('/^[ ]{0,3}#{1,6}(?:[ \t]|$)/', $nextLine)) {
                 // Different level heading marker (or empty heading) starts a new heading
                 break;
             } elseif (!$this->startsHeadingBlock($nextLine)) {
@@ -2556,9 +2556,10 @@ class BlockParser
             return null;
         }
 
-        // Definition lists are handled separately in djot
+        // Definition lists are handled separately in djot. That parser wants `:` in the
+        // first column and takes the pending attributes, so an indented marker stays text here.
         if ($listInfo['type'] === ListBlock::TYPE_DEFINITION) {
-            return $this->tryParseDjotDefinitionList($parent, $lines, $start, $lineMap);
+            return $line[0] === ':' ? $this->tryParseDjotDefinitionList($parent, $lines, $start, $lineMap) : null;
         }
 
         // Disambiguate roman vs alphabetical for single-letter markers
@@ -3531,7 +3532,7 @@ class BlockParser
     private function definitionStartsWithBlock(string $content): bool
     {
         return $this->isQuotePrefixAt($content, 0) || $content === '>'
-            || preg_match('/^#{1,6}(?: |$)/', $content) === 1
+            || preg_match('/^#{1,6}(?:[ \t]|$)/', $content) === 1
             || $this->fencedBlockParser->parseDivFenceOpener($content) !== null
             || $this->tableParser->isTableRow($content)
             || preg_match('/^(?:[-*][ \t]*){3,}$/', $content) === 1
@@ -3676,9 +3677,9 @@ class BlockParser
                 continue;
             }
 
-            // Must start with ": " (space is syntax delimiter, not tab),
+            // Must start with ": " (a space or tab separates the marker),
             // or be a bare ":" (empty term and definition)
-            if (!preg_match('/^:(?: +(.*))?$/', $line, $matches)) {
+            if (!preg_match('/^:(?:[ \t]+(.*))?$/', $line, $matches)) {
                 break;
             }
             $iterationStart = $i;
@@ -3700,7 +3701,7 @@ class BlockParser
                 }
 
                 // Check if this is a term line (bare ":" means empty term)
-                if (!preg_match('/^:(?: +(.*))?$/', $termLine, $termMatch)) {
+                if (!preg_match('/^:(?:[ \t]+(.*))?$/', $termLine, $termMatch)) {
                     break;
                 }
 
@@ -3863,7 +3864,7 @@ class BlockParser
 
                 // Check for continuation marker `: +` - creates new dd for same term.
                 // Must match the term loop's check, which accepts any number of spaces.
-                if (preg_match('/^: +\+$/', $defLine)) {
+                if (preg_match('/^:[ \t]+\+$/', $defLine)) {
                     if ($defLines !== []) {
                         $allDefBlocks[] = ['lines' => $defLines, 'map' => $defLineMap, 'openFence' => $lazyState['inFence']];
                         $defLines = [];
@@ -3881,8 +3882,8 @@ class BlockParser
                     continue;
                 }
 
-                // Check for next term (space is syntax delimiter, not tab)
-                if (preg_match('/^:(?: |$)/', $defLine)) {
+                // Check for next term
+                if (preg_match('/^:(?:[ \t]|$)/', $defLine)) {
                     break;
                 }
 
@@ -5450,10 +5451,11 @@ class BlockParser
                 // and the separating space, so skip an optional `{...}` block before
                 // looking for the content.
                 $afterMarker = substr($line, 1);
-                if (preg_match('/^\{[^{}]+\}/', $afterMarker, $attrMatch) === 1) {
-                    $afterMarker = substr($afterMarker, strlen($attrMatch[0]));
+                if (preg_match('/^\{([^{}]+)\}/', $afterMarker, $attrMatch) === 1) {
+                    // An invalid brace group (`-{1} x`) opens no list, as in ListParser.
+                    $afterMarker = AttributeParser::isValid($attrMatch[1]) ? substr($afterMarker, strlen($attrMatch[0])) : '';
                 }
-                if (isset($afterMarker[0]) && $afterMarker[0] === ' ') {
+                if (isset($afterMarker[0]) && ($afterMarker[0] === ' ' || $afterMarker[0] === "\t")) {
                     // An empty list item (marker followed by only whitespace)
                     // cannot interrupt an OPEN PARAGRAPH (CommonMark/djot rule) -
                     // it folds into the paragraph instead of opening a stray empty
@@ -5557,7 +5559,7 @@ class BlockParser
     protected function isBlockElementStart(string $line): bool
     {
         // Headings
-        if (preg_match('/^#{1,6}(?: |$)/', $line)) {
+        if (preg_match('/^#{1,6}(?:[ \t]|$)/', $line)) {
             return true;
         }
 
@@ -5591,8 +5593,8 @@ class BlockParser
             return true;
         }
 
-        // Definition list terms (: followed by space, or bare :)
-        if (preg_match('/^:(?: |$)/', $line)) {
+        // Definition list terms (: followed by a space or tab, or bare :)
+        if (preg_match('/^:(?:[ \t]|$)/', $line)) {
             return true;
         }
 
