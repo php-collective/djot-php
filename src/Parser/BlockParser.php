@@ -1997,13 +1997,15 @@ class BlockParser
      */
     private function trackBlockQuoteLine(string $line, array &$state, array &$containers): bool
     {
+        if ($state['headingOpen']) {
+            return $this->trackQuotedHeadingLine($line, $state, $containers);
+        }
         $length = strlen($line);
         $pos = strspn($line, " \t");
         // A reference definition is always innermost; it only holds indented lines of its own.
         $reference = $containers !== [] && $containers[count($containers) - 1]['type'] === 'reference'
             ? array_pop($containers)
             : null;
-        $depth = count($containers);
         $verbatim = $state['inFence'] || $state['inComment'];
         $written = 0;
         foreach ($containers as $index => $container) {
@@ -2021,7 +2023,6 @@ class BlockParser
                     $state['inFence'] = false;
                     $state['inComment'] = false;
                     $state['paragraphOpen'] = false;
-                    $state['headingOpen'] = false;
 
                     return true;
                 }
@@ -2043,7 +2044,6 @@ class BlockParser
             if ($endsContainer) {
                 array_splice($containers, $index);
                 $state['paragraphOpen'] = false;
-                $state['headingOpen'] = false;
 
                 break;
             }
@@ -2053,14 +2053,9 @@ class BlockParser
                 && $this->closeBlockQuoteDiv(substr($line, $pos), $state, $containers, $index - 1);
         }
 
-        // A reference definition ends with the container that held it.
-        if (count($containers) < $depth) {
-            $reference = null;
-        }
         $rest = substr($line, $pos);
         if (
-            // As in the reference parser, a continuation line is one more URL chunk.
-            $reference !== null && $pos > $reference['indent'] && preg_match('/^\S+[ \t]*$/', $rest) === 1
+            $reference !== null && $pos > $reference['indent'] && $rest !== ''
             && !preg_match('/^\[[^\]]*\]:(?=[ \t]|$)/', $rest) && !$this->startsNewBlock($rest)
         ) {
             $containers[] = $reference;
@@ -2074,23 +2069,6 @@ class BlockParser
         }
         if ($this->closeBlockQuoteDiv($rest, $state, $containers, count($containers) - 1)) {
             return true;
-        }
-        if ($state['headingOpen']) {
-            // Plain lines continue the heading; a line the heading parser lets interrupt it,
-            // a fence included, ends the heading and starts over.
-            if (!$this->startsHeadingBlock($rest)) {
-                return true;
-            }
-            $state['headingOpen'] = false;
-            // A brace line that is neither attributes nor a comment goes on as paragraph text.
-            if (
-                str_starts_with($rest, '{')
-                && !$this->isSingleLineBlockAttribute($rest)
-                && !$this->fencedBlockParser->isCommentOpener($rest)
-            ) {
-                return true;
-            }
-            $state['paragraphOpen'] = false;
         }
         if ($state['paragraphOpen']) {
             return !$this->startsNewBlock($rest);
@@ -2143,21 +2121,75 @@ class BlockParser
 
         $rest = substr($line, $pos);
         if (preg_match('/^#{1,6}(?:[ \t]|$)/', $rest)) {
-            // A heading in a list item ends where only the block parsers can tell; leave it to the flat tracker.
-            // So does a tab before the marker, which the heading parser does not skip.
-            $gap = strlen(rtrim(substr($line, 0, $pos), " \t"));
-            if (in_array('item', array_column($containers, 'type'), true) || str_contains(substr($line, $gap, $pos - $gap), "\t")) {
-                return false;
-            }
-            // A heading takes lazy lines like a paragraph, but a fence right after it opens.
-            $state['paragraphOpen'] = true;
-            $state['headingOpen'] = true;
+            // A heading in quotes only, read as the heading parser reads it, is followed so a fence
+            // right after it opens; any other heading is left to the flat tracker.
+            if ($this->quotedHeadingStartsAt($line, $pos, $containers)) {
+                $state['paragraphOpen'] = true;
+                $state['headingOpen'] = true;
 
-            return true;
+                return true;
+            }
+
+            return false;
         }
         $this->trackBlockQuoteLazyState($rest, $state);
 
         return true;
+    }
+
+    /**
+     * Whether the heading marker at $pos sits in quotes only, with no tab between it and the
+     * innermost quote marker beyond the one blank the quote takes.
+     *
+     * @param string $line
+     * @param int $pos
+     * @param array<array{type: string, indent: int, length: int}> $containers
+     */
+    private function quotedHeadingStartsAt(string $line, int $pos, array $containers): bool
+    {
+        foreach ($containers as $container) {
+            if ($container['type'] !== 'quote') {
+                return false;
+            }
+        }
+        $marker = strrpos(substr($line, 0, $pos), '>');
+        $gapStart = $marker === false ? 0 : $marker + 2;
+
+        return !str_contains(substr($line, $gapStart, max(0, $pos - $gapStart)), "\t");
+    }
+
+    /**
+     * Track a line after a quoted heading: heading lines and lazy text keep it open, and a fence
+     * opener in the same quotes ends it and opens. Any other line is left to the flat tracker.
+     *
+     * @param string $line
+     * @param array{inFence:bool,fenceChar:string,fenceLength:int,inComment:bool,commentLength:int,paragraphOpen:bool,headingOpen:bool} $state
+     * @param array<array{type: string, indent: int, length: int}> $containers
+     */
+    private function trackQuotedHeadingLine(string $line, array &$state, array $containers): bool
+    {
+        $pos = strspn($line, " \t");
+        foreach ($containers as $container) {
+            if (!$this->isQuotePrefixAt($line, $pos)) {
+                // A lazy line continues the heading; anything else is for the flat tracker.
+                return $pos < strlen($line) && $line[$pos] !== '{' && !$this->opensBlock($line);
+            }
+            $pos++;
+            $pos += strspn($line, " \t", $pos);
+        }
+        $rest = substr($line, $pos);
+        if ($rest === '' || $rest[0] === '{' || $this->isQuotePrefixAt($rest, 0)) {
+            return false;
+        }
+        if ($this->fencedBlockParser->parseCodeFenceOpener($rest) !== null) {
+            $state['headingOpen'] = false;
+            $state['paragraphOpen'] = false;
+            $this->trackBlockQuoteLazyState($rest, $state);
+
+            return true;
+        }
+
+        return preg_match('/^#{1,6}(?:[ \t]|$)/', $rest) === 1 || !$this->opensBlock($rest);
     }
 
     /**
@@ -2176,7 +2208,6 @@ class BlockParser
         }
         array_splice($containers, $index);
         $state['paragraphOpen'] = false;
-        $state['headingOpen'] = false;
 
         return true;
     }
