@@ -736,4 +736,26 @@ DJOT;
 
         $this->assertSame('span text', $djotBack, 'Span attributes are lost');
     }
+
+    public function testOrderedListStartOverNineDigitsFallsBackToHtml(): void
+    {
+        $result = $this->renderer->render($this->converter->parse("1234567890. x\n1234567891. y\n"));
+
+        $this->assertSame("<ol start=\"1234567890\">\n<li>\n\nx\n\n</li>\n<li>\n\ny\n\n</li>\n</ol>\n", $result);
+    }
+
+    public function testOrderedListCounterStaysWithinNineDigits(): void
+    {
+        $result = $this->renderer->render($this->converter->parse("999999999. x\n1000000000. y\n"));
+
+        $this->assertSame("999999999. x\n999999999. y\n", $result);
+    }
+
+    public function testNestedListInHtmlListFallbackKeepsBlankLine(): void
+    {
+        $djot = "1000000000. outer\n\n   - inner\n\n   after\n";
+        $result = $this->renderer->render($this->converter->parse($djot));
+
+        $this->assertSame("<ol start=\"1000000000\">\n<li>\n\nouter\n\n- inner\n\nafter\n\n</li>\n</ol>\n", $result);
+    }
 }

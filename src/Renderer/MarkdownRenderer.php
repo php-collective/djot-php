@@ -269,6 +269,11 @@ class MarkdownRenderer implements RendererInterface
 
     protected function renderList(ListBlock $node): string
     {
+        // CommonMark list numbers have at most nine digits.
+        if ($node->getListType() === ListBlock::TYPE_ORDERED && strlen((string)$node->getStart()) > 9) {
+            return $this->renderHtmlOrderedList($node);
+        }
+
         $this->listDepth++;
         $output = '';
         $counter = $node->getStart();
@@ -282,7 +287,8 @@ class MarkdownRenderer implements RendererInterface
                     if ($marker === '()' || $marker === null) {
                         $marker = '.';
                     }
-                    $prefix = $counter . $marker . ' ';
+                    // Only the first number sets the start; a later one past nine digits would end the list.
+                    $prefix = min($counter, 999999999) . $marker . ' ';
                     $contentIndent = strlen($prefix);
                     $counter++;
                 } elseif ($node->getListType() === ListBlock::TYPE_TASK) {
@@ -319,6 +325,21 @@ class MarkdownRenderer implements RendererInterface
         $this->listDepth--;
 
         return $output . ($this->listDepth === 0 ? "\n" : '');
+    }
+
+    protected function renderHtmlOrderedList(ListBlock $node): string
+    {
+        // Each <li> holds standalone Markdown, so nested lists end with their own blank line.
+        $outerDepth = $this->listDepth;
+        $this->listDepth = 0;
+        $output = '<ol start="' . $node->getStart() . '">' . "\n";
+        foreach ($node->getChildren() as $child) {
+            $content = trim($this->renderChildren($child));
+            $output .= '<li>' . "\n\n" . ($content === '' ? '' : $content . "\n\n") . '</li>' . "\n";
+        }
+        $this->listDepth = $outerDepth;
+
+        return $output . '</ol>' . "\n\n";
     }
 
     protected function renderListItem(ListItem $node): string
