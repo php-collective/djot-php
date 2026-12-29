@@ -256,6 +256,10 @@ class ListAndQuoteContinuationTest extends TestCase
                 "> # h\n> {%%}\n> ~~~\noutside\n",
                 "<blockquote>\n<h1 id=\"h\">h</h1>\n<pre><code></code></pre>\n</blockquote>\n<p>outside</p>\n",
             ],
+            'reference definition then a line of several words' => [
+                "> # h\n> [r]: url\n>   more words\nlazy\n",
+                "<blockquote>\n<h1 id=\"h\">h</h1>\n<p>more words\nlazy</p>\n</blockquote>\n",
+            ],
             'fence after a paragraph stays text' => [
                 "> p\n> ~~~\noutside\n",
                 "<blockquote>\n<p>p\n~~~\noutside</p>\n</blockquote>\n",

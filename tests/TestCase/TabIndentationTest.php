@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Djot\Test\TestCase;
 
 use Djot\DjotConverter;
+use Djot\Parser\BlockParser;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 
@@ -352,6 +353,14 @@ class TabIndentationTest extends TestCase
                 ": a\n\n\t : term\n   * * *",
                 "<dl>\n<dt>a</dt>\n<dd>\n<dl>\n<dt>term\n* * *</dt>\n<dd>\n</dd>\n</dl>\n</dd>\n</dl>\n",
             ],
+            'definition body indented by one tab keeps its relative indent' => [
+                ": t\n\n\t- b\n\n\t text",
+                "<dl>\n<dt>t</dt>\n<dd>\n<ul>\n<li>\n<p>b</p>\n<p>text</p>\n</li>\n</ul>\n</dd>\n</dl>\n",
+            ],
+            'definition body code keeps the spaces after a tab' => [
+                ": t\n\n\t```\n\t x\n\t```",
+                "<dl>\n<dt>t</dt>\n<dd>\n<pre><code> x\n</code></pre>\n</dd>\n</dl>\n",
+            ],
             'tab-indented sublist next to a space-indented marker' => [
                 "> - x\n\n\t- a\n  \n - a\n  > - q",
                 "<blockquote>\n<ul>\n<li>\nx\n</li>\n</ul>\n</blockquote>\n<ul>\n<li>\n<p>a</p>\n</li>\n<li>\n<p>a\n&gt; - q</p>\n</li>\n</ul>\n",
@@ -366,5 +375,19 @@ class TabIndentationTest extends TestCase
     public function testTabCountsAsOneColumn(string $input, string $expected): void
     {
         $this->assertSame($expected, $this->converter->convert($input));
+    }
+
+    public function testTabIndentedSiblingsStaySiblingsWithNestedListsWithoutBlankLine(): void
+    {
+        $converter = new DjotConverter(parser: new BlockParser(nestedListsWithoutBlankLine: true));
+
+        $this->assertSame(
+            "<ul>\n<li>\na\n</li>\n<li>\nb\n</li>\n</ul>\n",
+            $converter->convert("\t\t- a\n\t\t- b"),
+        );
+        $this->assertSame(
+            "<ul>\n<li>\na\n<ul>\n<li>\nb\n</li>\n</ul>\n</li>\n</ul>\n",
+            $converter->convert("\t- a\n\t\t- b"),
+        );
     }
 }

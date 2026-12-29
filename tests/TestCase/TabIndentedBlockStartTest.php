@@ -192,4 +192,52 @@ class TabIndentedBlockStartTest extends TestCase
         // One copy of the lines per width took about 70 times the memory of the flat document.
         $this->assertLessThan(10 * $flatPeak, $peak($indented));
     }
+
+    /**
+     * Indented tables cycling through five widths: each block dedents only its own lines.
+     */
+    public function testIndentedBlocksCyclingThroughWidthsScaleLinearly(): void
+    {
+        $seconds = static function (int $tables): float {
+            $djot = '';
+            for ($k = 0; $k < $tables; $k++) {
+                $djot .= str_repeat(' ', 1 + $k % 5) . "| a |\n\n";
+            }
+            $best = INF;
+            for ($run = 0; $run < 3; $run++) {
+                $start = hrtime(true);
+                (new DjotConverter())->convert($djot);
+                $best = min($best, (hrtime(true) - $start) / 1e9);
+            }
+
+            return $best;
+        };
+        $seconds(200);
+
+        // Four times the tables: about four times the time when linear, sixteen when quadratic.
+        $this->assertLessThan(9 * $seconds(1000), $seconds(4000));
+    }
+
+    /**
+     * @return array<string, array{string, string}>
+     */
+    public static function indentedDefinitionAndFootnoteProvider(): array
+    {
+        return [
+            'tables cycling through widths' => [
+                " | a |\n\n  | b |\n\n | c |\n",
+                "<table>\n<tr>\n<td>a</td>\n</tr>\n</table>\n<table>\n<tr>\n<td>b</td>\n</tr>\n</table>\n<table>\n<tr>\n<td>c</td>\n</tr>\n</table>\n",
+            ],
+            'indented definition with a sibling and an outdented paragraph' => [
+                "  : a\n\n    x\n\n  : b\n\np\n",
+                "<dl>\n<dt>a</dt>\n<dd>\n<p>x</p>\n</dd>\n<dt>b</dt>\n<dd>\n</dd>\n</dl>\n<p>p</p>\n",
+            ],
+        ];
+    }
+
+    #[DataProvider('indentedDefinitionAndFootnoteProvider')]
+    public function testIndentedBlocksAfterOneAnother(string $djot, string $expected): void
+    {
+        $this->assertSame($expected, (new DjotConverter())->convert($djot));
+    }
 }
