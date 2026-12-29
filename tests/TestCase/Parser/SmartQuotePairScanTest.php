@@ -48,6 +48,10 @@ class SmartQuotePairScanTest extends TestCase
                 '{_"}[b "c]{.k}12{_""}_}',
                 '<p>{_”<span class="k">b “c</span>12<em>“”</em></p>',
             ],
+            'braces the attribute parser rejects' => [
+                'x{ foo title="t"} _12"_ x',
+                '<p>x{ foo title=“t” _12”_ x</p>',
+            ],
             'destination after a bracket nothing opened' => [
                 'x](u"v) _a"_ b',
                 '<p>x](u“v) _a”_ b</p>',
