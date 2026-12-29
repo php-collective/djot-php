@@ -54,8 +54,8 @@ class IndentationHelper
         if ($amount <= 0) {
             return $line;
         }
-        $spaces = strspn($line, ' ');
-        if ($spaces >= $amount) {
+        $spaces = strspn($line, ' ', 0, $amount);
+        if ($spaces === $amount) {
             return substr($line, $amount);
         }
         if (($line[$spaces] ?? '') !== "\t") {

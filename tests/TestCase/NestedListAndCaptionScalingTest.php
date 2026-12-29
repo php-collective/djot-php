@@ -12,22 +12,25 @@ class NestedListAndCaptionScalingTest extends TestCase
 {
     public function testNestedListCostDoesNotGrowWithIndentWidth(): void
     {
-        $document = static function (int $width): string {
+        // Same depth, lines and bytes; only where the bytes sit differs, so linear work gives a ratio near 1.
+        $document = static function (bool $wideIndent): string {
             $source = '';
             for ($i = 0; $i < 80; $i++) {
-                $source .= str_repeat(' ', $i * $width) . "- item $i\n\n";
+                $source .= $wideIndent
+                    ? str_repeat(' ', $i * 128) . "- item $i\n\n"
+                    : str_repeat(' ', $i * 4) . "- item $i " . str_repeat('x', $i * 124) . "\n\n";
             }
 
             return $source . "lazy\n";
         };
         $converter = new DjotConverter();
-        $converter->convert($document(4));
+        $converter->convert($document(false));
 
-        $narrow = $this->bestCpuTime(static fn () => $converter->convert($document(4)));
-        $wide = $this->bestCpuTime(static fn () => $converter->convert($document(128)));
+        $text = $this->bestCpuTime(static fn () => $converter->convert($document(false)));
+        $indent = $this->bestCpuTime(static fn () => $converter->convert($document(true)));
 
         // Every nesting level reads each line's indentation; that read must not loop per space.
-        $this->assertLessThan(12.0, $wide / max($narrow, 0.0005));
+        $this->assertLessThan(3.5, $indent / max($text, 0.0005));
     }
 
     public function testNestedListOutputIsUnchanged(): void
