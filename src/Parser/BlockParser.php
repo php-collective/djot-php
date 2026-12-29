@@ -4241,9 +4241,11 @@ class BlockParser
                                 $columns[spl_object_id($cellInfo['cell'])] = $cellInfo['colPosition'];
                             }
                         }
+                        $rowCellData = [];
                         foreach ($lastRow->getChildren() as $cell) {
                             if ($cell instanceof TableCell) {
-                                $alignment = $alignments[$columns[spl_object_id($cell)] ?? -1] ?? TableCell::ALIGN_DEFAULT;
+                                $column = $columns[spl_object_id($cell)] ?? -1;
+                                $alignment = $alignments[$column] ?? TableCell::ALIGN_DEFAULT;
                                 // Preserve rowspan and colspan from original cell
                                 $headerCell = new TableCell(
                                     true,
@@ -4257,6 +4259,7 @@ class BlockParser
                                     $headerCell->appendChild($child);
                                 }
                                 $headerRow->appendChild($headerCell);
+                                $rowCellData[] = ['type' => 'cell', 'cell' => $headerCell, 'colPosition' => $column];
                             }
                         }
                         // Replace last row

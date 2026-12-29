@@ -171,7 +171,7 @@ class MarkdownRenderer implements RendererInterface
             $this->precedingListMarker, $this->renderedListMarker, $this->endsWithCode,
             $this->codeFollowsCode, $this->listDepth, $this->inBlockQuote,
             $this->attributeTitleBytes, $this->attributeTitleBudget, $this->inGfmTableCell,
-            $this->backtickOnLine,
+            $this->backtickOnLine, $this->inLinkText,
         ];
         $this->siblingBoundaries = new WeakMap();
         $this->footnoteLabels = $this->mapFootnoteLabels($document);
@@ -184,6 +184,7 @@ class MarkdownRenderer implements RendererInterface
         $this->inBlockQuote = false;
         $this->inGfmTableCell = false;
         $this->backtickOnLine = false;
+        $this->inLinkText = false;
         $this->attributeTitleBytes = 0;
         // The same bound as abbreviation expansion.
         $this->attributeTitleBudget = max(self::ABBREVIATION_BUDGET_BASE, self::ABBREVIATION_BUDGET_FACTOR * $document->getSourceLength());
@@ -196,7 +197,7 @@ class MarkdownRenderer implements RendererInterface
                 $this->precedingListMarker, $this->renderedListMarker, $this->endsWithCode,
                 $this->codeFollowsCode, $this->listDepth, $this->inBlockQuote,
                 $this->attributeTitleBytes, $this->attributeTitleBudget, $this->inGfmTableCell,
-                $this->backtickOnLine,
+                $this->backtickOnLine, $this->inLinkText,
             ] = $outer;
         }
 
@@ -569,7 +570,7 @@ class MarkdownRenderer implements RendererInterface
         $width = 0;
         // Alignment per column of each row.
         $rowAlignments = [];
-        // Cells that reach into the next rows, by first column: end column and rows left.
+        // Cells that reach into the next rows, by column: first column, end column, rows left.
         $spans = [];
 
         foreach ($node->getChildren() as $child) {
@@ -578,7 +579,7 @@ class MarkdownRenderer implements RendererInterface
                 $alignmentsOfRow = [];
                 $column = 0;
                 $nextSpans = [];
-                ksort($spans);
+                $spanIndex = 0;
                 // The row is one line: a backtick in an earlier cell counts.
                 $rowBacktick = false;
 
@@ -599,22 +600,21 @@ class MarkdownRenderer implements RendererInterface
                         $rowBacktick = $rowBacktick || $this->hasBacktick($content);
                         // Columns taken from above come first. They are only written when a cell
                         // follows, so a wide span costs nothing in the rows it covers.
-                        foreach ($spans as $start => [$end, $rowsLeft]) {
-                            if ($start > $column) {
-                                break;
-                            }
+                        while (isset($spans[$spanIndex]) && $spans[$spanIndex][0] <= $column) {
+                            [$start, $end, $rowsLeft] = $spans[$spanIndex++];
                             $column = max($column, $end);
-                            unset($spans[$start]);
                             if ($rowsLeft > 1) {
-                                $nextSpans[$start] = [$end, $rowsLeft - 1];
+                                $nextSpans[] = [$start, $end, $rowsLeft - 1];
                             }
                         }
-                        $cells = array_pad($cells, $column, '');
+                        for ($count = count($cells); $count < $column; $count++) {
+                            $cells[] = '';
+                        }
                         // GFM splits the row before inline parsing and turns every `\|` back into `|`.
                         $cells[] = $gfmTable ? str_replace('|', '\\|', $content) : $content;
                         $alignmentsOfRow[$column] = $cell->getAlignment();
                         if ($cell->getRowspan() > 1) {
-                            $nextSpans[$column] = [$column + $cell->getColspan(), $cell->getRowspan() - 1];
+                            $nextSpans[] = [$column, $column + $cell->getColspan(), $cell->getRowspan() - 1];
                         }
                         // GFM has no spans: a spanned column becomes an empty cell, so later cells keep their column.
                         for ($span = 1; $span < $cell->getColspan(); $span++) {
@@ -623,9 +623,10 @@ class MarkdownRenderer implements RendererInterface
                         $column = count($cells);
                     }
                 }
-                foreach ($spans as $start => [$end, $rowsLeft]) {
+                for ($spanCount = count($spans); $spanIndex < $spanCount; $spanIndex++) {
+                    [$start, $end, $rowsLeft] = $spans[$spanIndex];
                     if ($rowsLeft > 1) {
-                        $nextSpans[$start] = [$end, $rowsLeft - 1];
+                        $nextSpans[] = [$start, $end, $rowsLeft - 1];
                     }
                 }
                 $spans = $nextSpans;
@@ -1015,7 +1016,7 @@ class MarkdownRenderer implements RendererInterface
     }
 
     /**
-     * Whether the text has a bare URL and a character that is written with a backslash.
+     * Whether the text has a bare URL with a character that is written with a backslash.
      */
     protected function hasEscapedUrl(Node $node): bool
     {
@@ -1031,7 +1032,7 @@ class MarkdownRenderer implements RendererInterface
             array_push($stack, ...array_reverse($current->getChildren()));
         }
 
-        return strpbrk($text, '\\`*_[]#~') !== false && preg_match('~(?:https?|ftp)://|www\.~i', $text) === 1;
+        return preg_match('/(?:(?:https?|ftp):\/\/|www\.)[^\s<\\\\`*_\[\]#~]*[\\\\`*_\[\]#~]/i', $text) === 1;
     }
 
     protected function renderLink(Link $node): string
@@ -1282,7 +1283,9 @@ class MarkdownRenderer implements RendererInterface
 
         if ($this->inLinkText) {
             // GFM readers autolink a bare URL in link text from its source, backslashes included.
+            // Without the autolink they decode a character reference in it.
             $escaped = preg_replace('~(?<![A-Za-z0-9])(?:(?:https?|ftp)(?=://)|www(?=\.))~i', '$0\\\\', $escaped) ?? $escaped;
+            $escaped = preg_replace('/&(?=#?[A-Za-z0-9]+;)/', '\\\\&', $escaped) ?? $escaped;
         }
 
         return preg_replace('/<(?=[A-Za-z\/!?])/', '\\\\<', $escaped) ?? $escaped;

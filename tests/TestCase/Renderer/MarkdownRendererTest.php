@@ -892,8 +892,8 @@ DJOT;
     {
         $result = $this->renderer->render($this->converter->parse('<https://e.x/a\\\\>'));
 
-        // The href keeps both backslashes; the link text is written as on master.
-        $this->assertSame("[https://e.x/a\\\\\\\\](<https://e.x/a\\\\\\\\>)\n", $result);
+        // The href keeps both backslashes; the text is no autolink, which would show the escapes.
+        $this->assertSame("[https\\://e.x/a\\\\\\\\](<https://e.x/a\\\\\\\\>)\n", $result);
     }
 
     public function testTitleIsEscapedAndNeedsADestination(): void
@@ -1125,8 +1125,8 @@ DJOT;
     {
         $result = $this->renderer->render($this->converter->parse("| A | < | C |\n|:--|--:|--:|\n| X | < | Z |"));
 
-        // No row covers every column, so the alignments go by cell index as on master.
-        $this->assertSame("| A |  | C |\n| :--- | ---: | --- |\n| X |  | Z |\n", $result);
+        // The spanned column has no cell of its own, so its alignment is not written.
+        $this->assertSame("| A |  | C |\n| :--- | --- | ---: |\n| X |  | Z |\n", $result);
     }
 
     public function testTitleAttributeMatchesCaseInsensitively(): void
@@ -1308,6 +1308,13 @@ DJOT;
         $result = $this->renderer->render($this->converter->parse('[www.e.x/a\\*b](/u) [https://e.x/a_b](/u) [www.e.x/a](/u)'));
 
         $this->assertSame("[www\\.e.x/a\\*b](/u) [https\\://e.x/a\\_b](/u) [www.e.x/a](/u)\n", $result);
+    }
+
+    public function testEscapeOutsideTheUrlLeavesTheAutolink(): void
+    {
+        $result = $this->renderer->render($this->converter->parse('[# https://e.x/a[&copy;]{.c}](/u) [www.e.x/a_&copy;](/u)'));
+
+        $this->assertSame("[\\# https://e.x/a&copy;](/u) [www\\.e.x/a\\_\\&copy;](/u)\n", $result);
     }
 
     public function testLabelInsideAnUnresolvedLabelIsReserved(): void

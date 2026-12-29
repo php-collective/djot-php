@@ -762,6 +762,14 @@ DJOT;
         $this->assertCount(0, $leadingCell->getChildren());
     }
 
+    public function testSecondSeparatorSetsTheHeaderAlignment(): void
+    {
+        $html = (new DjotConverter())->convert("|h|j|\n|---|---|\n|--:|:--:|\n|a|b|\n");
+
+        $this->assertStringContainsString('<th style="text-align: right;">h</th>', $html);
+        $this->assertStringContainsString('<th style="text-align: center;">j</th>', $html);
+    }
+
     public function testAlignmentFollowsTheColumnAfterAColspan(): void
     {
         $html = (new DjotConverter())->convert("| x | < | z |\n|:--|:--:|--:|\n| a | < | c |\n");
