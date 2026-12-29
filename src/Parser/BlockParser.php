@@ -6150,18 +6150,31 @@ class BlockParser
         if (!str_contains($marker, '|')) {
             return false;
         }
+        // Compare the runs between pipes natively; each pipe may be authored as `\|`.
+        $sourceLength = strlen($source);
         $position = $offset;
-        for ($index = 0; $index < $length; $index++) {
-            if (($source[$position] ?? '') === $marker[$index]) {
+        $index = 0;
+        while (true) {
+            $pipe = strpos($marker, '|', $index);
+            $run = ($pipe === false ? $length : $pipe) - $index;
+            if ($run > 0) {
+                if ($position + $run > $sourceLength || substr_compare($source, substr($marker, $index, $run), $position, $run) !== 0) {
+                    return false;
+                }
+                $position += $run;
+            }
+            if ($pipe === false) {
+                return true;
+            }
+            if (($source[$position] ?? '') === '|') {
                 $position++;
-            } elseif ($marker[$index] === '|' && substr_compare($source, '\\|', $position, 2) === 0) {
+            } elseif (($source[$position] ?? '') === '\\' && ($source[$position + 1] ?? '') === '|') {
                 $position += 2;
             } else {
                 return false;
             }
+            $index = $pipe + 1;
         }
-
-        return true;
     }
 
     public function sourceWarningColumn(int $sourceLine, string $marker, int $fallback): int

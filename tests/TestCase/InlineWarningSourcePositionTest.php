@@ -775,9 +775,21 @@ final class InlineWarningSourcePositionTest extends TestCase
         $this->assertSame([6, 6], array_map(static fn ($warning): int => $warning->getColumn(), $parser->getWarnings()));
     }
 
-    public function testNestedReferencesInACellCostAboutTheSameWithWarnings(): void
+    /**
+     * @return array<string, array{string}>
+     */
+    public static function nestedReferenceProvider(): array
     {
-        $group = str_repeat('[', 50) . str_repeat('x', 20000) . str_repeat('][r]', 50);
+        return [
+            'plain text' => [''],
+            'escaped pipe before the text' => ['\\| '],
+        ];
+    }
+
+    #[DataProvider('nestedReferenceProvider')]
+    public function testNestedReferencesInACellCostAboutTheSameWithWarnings(string $prefix): void
+    {
+        $group = str_repeat('[', 50) . $prefix . str_repeat('x', 20000) . str_repeat('][r]', 50);
         $source = '| ' . implode(' ', array_fill(0, 10, $group)) . " |\n";
         (new DjotConverter(warnings: true))->convert("| [a][r] |\n");
         $times = [];
