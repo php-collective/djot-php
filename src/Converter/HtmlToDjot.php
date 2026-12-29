@@ -1116,12 +1116,16 @@ class HtmlToDjot
         // A space directly before an initial backtick or after a final
         // backtick is always padding in Djot. Such significant spaces cannot
         // be represented by one verbatim span. Generate a safe code element
-        // with escaped text rather than copying raw input HTML.
-        if (str_starts_with($content, ' `') || str_ends_with($content, '` ')) {
+        // with escaped text rather than copying raw input HTML. A space that was
+        // a newline goes back to one; that loses only the whitespace, as on master.
+        $restorable = (!str_starts_with($content, ' `') || in_array($text[0], ["\n", "\r"], true))
+            && (!str_ends_with($content, '` ') || in_array($text[-1], ["\n", "\r"], true));
+        if ($restorable) {
+            $content = (string)preg_replace(['/^ (?=`)/', '/(?<=`) $/'], ["\n", "\n"], $content);
+        } else {
             // Raw HTML skips the renderer's attribute hardening, so only inert
             // attributes are kept: identity, language and plain data attributes.
             $safeAttrs = '';
-            $dropped = false;
             /** @var \DOMAttr $attr */
             foreach ($node->attributes as $attr) {
                 $name = strtolower($attr->name);
@@ -1129,21 +1133,12 @@ class HtmlToDjot
                     || (preg_match('/^data-[a-z0-9_.-]+$/', $name) === 1 && !str_starts_with($name, 'data-djot-'));
                 if ($inert && preg_match('/^\s*(?:javascript|vbscript|data):/i', $attr->value) !== 1) {
                     $safeAttrs .= ' ' . $name . '="' . htmlspecialchars($attr->value, ENT_QUOTES | ENT_HTML5) . '"';
-                } else {
-                    $dropped = true;
                 }
             }
-            // A boundary newline kept as is loses only that whitespace, not attributes.
-            $kept = (string)preg_replace(['/^ (?=`)/', '/(?<=`) $/'], ["\n", "\n"], $content);
-            $restorable = (!str_starts_with($content, ' `') || in_array($text[0], ["\n", "\r"], true))
-                && (!str_ends_with($content, '` ') || in_array($text[-1], ["\n", "\r"], true));
-            if (!$dropped || !$restorable) {
-                $html = '<code' . $safeAttrs . '>' . htmlspecialchars($content, ENT_QUOTES | ENT_HTML5) . '</code>';
-                $fence = StringUtil::findSafeCodeFence($html, 1);
+            $html = '<code' . $safeAttrs . '>' . htmlspecialchars($content, ENT_QUOTES | ENT_HTML5) . '</code>';
+            $fence = StringUtil::findSafeCodeFence($html, 1);
 
-                return $fence . $html . $fence . '{=html}';
-            }
-            $content = $kept;
+            return $fence . $html . $fence . '{=html}';
         }
         $backticks = StringUtil::findSafeCodeFence($content, 1);
 
@@ -1636,6 +1631,9 @@ class HtmlToDjot
         $isLoose = $this->isLooseList($node);
         $renderedItems = 0;
         $itemCount = 0;
+        // Whether a blank line so far makes the list loose; one after a nested list does not.
+        $looseShown = false;
+        $previousNested = false;
         foreach ($node->childNodes as $child) {
             if ($child instanceof DOMElement && strtolower($child->tagName) === 'li' && !$child->hasAttribute('data-djot-inline-footnote')) {
                 $itemCount++;
@@ -1650,6 +1648,7 @@ class HtmlToDjot
 
                 if ($isLoose && $renderedItems > 0) {
                     $output .= "\n";
+                    $looseShown = $looseShown || !$previousNested;
                 }
                 $renderedItems++;
 
@@ -1748,11 +1747,15 @@ class HtmlToDjot
                     }
                 }
 
-                // A lone item is loose only with a blank line between two of its blocks, and a
+                // An item is loose only with a blank line between two of its blocks, and a
                 // nested list does not count; an empty attribute block supplies the second one.
-                if ($isLoose && $itemCount === 1 && !str_contains(trim(substr($output, $itemStart)), "\n\n")) {
+                if (str_contains(trim(substr($output, $itemStart)), "\n\n")) {
+                    $looseShown = true;
+                } elseif ($isLoose && !$looseShown && ($itemCount === 1 || $nestedContent !== '')) {
                     $output .= "\n" . $continuation . "{}\n";
+                    $looseShown = true;
                 }
+                $previousNested = $nestedContent !== '';
 
                 // Add nested list content with blank line before it (required by Djot)
                 if ($nestedContent !== '') {
@@ -2092,8 +2095,11 @@ class HtmlToDjot
             if ($char === '\\' && $i + 1 < $length) {
                 if ($content[$i + 1] === "\n") {
                     // Spaces keep the words apart where safe mode drops raw HTML.
-                    $out = rtrim($out, ' ') . ' `<br>`{=html} ';
+                    // A space next to an emphasis delimiter would stop it opening or closing.
+                    $out = rtrim($out, ' ');
                     $i += 2 + strspn($content, " \t\n", $i + 2);
+                    $out .= ($out === '' || str_contains('*_~^=+-{', $out[-1]) ? '' : ' ') . '`<br>`{=html}'
+                        . ($i < $length && str_contains('*_~^=+-}', $content[$i]) ? '' : ' ');
 
                     continue;
                 }

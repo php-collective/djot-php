@@ -129,6 +129,18 @@ class HtmlToDjotRoundTripFixesTest extends TestCase
                 "<table>\n<tr>\n<td>\\\$<br>\ny</td>\n</tr>\n</table>",
                 "| \\\\\$ `<br>`{=html} y |\n",
             ],
+            'hard break after an opening delimiter in a table cell' => [
+                "<table>\n<tr>\n<td>first<strong><br>\nsecond</strong> 0<br>\n1</td>\n</tr>\n</table>",
+                "| first*`<br>`{=html} second* 0 `<br>`{=html} 1 |\n",
+            ],
+            'code span with a boundary newline and no attributes' => [
+                "<p>before <code>a`\n</code> after</p>",
+                "before ``a`\n`` after\n",
+            ],
+            'loose list whose first item holds a nested list' => [
+                "<ul>\n<li>\n<p>one<br>two</p>\n<ul>\n<li>x</li>\n</ul>\n</li>\n<li>\n<p>z</p>\n</li>\n</ul>",
+                "- one\\\n  two\n\n  {}\n\n  - x\n\n- z\n",
+            ],
             'two adjacent lists' => [
                 "<ul>\n<li>\na\n</li>\n</ul>\n<ul>\n<li>\nb\n</li>\n</ul>\n<ol>\n<li>\nc\n</li>\n</ol>\n<ol>\n<li>\nd\n</li>\n</ol>",
                 "- a\n\n* b\n\n1. c\n\n1) d\n",
