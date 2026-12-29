@@ -53,6 +53,17 @@ class InlineParser
     private const INLINE_SPECIAL_CHARS = "\\\n\$`:![<_*^~{\"'-.";
 
     /**
+     * The djot.js quote model properties a nested parse() saves and restores.
+     *
+     * @var list<string>
+     */
+    private const QUOTE_MODEL_STATE = [
+        'quoteOpenerOrder', 'quoteOpenerCount', 'liveQuoteOpeners', 'explicitQuoteOpeners', 'quoteOpenerOffset',
+        'syntheticOpeners', 'quoteModel', 'bracketScanAt', 'lastBracketAt', 'bracketsDiverge', 'djotQuoteNodes',
+        'djotSingleOpeners', 'rootText', 'fragmentPrecededBy', 'lastQuoteNode', 'lastQuoteFollowsDjot',
+    ];
+
+    /**
      * Maximum inline-recursion depth before remaining text is emitted literally
      * (DoS guard, see parseInlines()). Far deeper than any real document.
      *
@@ -361,18 +372,18 @@ class InlineParser
     private WeakMap $quoteOpenerOffset;
 
     /**
-     * How many synthetic openers a braced run's entry stands for, when more than one.
+     * How many openers a braced run's entry stands for.
      *
      * @var \WeakMap<\Djot\Node\Inline\Text, int>
      */
     private WeakMap $syntheticOpeners;
 
     /**
-     * Root offsets of every `[` and `]`, ascending.
-     *
-     * @var list<int>
+     * The root text before this offset has been searched for `[` and `]`; the last one found is at $lastBracketAt.
      */
-    private array $bracketOffsets = [];
+    private int $bracketScanAt = 0;
+
+    private int $lastBracketAt = -1;
 
     /**
      * False when the text has no quote right after a colon: then no quote follows djot.js and the model is skipped.
@@ -523,6 +534,40 @@ class InlineParser
         bool $endsLine = true,
         ?array $segmentBreaks = null,
     ): void {
+        // A parse from an inline pattern callback must not end the outer parse's djot.js quote model.
+        $outerModel = [];
+        if ($this->inlineDepth > 0) {
+            foreach (self::QUOTE_MODEL_STATE as $property) {
+                $outerModel[$property] = $this->{$property};
+            }
+        }
+        try {
+            $this->parseFragment($parent, $text, $sourceLine, $sourceLineMap, $sourceColumn, $endsLine, $segmentBreaks);
+        } finally {
+            foreach ($outerModel as $property => $value) {
+                $this->{$property} = $value;
+            }
+        }
+    }
+
+    /**
+     * @param \Djot\Node\Node $parent
+     * @param string $text
+     * @param int $sourceLine
+     * @param list<int>|null $sourceLineMap
+     * @param int|null $sourceColumn
+     * @param bool $endsLine
+     * @param list<int>|null $segmentBreaks
+     */
+    private function parseFragment(
+        Node $parent,
+        string $text,
+        int $sourceLine,
+        ?array $sourceLineMap,
+        ?int $sourceColumn,
+        bool $endsLine,
+        ?array $segmentBreaks,
+    ): void {
         $this->fragmentPrecededBy = $this->nextPrecededBy;
         $this->nextPrecededBy = '';
         $this->textEndsLine = $endsLine;
@@ -547,13 +592,9 @@ class InlineParser
         $this->quoteOpenerOffset = new WeakMap();
         $this->syntheticOpeners = new WeakMap();
         $this->quoteModel = str_contains($text, ':"') || str_contains($text, ":'");
-        $this->bracketOffsets = [];
+        $this->bracketScanAt = 0;
+        $this->lastBracketAt = -1;
         $this->bracketsDiverge = false;
-        if ($this->quoteModel) {
-            for ($at = strcspn($text, '[]'), $length = strlen($text); $at < $length; $at += 1 + strcspn($text, '[]', $at + 1)) {
-                $this->bracketOffsets[] = $at;
-            }
-        }
         $this->djotQuoteNodes = new WeakMap();
         $this->djotSingleOpeners = [];
         $this->rootText = $text;
@@ -620,7 +661,6 @@ class InlineParser
         $this->djotSingleOpeners = [];
         $this->liveQuoteOpeners = ['"' => [], "'" => []];
         $this->explicitQuoteOpeners = ['"' => [], "'" => []];
-        $this->bracketOffsets = [];
         $this->rootText = '';
         $this->lastQuoteNode = null;
         if ($this->blockParser->getAbbreviations() !== []) {
@@ -2606,10 +2646,10 @@ class InlineParser
             $djotOpens = $djotCloser === null && !$djotSpace($rawNext)
                 && ($quote === '"' || $djotSpace($rawPrev) || str_contains("\"'-([", $rawPrev));
         }
-        // After `:`, and in a quote run that starts there, the glyph follows djot.js, unless a bracket lies
-        // between the quote and the opener it closes: links keep the heuristics.
+        // After `:`, and in a quote run that starts there, the glyph follows djot.js, unless it closes an opener
+        // in a braced run or a bracket lies between them: braced runs and links keep the heuristics.
         $djotRule = $forced === null && $this->quoteModel && !$this->bracketsDiverge && ($rawPrev === ':' || ($adjacent && $this->lastQuoteFollowsDjot))
-            && ($djotCloser === null || !$this->bracketBetween($this->quoteOpenerOffset[$djotCloser], $offset));
+            && ($djotCloser === null || (!isset($this->syntheticOpeners[$djotCloser]) && !$this->bracketBetween($this->quoteOpenerOffset[$djotCloser], $offset)));
         if ($djotRule) {
             $glyph = match (true) {
                 $djotCloser !== null => $quote === '"' ? $this->closeDoubleQuote : $this->closeSingleQuote,
@@ -2722,9 +2762,7 @@ class InlineParser
             $this->quoteOpenerOrder[$run] = ++$this->quoteOpenerCount;
             $this->quoteOpenerOffset[$run] = $offset;
             $this->liveQuoteOpeners[$quote][] = $run;
-            if ($inner > 1) {
-                $this->syntheticOpeners[$run] = $inner;
-            }
+            $this->syntheticOpeners[$run] = $inner;
         }
         $this->closeExplicitQuote($quote);
     }
@@ -2754,22 +2792,21 @@ class InlineParser
     }
 
     /**
-     * Whether a `[` or `]` lies between the two root offsets.
+     * Whether a `[` or `]` lies between the two root offsets. Quotes come in source order, so the text
+     * is searched once; an offset behind the search counts as having a bracket.
      */
     private function bracketBetween(int $from, int $to): bool
     {
-        $low = 0;
-        $high = count($this->bracketOffsets);
-        while ($low < $high) {
-            $middle = ($low + $high) >> 1;
-            if ($this->bracketOffsets[$middle] <= $from) {
-                $low = $middle + 1;
-            } else {
-                $high = $middle;
-            }
+        if ($to < $this->bracketScanAt) {
+            return true;
         }
+        while (($at = $this->bracketScanAt + strcspn($this->rootText, '[]', $this->bracketScanAt, $to - $this->bracketScanAt)) < $to) {
+            $this->lastBracketAt = $at;
+            $this->bracketScanAt = $at + 1;
+        }
+        $this->bracketScanAt = $to;
 
-        return ($this->bracketOffsets[$low] ?? PHP_INT_MAX) < $to;
+        return $this->lastBracketAt > $from;
     }
 
     /**

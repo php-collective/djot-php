@@ -6,6 +6,7 @@ namespace Djot\Test\TestCase\Parser;
 
 use Djot\DjotConverter;
 use Djot\Node\Block\Paragraph;
+use Djot\Node\Inline\Span;
 use Djot\Node\Inline\Text;
 use Djot\Node\Node;
 use Djot\Parser\BlockParser;
@@ -88,8 +89,9 @@ class SmartQuoteAfterColonTest extends TestCase
             'quote in a reference label' => ['"See [foo][12"] model:"wide" and more...', 'model:“wide”'],
             'literal reference brackets' => ['[a "b ][ x:"c"', 'x:“c”'],
             'literal footnote bracket' => ['[^a "b x:"c"', 'x:“c”'],
-            'braced run closing an outer quote' => ['a "b {"""""} x:"c x:"d e', 'x:”c x:”d'],
-            'braced run leaving several openers' => ['a "b {""""""} x:"c x:"d x:"e f', 'x:”c x:”d x:”e'],
+            // A colon quote never rewrites a braced run, so these keep the heuristics.
+            'braced run closing an outer quote' => ['a "b {"""""} x:"c x:"d e', '<p>a “b “”“”“ x:“c x:“d e</p>'],
+            'braced run leaving several openers' => ['a "b {""""""} x:"c x:"d x:"e f', '<p>a “b “”“”“” x:“c x:“d x:“e f</p>'],
         ];
     }
 
@@ -109,6 +111,38 @@ class SmartQuoteAfterColonTest extends TestCase
         $converter->getParser()->getInlineParser()->addInlinePattern('/@never@/', static fn (): Text => new Text(''));
 
         self::assertStringContainsString('key:“value”', $converter->convert('["draft][ key:"value"'));
+    }
+
+    public function testColonQuoteDoesNotIndexEveryBracket(): void
+    {
+        $peak = static function (string $source): int {
+            gc_collect_cycles();
+            memory_reset_peak_usage();
+            $before = memory_get_usage();
+            (new DjotConverter())->convert($source);
+
+            return memory_get_peak_usage() - $before;
+        };
+        $brackets = str_repeat(']', 1000000);
+
+        // The quotes switch on the djot.js model; it must not hold an entry per bracket.
+        self::assertLessThan(2, $peak('Title: "Note:" ' . $brackets) / $peak('Title: Note ' . $brackets));
+    }
+
+    public function testParseFromAPatternCallbackKeepsTheOuterQuotes(): void
+    {
+        $converter = new DjotConverter();
+        $converter->getParser()->getInlineParser()->addInlinePattern(
+            '/@inner/',
+            static function (string $match, array $groups, InlineParser $parser): Span {
+                $span = new Span();
+                $parser->parse($span, 'inner');
+
+                return $span;
+            },
+        );
+
+        self::assertSame("<p>key:“’123 <span>inner</span></p>\n", $converter->convert('key:"\'123 @inner'));
     }
 
     public function testFastLayoutAndParserAgreeOnColonQuotes(): void
