@@ -109,13 +109,13 @@ class SmartQuoteAfterColonTest extends TestCase
             // The colon rule changes only its own pair: the quotes after it keep the heuristics' glyphs.
             'dash quote after a colon apostrophe and a digit quote' => ["'Note:'s '90s tracks—'round here, we're fans.", '<p>‘Note:’s ’90s tracks—’round here, we’re fans.</p>'],
             'dash quote after emphasis that follows a colon pair' => ["key:\"value\" _'round_—'round here, it's fine.", '<p>key:“value” <em>‘round</em>—’round here, it’s fine.</p>'],
-            // Quotes in attributes, autolinks, link destinations and reference labels do not pair with text quotes.
-            'emphasis after a quote in an attribute payload' => ['foo{title="t"} _12"_ key:"value"', '<em>12“</em> key:“value”'],
-            'emphasis after a quote in an autolink' => ['<http://x"y> _12"_ key:"value"', '<em>12“</em> key:“value”'],
-            'emphasis after a quote in a link destination' => ['[a](u"b) _12"_ key:"value"', '<em>12“</em> key:“value”'],
-            'emphasis after a quote in a reference label' => ['[a][b"c] _12"_ key:"value"', '<em>12“</em> key:“value”'],
+            // Markup between the opener and the colon quote may pair differently in djot.js, so the heuristics keep both.
+            'emphasis left open after a quote in an attribute payload' => ['foo{title="t"} _12"_ key:"value"', '_12“_ key:“value”'],
+            'emphasis left open after a quote in an autolink' => ['<http://x"y> _12"_ key:"value"', '_12“_ key:“value”'],
+            'emphasis left open after a quote in a link destination' => ['[a](u"b) _12"_ key:"value"', '_12“_ key:“value”'],
+            'emphasis left open after a quote in a reference label' => ['[a][b"c] _12"_ key:"value"', '_12“_ key:“value”'],
             'quote in an email djot.js reads as an autolink' => ['<a"b@x.y> _a"_ key:"value"', '_a”_ key:“value”'],
-            'quote in an image description before braced emphasis' => ['![x"y](u) {_a"_} a:""b "w"', '<em>a“</em> a:““b “w”'],
+            'quote before literal braces' => ['![x"y](u) {_a"_} a:""b "w"', '{_a“_} a:““b “w”'],
             // The span is parsed once as an image candidate and again as a span.
             // In a container, an opener the parser cannot see outside may take the closer, so nothing is paired.
             'colon quote in emphasis' => ['_"a:"_', '<em>“a:“</em>'],

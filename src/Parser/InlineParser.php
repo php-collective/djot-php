@@ -1665,20 +1665,22 @@ class InlineParser
         // block, so the brackets and block render literally - the bracket text
         // is still inline-parsed, e.g. [*x*]{???} -> [<strong>x</strong>]{???}.
         if ($afterBracket < $length && $text[$afterBracket] === '{') {
-            $attrEnd = $this->spanAttributeEnd($text, $afterBracket);
-            if ($attrEnd !== null) {
+            $attrEnd = $this->findAttributeEnd($text, $afterBracket);
+            if ($attrEnd !== null && !($this::class === self::class && $this->attributeScanText === $text && isset($this->invalidAttributeStarts[$afterBracket]))) {
                 $attrStr = substr($text, $afterBracket + 1, $attrEnd - $afterBracket - 1);
-                $span = new Span();
-                // Apply the gating block, then absorb any further
-                // consecutive attribute blocks.
-                $this->applyAttributesToNode($span, $attrStr);
-                $endPos = $this->applyConsecutiveAttributes($span, $text, $attrEnd + 1);
-                $this->parseInlines($span, $linkText, $this->textOrigin + $pos + 1);
+                if ($this->isValidAttrPayload($attrStr)) {
+                    $span = new Span();
+                    // Apply the gating block, then absorb any further
+                    // consecutive attribute blocks.
+                    $this->applyAttributesToNode($span, $attrStr);
+                    $endPos = $this->applyConsecutiveAttributes($span, $text, $attrEnd + 1);
+                    $this->parseInlines($span, $linkText, $this->textOrigin + $pos + 1);
 
-                return [
-                    'node' => $span,
-                    'pos' => $endPos,
-                ];
+                    return [
+                        'node' => $span,
+                        'pos' => $endPos,
+                    ];
+                }
             }
         }
 
@@ -1799,54 +1801,6 @@ class InlineParser
     }
 
     /**
-     * End of the attribute block at $pos that parseInlineAttributes() accepts, or null.
-     */
-    private function inlineAttributeEnd(string $text, int $pos): ?int
-    {
-        // Find the closing brace, handling quoted strings
-        $attrEnd = $this->findAttributeEnd($text, $pos);
-        if ($attrEnd === null || ($this->attributeScanText === $text && isset($this->invalidAttributeStarts[$pos]))) {
-            return null;
-        }
-
-        $rawAttrStr = substr($text, $pos + 1, $attrEnd - $pos - 1);
-        $attrStr = trim($rawAttrStr);
-        if (
-            $rawAttrStr !== ltrim($rawAttrStr) && $attrStr !== ''
-            && !preg_match('/^[.#%]|^[a-zA-Z][a-zA-Z0-9_:-]*=/', $attrStr)
-        ) {
-            return null;
-        }
-
-        // Check if this looks like valid attributes (starts with ., #, % comment, or key=)
-        // Exclude _ * = + - ~ ^ which are braced inline markers
-        if ($attrStr !== '' && !preg_match('/^[.#a-zA-Z%]/', $attrStr)) {
-            return null;
-        }
-
-        // An invalid character anywhere in the spec invalidates it entirely;
-        // the braces then stay literal text
-        return AttributeParser::isValid($attrStr) ? $attrEnd : null;
-    }
-
-    /**
-     * End of the attribute block at $pos that turns `[text]` into a span, or null.
-     */
-    private function spanAttributeEnd(string $text, int $pos): ?int
-    {
-        $attrEnd = $this->findAttributeEnd($text, $pos);
-        if (
-            $attrEnd === null
-            || ($this::class === self::class && $this->attributeScanText === $text && isset($this->invalidAttributeStarts[$pos]))
-            || !$this->isValidAttrPayload(substr($text, $pos + 1, $attrEnd - $pos - 1))
-        ) {
-            return null;
-        }
-
-        return $attrEnd;
-    }
-
-    /**
      * @phpstan-template T of array<mixed>
      *
      * @phpstan-param T $stack
@@ -1862,39 +1816,6 @@ class InlineParser
         // Pop rather than splice: a splice copies the whole stack.
         for ($size = count($stack); $size > $length; $size--) {
             array_pop($stack);
-        }
-    }
-
-    /**
-     * Drop the openers from $size up, as when they are matched or enclosed.
-     *
-     * @param int $size
-     * @param array<int, string> $types
-     * @param array<int, int> $positions
-     * @param array<int, int> $ends
-     * @param array<int, int> $delimiters
-     * @param array<int, int|null> $previous
-     * @param array<string, int|null> $lastByType
-     *
-     * @return void
-     */
-    private static function dropOpeners(
-        int $size,
-        array &$types,
-        array &$positions,
-        array &$ends,
-        array &$delimiters,
-        array &$previous,
-        array &$lastByType,
-    ): void {
-        // Pop rather than splice: a splice copies the whole stack every time.
-        for ($j = count($types) - 1; $j >= $size; $j--) {
-            $lastByType[$types[$j]] = $previous[$j];
-            array_pop($types);
-            array_pop($positions);
-            array_pop($ends);
-            array_pop($delimiters);
-            array_pop($previous);
         }
     }
 
@@ -1917,7 +1838,6 @@ class InlineParser
             $lastByType = [];
             $delimiterCount = 0;
             $lastBracket = strrpos($text, ']');
-            $bracketOpeners = [];
             for ($i = 0; $i < $length; $i++) {
                 $char = $text[$i];
                 if ($char === '\\') {
@@ -1941,35 +1861,7 @@ class InlineParser
                         continue;
                     }
                 }
-                // Only a `]` that closes a bracket can start a destination, a reference label or span attributes.
-                $bracketStart = null;
-                if ($char === '[') {
-                    $bracketOpeners[] = count($openerTypes);
-                } elseif ($char === ']' && $bracketOpeners !== []) {
-                    $bracketStart = array_pop($bracketOpeners);
-                }
-                $after = $text[$i + 1] ?? '';
-                $explicitOpen = $char === '{' && $after !== '' && str_contains("_*^~+=-\"'", $after);
-                // Quotes in attributes, autolinks, link destinations and reference labels are not text.
-                $opaqueEnd = match (true) {
-                    $char === '{' && !$explicitOpen => $this->inlineAttributeEnd($text, $i),
-                    $char === '<' => $this->findAutolinkEnd($text, $i),
-                    $bracketStart === null => null,
-                    $after === '(' => $this->findLinkDestinationEnd($text, $i + 1),
-                    $after === '[' && $lastBracket !== false && $lastBracket >= $i + 2 => (int)strpos($text, ']', $i + 2),
-                    $after === '{' => $this->spanAttributeEnd($text, $i + 1),
-                    default => null,
-                };
-                // As in djot.js, a link or span that forms drops the openers inside it.
-                if ($bracketStart !== null && $opaqueEnd !== null) {
-                    self::dropOpeners($bracketStart, $openerTypes, $openerPositions, $openerEnds, $openerDelimiters, $openerPrevious, $lastByType);
-                }
-                if ($opaqueEnd !== null) {
-                    // Attribute and label ends are the closing byte, the others the byte after it.
-                    $i = $char === '<' || $after === '(' ? $opaqueEnd - 1 : $opaqueEnd;
-
-                    continue;
-                }
+                $explicitOpen = $char === '{' && isset($text[$i + 1]) && str_contains("_*^~+=-\"'", $text[$i + 1]);
                 if ($explicitOpen) {
                     $i++;
                     $char = $text[$i];
@@ -2012,7 +1904,15 @@ class InlineParser
                     } elseif ($explicitClose) {
                         $this->bracedCloserByOpener[$char][$start] = $i;
                     }
-                    self::dropOpeners($matching, $openerTypes, $openerPositions, $openerEnds, $openerDelimiters, $openerPrevious, $lastByType);
+                    // Pop rather than splice: a splice copies the whole stack on every closer.
+                    for ($j = count($openerTypes) - 1; $j >= $matching; $j--) {
+                        $lastByType[$openerTypes[$j]] = $openerPrevious[$j];
+                        array_pop($openerTypes);
+                        array_pop($openerPositions);
+                        array_pop($openerEnds);
+                        array_pop($openerDelimiters);
+                        array_pop($openerPrevious);
+                    }
 
                     if ($explicitClose) {
                         $i++;
@@ -2813,11 +2713,32 @@ class InlineParser
     {
         $length = strlen($text);
 
-        $attrEnd = $this->inlineAttributeEnd($text, $pos);
-        if ($attrEnd === null) {
+        // Find the closing brace, handling quoted strings
+        $attrEnd = $this->findAttributeEnd($text, $pos);
+        if ($attrEnd === null || ($this->attributeScanText === $text && isset($this->invalidAttributeStarts[$pos]))) {
             return null;
         }
-        $attrStr = trim(substr($text, $pos + 1, $attrEnd - $pos - 1));
+
+        $rawAttrStr = substr($text, $pos + 1, $attrEnd - $pos - 1);
+        $attrStr = trim($rawAttrStr);
+        if (
+            $rawAttrStr !== ltrim($rawAttrStr) && $attrStr !== ''
+            && !preg_match('/^[.#%]|^[a-zA-Z][a-zA-Z0-9_:-]*=/', $attrStr)
+        ) {
+            return null;
+        }
+
+        // Check if this looks like valid attributes (starts with ., #, % comment, or key=)
+        // Exclude _ * = + - ~ ^ which are braced inline markers
+        if ($attrStr !== '' && !preg_match('/^[.#a-zA-Z%]/', $attrStr)) {
+            return null;
+        }
+
+        // An invalid character anywhere in the spec invalidates it entirely;
+        // the braces then stay literal text
+        if (!AttributeParser::isValid($attrStr)) {
+            return null;
+        }
 
         // Remove comments from attributes: % ... % or % to end
         $attrStr = $this->removeAttributeComments($attrStr);
