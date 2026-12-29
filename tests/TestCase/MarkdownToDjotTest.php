@@ -828,6 +828,11 @@ DJOT;
             'tab-indented nested item' => ["- parent\n\n\t-  [x] done", "- parent\n\n\t- [x] done"],
             'footnote definition' => ['[^1]: -  [x] done', '[^1]: - [x] done'],
             'CRLF' => ["-  [x]\r\n-  [ ] next\r\n", "- [x]\r\n- [ ] next\r\n"],
+            'indented footnote definition' => [' [^1]: -  [x] done', ' [^1]: - [x] done'],
+            'footnote definition in a blockquote' => ['> [^1]: -  [x] done', '> [^1]: - [x] done'],
+            'top-level indented code' => ["    -\t[x] example", "    -\t[x] example"],
+            'indented code after an enclosing marker' => ["-     -\t[x] example", "-     -\t[x] example"],
+            'closer indented four spaces is code' => ["~~~\n    ~~~\ntext\n~~~\n\n-  [x] real", "~~~\n    ~~~\ntext\n~~~\n\n- [x] real"],
             'five spaces start indented code' => ['-     [x] a', '-     [x] a'],
             'no GFM box' => ['-  [-] a', '-  [-] a'],
             'link' => ['-  [link](u)', '-  [link](u)'],
@@ -836,6 +841,13 @@ DJOT;
             'indented closer of a fence' => ["~~~\ncode\n  ~~~\n\n-  [x] done", "~~~\ncode\n  ~~~\n\n- [x] done"],
             'shorter delimiter in a fence' => ["````\n```\n-  [x] a\n```\n````", "````\n```\n-  [x] a\n```\n````"],
         ];
+    }
+
+    public function testVeryLongFenceCloses(): void
+    {
+        $fence = str_repeat('`', 70000);
+
+        $this->assertSame("$fence\ncode\n$fence\n\n- [x] a", $this->converter->convert("$fence\ncode\n$fence\n-  [x] a"));
     }
 
     /**

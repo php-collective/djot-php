@@ -40,6 +40,7 @@ class MarkdownToDjot
         $codeFence = '';
         $prevLineType = 'blank';
         $prevIndent = 0;
+        $itemContent = null;
 
         $lineCount = count($lines);
         for ($i = 0; $i < $lineCount; $i++) {
@@ -53,8 +54,7 @@ class MarkdownToDjot
                     $result[] = '';
                 }
                 $inCodeBlock = true;
-                // Djot closes a fence on a line of at least as many fence chars, at any indent.
-                $codeFence = $matches[1][0] . '{' . strlen($matches[1]) . ',}';
+                $codeFence = $matches[1];
                 // A foreign code-fence info string is a LANGUAGE, never a raw
                 // block directive. Neutralize a leading `=` so untrusted
                 // Markdown cannot mint a Djot ` ```=html ` raw-HTML block (which
@@ -74,7 +74,7 @@ class MarkdownToDjot
 
             if ($inCodeBlock) {
                 // Check for closing fence
-                if (preg_match('/^[ \t]*' . $codeFence . '\s*$/', $line)) {
+                if ($this->closesFence($line, $codeFence)) {
                     $inCodeBlock = false;
                     $codeFence = '';
                     $result[] = $line;
@@ -128,7 +128,7 @@ class MarkdownToDjot
             }
 
             // Convert inline formatting
-            $line = $this->convertInlineFormatting($this->normalizeTaskBoxSpacing($line));
+            $line = $this->convertInlineFormatting($this->normalizeTaskBoxSpacing($line, $itemContent === null ? 3 : $itemContent + 3));
             $result[] = $line;
 
             // After heading, add blank line if next line is non-blank and not a heading
@@ -153,6 +153,9 @@ class MarkdownToDjot
             // Track indentation for nested list detection
             if ($isList) {
                 $prevIndent = $currentIndent;
+                $itemContent = $this->itemContentColumn($line);
+            } elseif ($currentIndent === 0) {
+                $itemContent = null;
             }
         }
 
@@ -165,18 +168,78 @@ class MarkdownToDjot
     }
 
     /**
-     * Markdown allows up to four columns of spaces or tabs before a task box, Djot only one space.
-     * Five or more columns make the item start with indented code, so those stay as they are.
+     * A closing fence: at most three spaces of indent, the opener's character, at least its length.
      */
-    protected function normalizeTaskBoxSpacing(string $line): string
+    protected function closesFence(string $line, string $opener): bool
     {
-        $pattern = '/^((?:\[\^[^\]]+\]:[ \t]+)?(?:[ \t]*>[ ]?|[ \t]*(?:[-*+]|\d{1,9}[.)])[ \t]+)*[ \t]*[-*+])([ \t]+)(\[[ xX]\](?:[ \t].*|\r)?)$/';
-        if (preg_match($pattern, $line, $match) !== 1 || $match[2] === ' ') {
-            return $line;
-        }
-        $start = $this->advanceColumn(0, $match[1]);
+        return preg_match('/^[ ]{0,3}(`+|~+)\s*$/', $line, $match) === 1
+            && $match[1][0] === $opener[0]
+            && strlen($match[1]) >= strlen($opener);
+    }
 
-        return $this->advanceColumn($start, $match[2]) - $start <= 4 ? $match[1] . ' ' . $match[3] : $line;
+    /**
+     * Markdown allows up to four columns of spaces or tabs before a task box, Djot only one space.
+     * Walks the container prefixes (blockquote markers, list markers, footnote definitions) the
+     * way Markdown does: four columns of indent or five after a marker make indented code.
+     */
+    protected function normalizeTaskBoxSpacing(string $line, int $maxIndent = 3): string
+    {
+        $pos = 0;
+        $column = 0;
+        $length = strlen($line);
+        while ($pos < $length) {
+            $indent = strspn($line, " \t", $pos);
+            $next = $this->advanceColumn($column, substr($line, $pos, $indent));
+            if ($next - $column > ($pos === 0 ? $maxIndent : 3)) {
+                return $line;
+            }
+            $pos += $indent;
+            $column = $next;
+            if (($line[$pos] ?? '') === '>') {
+                $pos++;
+                $column++;
+                if (($line[$pos] ?? '') === ' ') {
+                    $pos++;
+                    $column++;
+                }
+
+                continue;
+            }
+            if (preg_match('/\G(?:\[\^[^\]]+\]:|[-*+]|\d{1,9}[.)])(?=[ \t])/', $line, $match, 0, $pos) !== 1) {
+                return $line;
+            }
+            $pos += strlen($match[0]);
+            $column += strlen($match[0]);
+            $gap = strspn($line, " \t", $pos);
+            $after = $this->advanceColumn($column, substr($line, $pos, $gap));
+            $isBox = preg_match('/\G\[[ xX]\](?:[ \t]|\r?$)/', $line, $box, 0, $pos + $gap) === 1;
+            if ($isBox && strlen($match[0]) === 1 && !ctype_digit($match[0])) {
+                if (($gap === 1 && $line[$pos] === ' ') || $after - $column > 4) {
+                    return $line;
+                }
+
+                return substr($line, 0, $pos) . ' ' . substr($line, $pos + $gap);
+            }
+            if ($match[0][0] !== '[' && $after - $column > 4) {
+                return $line;
+            }
+            $pos += $gap;
+            $column = $after;
+        }
+
+        return $line;
+    }
+
+    /**
+     * The column where the content of the list item opened on this line starts.
+     */
+    protected function itemContentColumn(string $line): int
+    {
+        preg_match('/^([ \t]*(?:[-*+]|\d+\.))([ \t]*)/', $line, $match);
+        $marker = $this->advanceColumn(0, $match[1] ?? '');
+        $content = $this->advanceColumn($marker, $match[2] ?? '');
+
+        return $content - $marker > 4 ? $marker + 1 : $content;
     }
 
     protected function advanceColumn(int $column, string $text): int
@@ -448,12 +511,12 @@ class MarkdownToDjot
         $fence = null;
         foreach (explode("\n", $markdown) as $line) {
             if ($fence === null && preg_match('/^[ ]{0,3}(`{3,}|~{3,})/', $line, $match) === 1) {
-                $fence = $match[1][0] . '{' . strlen($match[1]) . ',}';
+                $fence = $match[1];
 
                 continue;
             }
             if ($fence !== null) {
-                if (preg_match('/^[ \t]*' . $fence . '\s*$/', $line) === 1) {
+                if ($this->closesFence($line, $fence)) {
                     $fence = null;
                 }
 
