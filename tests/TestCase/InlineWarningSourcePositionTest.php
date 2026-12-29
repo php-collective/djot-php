@@ -48,6 +48,37 @@ final class InlineWarningSourcePositionTest extends TestCase
         $this->assertSame(10, $warning->getColumn());
     }
 
+    /**
+     * @return array<string, array{string, int, int}>
+     */
+    public static function nestedBlockFootnoteProvider(): array
+    {
+        return [
+            'heading in definition' => [": t\n\n  # Header [^missing]\n", 3, 12],
+            'heading continuation in definition' => ["x\n\n: t\n\n  # Header\n  more [^missing]\n", 6, 8],
+            'heading in list item' => ["x\n\n- a\n\n  # Header [^missing]\n", 5, 12],
+            'heading in block quote' => ["x\n\n> # Header [^missing]\n", 3, 12],
+            'table in definition' => [": t\n\n  | a [^missing] |\n", 3, 7],
+            'caption in definition' => [": t\n\n  | a |\n  ^ cap [^missing]\n", 4, 9],
+            'line block in definition' => [": t\n\n  | x\n  | y [^missing]\n", 4, 7],
+            'term continuation in div' => ["x\n\n::: d\n: a\n  b [^missing]\n:::\n", 5, 5],
+            'empty term continuation in div' => ["x\n\n::: d\n:\n  b [^missing]\n:::\n", 5, 5],
+            'second term in div' => ["x\n\n::: d\n: a\n\n  def\n\n: b [^missing]\n:::\n", 8, 5],
+            'second term in list item' => ["x\n\n- y\n\n  : a\n\n    def\n\n  : b [^missing]\n", 9, 7],
+        ];
+    }
+
+    #[DataProvider('nestedBlockFootnoteProvider')]
+    public function testNestedBlockFootnoteUsesAuthoredCoordinates(string $source, int $line, int $column): void
+    {
+        $converter = new DjotConverter(warnings: true);
+        $converter->convert($source);
+
+        $warning = $converter->getWarnings()[0];
+        $this->assertSame("Undefined footnote 'missing'", $warning->getMessage());
+        $this->assertSame([$line, $column], [$warning->getLine(), $warning->getColumn()]);
+    }
+
     public function testRepeatedTableCellTextUsesEachCellsColumn(): void
     {
         $converter = new DjotConverter(warnings: true);

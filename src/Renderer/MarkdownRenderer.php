@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Djot\Renderer;
 
 use Djot\Event\RenderEvent;
+use Djot\Node\Block\BlockNode;
 use Djot\Node\Block\BlockQuote;
 use Djot\Node\Block\Caption;
 use Djot\Node\Block\CodeBlock;
@@ -111,9 +112,6 @@ class MarkdownRenderer implements RendererInterface
 
         $markdown = StringUtil::stripControlCharacters($this->renderChildren($document));
 
-        // Normalize multiple blank lines
-        $markdown = preg_replace("/\n{3,}/", "\n\n", $markdown) ?? $markdown;
-
         $markdown = trim($markdown) . "\n";
 
         // The internal non-breaking-space placeholder (U+E000) becomes a literal
@@ -190,14 +188,42 @@ class MarkdownRenderer implements RendererInterface
         };
     }
 
+    /**
+     * Blocks are joined with at most one blank line between them. Only the
+     * newlines at a block's edges are touched: blank lines inside a block (code
+     * or raw HTML content) are literal. Trailing newlines are held back in
+     * $pending so each piece is appended once.
+     */
     protected function renderChildren(Node $node): string
     {
         $output = '';
+        $pending = 0;
         foreach ($node->getChildren() as $child) {
-            $output .= $this->renderNode($child);
+            $piece = $this->renderNode($child);
+            // render() strips control characters (CR included); strip them here so the edge counts match the result.
+            if ($child instanceof BlockNode) {
+                $piece = StringUtil::stripControlCharacters($piece);
+            }
+            $leading = $child instanceof BlockNode ? strspn($piece, "\n") : 0;
+            $body = rtrim($leading > 0 ? substr($piece, $leading) : $piece, "\n");
+            if ($body === '') {
+                $pending = $child instanceof BlockNode ? min(2, $pending + strlen($piece)) : $pending + strlen($piece);
+
+                continue;
+            }
+            if ($child instanceof BlockNode) {
+                // A nested container keeps its first block's leading separator for the outer join; render() trims the document.
+                $separator = min(2, $pending + $leading);
+                $trailing = min(2, strlen($piece) - $leading - strlen($body));
+            } else {
+                $separator = $pending;
+                $trailing = strlen($piece) - strlen($body);
+            }
+            $output .= str_repeat("\n", $separator) . $body;
+            $pending = $trailing;
         }
 
-        return $output;
+        return $output . str_repeat("\n", $pending);
     }
 
     protected function renderParagraph(Paragraph $node): string
@@ -304,12 +330,7 @@ class MarkdownRenderer implements RendererInterface
     {
         // Markdown doesn't have native definition lists
         // Use HTML or approximate with bold term
-        $output = '';
-        foreach ($node->getChildren() as $child) {
-            $output .= $this->renderNode($child);
-        }
-
-        return $output . "\n";
+        return $this->renderChildren($node) . "\n";
     }
 
     protected function renderDefinitionTerm(DefinitionTerm $node): string
@@ -331,7 +352,7 @@ class MarkdownRenderer implements RendererInterface
         $body = $this->renderChildren($node);
         $title = $node->getAttribute('title');
         if (is_string($title) && $title !== '') {
-            return '**' . $this->escapeText($title) . "**\n\n" . $body;
+            return '**' . $this->escapeText($title) . "**\n\n" . ltrim($body, "\n");
         }
 
         return $body;
