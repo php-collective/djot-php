@@ -298,6 +298,15 @@ class BlockParser
      */
     private ?array $itemBlockStarts = null;
 
+    /**
+     * The definition body being parsed: the depth of its own blocks, its lines, the lines
+     * with one space of definition indent stripped, the index of a last line that may become
+     * the dd attributes (or null), and whether it ended as a standalone attribute line.
+     *
+     * @var array{depth: int, lines: array<string>, raw: array<string>, last: int|null, trailing: bool}|null
+     */
+    private ?array $definitionBody = null;
+
     public function __construct(
         bool $collectWarnings = false,
         bool $strictMode = false,
@@ -1112,6 +1121,13 @@ class BlockParser
             return 1;
         }
 
+        // A definition body that ends in a standalone attribute line gives it to the dd.
+        if ($this->definitionBody !== null && $this->isDefinitionAttributeLine($lines, $start)) {
+            $this->definitionBody['trailing'] = true;
+
+            return 1;
+        }
+
         // Check for single-line attribute: {.class} or {#id} or {key=value}
         $attrEnd = AttributeParser::findEnd($line);
         if ($attrEnd !== null) {
@@ -1266,6 +1282,7 @@ class BlockParser
         if ($fenceInfo === null) {
             return null;
         }
+        $raw = $this->definitionFenceRaw($lines, $start);
 
         $fenceChar = $fenceInfo['char'];
         $fenceLength = $fenceInfo['length'];
@@ -1285,7 +1302,7 @@ class BlockParser
         $closed = false;
 
         while ($i < $count) {
-            $currentLine = $lines[$i];
+            $currentLine = $raw !== null ? self::stripOneSpace($raw[$i]) : $lines[$i];
 
             // Check for closing fence
             if ($this->fencedBlockParser->isCodeFenceCloser($currentLine, $fenceChar, $fenceLength)) {
@@ -1531,6 +1548,7 @@ class BlockParser
         if ($rawInfo === null) {
             return null;
         }
+        $raw = $this->definitionFenceRaw($lines, $start);
 
         $fenceLength = $rawInfo['length'];
         $format = $rawInfo['format'];
@@ -1541,7 +1559,7 @@ class BlockParser
         $closed = false;
 
         while ($i < $count) {
-            $currentLine = $lines[$i];
+            $currentLine = $raw !== null ? self::stripOneSpace($raw[$i]) : $lines[$i];
 
             // Check for closing fence (equal or longer)
             if ($this->fencedBlockParser->isCodeFenceCloser($currentLine, '`', $fenceLength)) {
@@ -1718,7 +1736,7 @@ class BlockParser
             $nextLine = $lines[$i];
 
             // Empty line ends the heading
-            if (IndentationHelper::isBlankLine($nextLine)) {
+            if (IndentationHelper::isBlankLine($nextLine) || $this->isDefinitionAttributeLine($lines, $i)) {
                 break;
             }
 
@@ -3566,98 +3584,48 @@ class BlockParser
     }
 
     /**
-     * Whether a definition body ends inside a code fence or comment opened at its own column,
-     * where nothing before it can make the opener text: the body start, a blank line, a div
-     * fence, a thematic break, a heading, a standalone attribute line or a closed fence.
-     * An opener after text, or an indented one once a
-     * list item or quote may hold it, makes the answer no.
+     * Whether line $index of $lines is the last line of the definition body being parsed that
+     * may become the dd attributes. Paragraph, heading and caption text end before it, so the
+     * block parser reads it as a standalone attribute line.
      *
-     * @param array<string> $lines Stripped body lines.
+     * @param array<string> $lines
+     * @param int $index
      */
-    private function endsInOpenBodyFence(array $lines): bool
+    private function isDefinitionAttributeLine(array $lines, int $index): bool
     {
-        $fence = null;
-        $comment = null;
-        $divs = [];
-        $canOpen = true;
-        $nested = false;
-        $inHeading = false;
-        foreach ($lines as $line) {
-            if ($fence !== null) {
-                if ($this->fencedBlockParser->isCodeFenceCloser($line, $fence['char'], $fence['length'])) {
-                    $fence = null;
-                    $canOpen = true;
-                }
+        $body = $this->definitionBody;
 
-                continue;
-            }
-            if ($comment !== null) {
-                if ($this->fencedBlockParser->isFencedCommentCloser($line, $comment)) {
-                    $comment = null;
-                    $canOpen = true;
-                }
+        return $body !== null && $index === $body['last'] && $this->nestingDepth === $body['depth']
+            && ($lines[$index] ?? null) === $body['lines'][$index];
+    }
 
-                continue;
-            }
-            // Plain lines after a heading are its continuation text; any line the
-            // heading parser lets interrupt it ends the heading.
-            if ($inHeading && !IndentationHelper::isBlankLine($line) && !$this->startsHeadingBlock($line)) {
-                continue;
-            }
-            $inHeading = false;
-            $trimmed = ltrim($line, " \t");
-            $first = $trimmed[0] ?? '';
-            $indented = $trimmed !== $line;
-            if ($first === '`' || $first === '~' || $first === '%') {
-                $opener = $first === '%'
-                    ? $this->fencedBlockParser->parseFencedCommentOpener($trimmed)
-                    : $this->fencedBlockParser->parseCodeFenceOpener($trimmed);
-                if ($opener !== null) {
-                    if (!$canOpen || ($indented && $nested)) {
-                        return false;
-                    }
-                    if ($first === '%') {
-                        $comment = $opener['length'];
-                    } else {
-                        $fence = $opener;
-                    }
-
-                    continue;
-                }
-            }
-            if ($first === ':' && !$indented) {
-                if ($divs !== [] && $this->fencedBlockParser->isDivFenceCloser($line, $divs[count($divs) - 1])) {
-                    array_pop($divs);
-                    $canOpen = true;
-
-                    continue;
-                }
-                $div = $canOpen ? $this->fencedBlockParser->parseDivFenceOpener($line) : null;
-                if ($div !== null) {
-                    $divs[] = $div['length'];
-
-                    continue;
-                }
-            }
-            if ($canOpen && preg_match('/^(?:[-*][ \t]*){3,}$/', $line) === 1) {
-                continue;
-            }
-            // A heading or a standalone attribute line opens no paragraph, so
-            // a fence after it still opens.
-            if ($canOpen && preg_match(self::HEADING_PATTERN, ltrim($line, ' ')) === 1) {
-                $inHeading = true;
-
-                continue;
-            }
-            if ($canOpen && $this->isSingleLineBlockAttribute(ltrim($line, ' '))) {
-                continue;
-            }
-            $nested = $nested || $first === '>' || str_starts_with($trimmed, '[^')
-                || $this->listParser->parseListItemMarker($trimmed) !== null;
-            $canOpen = IndentationHelper::isBlankLine($line);
+    /**
+     * The unstripped definition body lines when a fence opened at $start sits on a line indented
+     * by one space past the marker. Its content then loses one space, not two, so the code keeps
+     * its indentation relative to the fence. Null for any other fence.
+     *
+     * @param array<string> $lines
+     * @param int $start
+     *
+     * @return array<string>|null
+     */
+    private function definitionFenceRaw(array $lines, int $start): ?array
+    {
+        $body = $this->definitionBody;
+        if (
+            $body === null || $this->nestingDepth !== $body['depth'] || !isset($body['raw'][$start])
+            || ($lines[$start] ?? null) !== $body['lines'][$start]
+            || strspn($body['raw'][$start], ' ') !== 1 || ($body['raw'][$start][1] ?? '') === "\t"
+        ) {
+            return null;
         }
 
-        return $fence !== null || $comment !== null;
+        return $body['raw'];
+    }
+
+    private static function stripOneSpace(string $line): string
+    {
+        return $line !== '' && ($line[0] === ' ' || $line[0] === "\t") ? substr($line, 1) : $line;
     }
 
     /**
@@ -3795,7 +3763,11 @@ class BlockParser
                 // Check for term attributes on the next line (standalone attribute block)
                 if ($i < $count) {
                     $potentialAttrLine = $lines[$i];
-                    if (preg_match('/^\{([^{}]+)\}\s*$/', $potentialAttrLine, $attrMatch)) {
+                    // A line the enclosing description takes as its attributes is no term attribute.
+                    if (
+                        preg_match('/^\{([^{}]+)\}\s*$/', $potentialAttrLine, $attrMatch)
+                        && !$this->isDefinitionAttributeLine($lines, $i)
+                    ) {
                         $termAttributes = AttributeParser::parse($attrMatch[1]);
                         $i++;
                     }
@@ -3963,6 +3935,7 @@ class BlockParser
                         array_pop($block);
                         array_pop($blockLineMap);
                     }
+                    $rawBlock = $block;
                     $block = array_map($this->stripDefinitionIndent(...), $block);
 
                     // Check if last line is a standalone attribute block for the dd.
@@ -3975,12 +3948,17 @@ class BlockParser
                         && preg_match('/^([-+=^~*_"\'])(?s:.*)\1$/', $attrMatch[1]) !== 1
                         ? AttributeParser::parse($attrMatch[1])
                         : [];
-                    if ($lineAttributes !== [] && !$this->endsInOpenBodyFence($block)) {
-                        $defAttributes = $lineAttributes;
-                        array_pop($block);
-                        array_pop($blockLineMap);
-                    }
+                    // The body parse decides whether the line stays a standalone attribute line.
+                    $outerBody = $this->definitionBody;
+                    $this->definitionBody = [
+                        'depth' => $this->nestingDepth + 1,
+                        'lines' => $block,
+                        'raw' => $rawBlock,
+                        'last' => $lineAttributes !== [] ? $blockCount - 1 : null,
+                        'trailing' => false,
+                    ];
 
+                    $trailing = false;
                     if ($block !== []) {
                         // Block warnings use the index inside the reparsed body,
                         // so shift them to the body's first source line.
@@ -3993,7 +3971,13 @@ class BlockParser
                             $this->parseBlocks($def, $block, 0, $blockLineMap);
                         } finally {
                             $this->lineOffset = $previousOffset;
+                            $trailing = ($this->definitionBody['trailing'] ?? false) === true;
+                            $this->definitionBody = $outerBody;
                         }
+                    }
+                    $this->definitionBody = $outerBody;
+                    if ($trailing) {
+                        $defAttributes = $lineAttributes;
                     }
 
                     // Apply definition attributes
@@ -5306,7 +5290,7 @@ class BlockParser
         while ($i < $count) {
             $nextLine = $lines[$i];
 
-            if (IndentationHelper::isBlankLine($nextLine)) {
+            if (IndentationHelper::isBlankLine($nextLine) || $this->isDefinitionAttributeLine($lines, $i)) {
                 break;
             }
 
@@ -5361,7 +5345,7 @@ class BlockParser
         // Caption can continue on non-blank lines that don't start a new block
         while ($i < $count) {
             $nextLine = $lines[$i];
-            if (IndentationHelper::isBlankLine($nextLine)) {
+            if (IndentationHelper::isBlankLine($nextLine) || $this->isDefinitionAttributeLine($lines, $i)) {
                 break;
             }
             // Stop at block-level elements
