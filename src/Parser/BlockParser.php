@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Djot\Parser;
 
+use ArrayObject;
 use Closure;
 use Djot\Exception\ParseException;
 use Djot\Exception\ParseWarning;
@@ -42,6 +43,7 @@ use Djot\Renderer\HeadingIdTracker;
 use Djot\Util\CycleCollection;
 use Djot\Util\StringUtil;
 use ReflectionMethod;
+use ReflectionProperty;
 
 /**
  * Block-level parser for Djot
@@ -90,6 +92,15 @@ class BlockParser
      */
     private const MAX_NESTING_DEPTH = 200;
 
+    /**
+     * Nesting depth past which a block quote no longer parses copies of itself to check its lazy
+     * lines and takes them all. Each quote with lazy lines may parse its lines twice, nested
+     * quotes included, so a deep chain of them costs about this many times a plain parse.
+     *
+     * @var int
+     */
+    private const MAX_LAZY_QUOTE_DEPTH = 16;
+
     private int $nestingDepth = 0;
 
     /**
@@ -105,6 +116,36 @@ class BlockParser
     private ?array $blockLineMap = null;
 
     private bool $mayHaveTableRowspans = true;
+
+    /**
+     * Source lines of paragraphs and headings, true for a continuation line and false for a
+     * first line, recorded only while a block quote checks its lazy lines (see parseLazyBlockQuote()).
+     *
+     * @var array<int, bool>|null
+     */
+    private ?array $continuationLines = null;
+
+    /**
+     * How many inner lines a block quote with lazy lines keeps, by depth and first source line,
+     * with a hash of the lines that answer rests on, while the outermost such quote is parsed.
+     * Shared with the parser copies that check lazy lines.
+     *
+     * @var \ArrayObject<string, array{kept: int, final: bool, lines: int, hash: string}>|null
+     */
+    private ?ArrayObject $lazyQuoteCuts = null;
+
+    /**
+     * Last block of line numbers handed to a parser copy checking a quote without source lines.
+     */
+    private static int $probeLineBases = 0;
+
+    /**
+     * Whether strict-mode errors are held back in $deferredError instead of thrown (a parser copy
+     * checking lazy lines).
+     */
+    private bool $defersErrors = false;
+
+    private ?ParseException $deferredError = null;
 
     protected InlineParser $inlineParser;
 
@@ -571,6 +612,9 @@ class BlockParser
         if ($isError && $this->strictMode) {
             throw new ParseException($message, $line, $column);
         }
+        if ($isError && $this->defersErrors) {
+            $this->deferredError ??= new ParseException($message, $line, $column);
+        }
 
         if ($this->collectWarnings) {
             $this->warnings[] = new ParseWarning($message, $line, $column, $category, $suggestion);
@@ -946,7 +990,7 @@ class BlockParser
                 $view = $marker === '#' ? $lines : $this->dedentedLines($lines, $lead, $dedented);
                 $consumed = match ($marker) {
                     '#' => $this->tryParseHeading($parent, $lines, $i),
-                    '>' => $this->tryParseBlockQuote($parent, $view, $i, $lineMap),
+                    '>' => $this->tryParseBlockQuote($parent, $view, $i, $lineMap, $lines),
                     '|' => $this->tryParseTable($parent, $view, $i),
                     ':' => $this->tryParseList($parent, $view, $i, $lineMap),
                     '[' => $this->tryParseFootnoteDefinition($view, $i, $parent, $lineMap),
@@ -1072,6 +1116,25 @@ class BlockParser
     private function sourceLineFor(?array $lineMap, int $index): int
     {
         return $lineMap === null ? $index : ($lineMap[$index] ?? -1);
+    }
+
+    /**
+     * Note the lines of a paragraph or heading, while recording.
+     *
+     * @param array<int> $sourceLines
+     */
+    private function recordContinuationLines(array $sourceLines): void
+    {
+        if ($this->continuationLines === null) {
+            return;
+        }
+        foreach ($sourceLines as $index => $line) {
+            if ($index > 0) {
+                $this->continuationLines[$line] = true;
+            } else {
+                $this->continuationLines[$line] ??= false;
+            }
+        }
     }
 
     /**
@@ -1769,6 +1832,10 @@ class BlockParser
             }
         }
 
+        if ($this->continuationLines !== null) {
+            // Every line of a heading, bare marker lines included, keeps it open for a lazy line.
+            $this->recordContinuationLines(array_map(fn (int $line): int => $this->sourceLineFor($this->blockLineMap, $line), range($start, $i - 1)));
+        }
         $heading = new Heading($level);
         $inlineLineMap = $this->blockInlineLineMap($contentLines);
         if ($inlineLineMap === null && $this->blockLineMap === null && $this->collectWarnings && $contentLines !== []) {
@@ -1799,6 +1866,9 @@ class BlockParser
             || $this->tableParser->isTableRow($line)
             || preg_match('/^(?:>(?:[ \t]|$)|:(?: |$))/', $line)
         ) {
+            return true;
+        }
+        if (AttributeParser::opensUnclosedBlock($line)) {
             return true;
         }
         $attributeEnd = $line[0] === '{' ? AttributeParser::findEnd($line) : null;
@@ -1853,8 +1923,9 @@ class BlockParser
      * @param array<string> $lines
      * @param int $start
      * @param array<int>|null $lineMap
+     * @param array<string>|null $rawLines The lines before $lines were shifted left, for lazy lines.
      */
-    protected function tryParseBlockQuote(Node $parent, array $lines, int $start, ?array $lineMap = null): ?int
+    protected function tryParseBlockQuote(Node $parent, array $lines, int $start, ?array $lineMap = null, ?array $rawLines = null): ?int
     {
         $line = $lines[$start];
 
@@ -1876,68 +1947,70 @@ class BlockParser
         $this->pendingAttributes = [];
         $this->pendingAttributeSourceLines = [];
 
-        $innerLines = [];
-        $innerLineMap = [];
-        $lazyState = [
-            'inFence' => false,
-            'fenceChar' => '',
-            'fenceLength' => 0,
-            'inComment' => false,
-            'commentLength' => 0,
-            'paragraphOpen' => false,
-            'headingOpen' => false,
+        $quote = [
+            'lines' => [$matches[1] ?? ''],
+            'lineMap' => [$this->sourceLineFor($lineMap, $start)],
+            // Inner indexes of unquoted lines taken in as lazy text, to be confirmed by the parse.
+            'lazy' => [],
+            // Set once a line ends the quote: 'blank' or 'opener' for such a line, 'end' past the last line.
+            'stop' => null,
         ];
-
-        $nestedState = $lazyState;
-        $containers = [];
-        $trackedLines = 0;
-
-        if (preg_match('/^>[ \t](.*)$/', $line, $matches)) {
-            $innerLines[] = $matches[1];
-            $innerLineMap[] = $this->sourceLineFor($lineMap, $start);
-        } elseif (preg_match('/^>$/', $line)) {
-            $innerLines[] = '';
-            $innerLineMap[] = $this->sourceLineFor($lineMap, $start);
-        }
-
         $i = $start + 1;
         $count = count($lines);
+        // Collect lines until $quote holds $upTo of them, a lazy line when $untilLazy, or the quote ends.
+        $collect = function (int $upTo, bool $untilLazy = false) use (&$quote, &$i, $lines, $rawLines, $lineMap, $count): void {
+            // The line after the last one taken is looked at first, so the end shows as soon as it is reached.
+            while ($quote['stop'] === null) {
+                if ($i >= $count) {
+                    $quote['stop'] = 'end';
 
-        while ($i < $count) {
-            $currentLine = $lines[$i];
+                    return;
+                }
+                $currentLine = $lines[$i];
+                if (IndentationHelper::isBlankLine($currentLine)) {
+                    $quote['stop'] = 'blank';
 
-            if (IndentationHelper::isBlankLine($currentLine)) {
-                break;
+                    return;
+                }
+
+                // Continue with a "> " or ">\t" prefix (space or tab delimiter), indented or not
+                if (preg_match('/^[ \t]*>(?:[ \t](.*))?$/', $currentLine, $matches)) {
+                    $content = $matches[1] ?? '';
+                    $lazy = false;
+                } else {
+                    // A lazy line keeps its own indentation, even under an indented quote.
+                    $content = $rawLines[$i] ?? $currentLine;
+                    // A line that opens a block of its own ends the quote; any other line is
+                    // lazy text if the quote leaves a paragraph open, which the parse decides.
+                    if ($this->opensBlock($content)) {
+                        $quote['stop'] = 'opener';
+
+                        return;
+                    }
+                    $lazy = true;
+                }
+                if (count($quote['lines']) >= $upTo) {
+                    return;
+                }
+                if ($lazy) {
+                    $quote['lazy'][] = count($quote['lines']);
+                }
+                $quote['lines'][] = $content;
+                $quote['lineMap'][] = $this->sourceLineFor($lineMap, $i);
+                $i++;
+                if ($lazy && $untilLazy) {
+                    return;
+                }
             }
+        };
+        $collect(PHP_INT_MAX, true);
 
-            // Continue with a "> " or ">\t" prefix (space or tab delimiter), indented or not
-            if (preg_match('/^[ \t]*>[ \t](.*)$/', $currentLine, $matches)) {
-                $innerLines[] = $matches[1];
-                $innerLineMap[] = $this->sourceLineFor($lineMap, $i);
-                $i++;
-            } elseif (preg_match('/^[ \t]*>$/', $currentLine)) {
-                // Empty block quote line (just >)
-                $innerLines[] = '';
-                $innerLineMap[] = $this->sourceLineFor($lineMap, $i);
-                $i++;
-            } elseif (
-                $this->blockQuoteParagraphOpen($innerLines, $trackedLines, $lazyState, $nestedState, $containers)
-                && !$this->opensBlock($currentLine)
-            ) {
-                // Lazy continuation only extends an OPEN paragraph (djot rule), and
-                // only with a line that opens no block of its own. A non-">" line
-                // inside an open code fence/comment, or after a block that left no
-                // open paragraph (a just-opened div, a closed fence), terminates the
-                // quote instead of being swallowed.
-                $innerLines[] = $currentLine;
-                $innerLineMap[] = $this->sourceLineFor($lineMap, $i);
-                $i++;
-            } else {
-                break;
-            }
+        if ($quote['lazy'] === []) {
+            $this->parseBlocks($blockQuote, $quote['lines'], 0, $quote['lineMap']);
+        } else {
+            $kept = $this->parseLazyBlockQuote($blockQuote, $quote, $collect);
+            $i = $start + $kept;
         }
-
-        $this->parseBlocks($blockQuote, $innerLines, 0, $innerLineMap);
 
         // Apply the saved attributes to the blockquote
         if ($quoteAttributes !== []) {
@@ -1949,34 +2022,250 @@ class BlockParser
     }
 
     /**
-     * Whether the quote's inner lines leave a paragraph an unquoted line may continue.
+     * Parse a block quote's inner lines up to its first lazy line that continues no paragraph.
      *
-     * Runs on demand: most quotes never meet an unquoted line. The container
-     * tracker answers while every line stays inside the containers it opened;
-     * after the first line that does not, the flat tracker's answer stands.
+     * A lazy line belongs to the quote only when it continues an open paragraph or heading
+     * (djot.js `isLazy`), which depends only on the lines before it. Rather than guess what
+     * those lines leave open, a copy of this parser parses them and records which lines
+     * paragraphs and headings take as continuation lines. The quote ends at the first lazy
+     * line none took. Copies parse prefixes of doubling length, so a quote costs a small
+     * multiple of the lines it keeps however far the lines it could take run on. The copy
+     * that parsed the whole quote hands over its result and state; after a cut the quote is
+     * parsed once more without the rest.
      *
-     * @param array<string> $innerLines
-     * @param int $trackedLines Count of inner lines already tracked, advanced in place.
-     * @param array{inFence:bool,fenceChar:string,fenceLength:int,inComment:bool,commentLength:int,paragraphOpen:bool,headingOpen:bool} $flatState
-     * @param array{inFence:bool,fenceChar:string,fenceLength:int,inComment:bool,commentLength:int,paragraphOpen:bool,headingOpen:bool} $state
-     * @param array<array{type: string, indent: int, length: int}>|null $containers Null once the container tracker gave up.
+     * Nested quotes are parsed again by each copy around them, so the answers are kept by
+     * depth and first source line, with the lines they rest on, for the outermost quote's run.
+     *
+     * @param \Djot\Node\Block\BlockQuote $blockQuote
+     * @param array{lines: array<string>, lineMap: array<int>, lazy: array<int>, stop: string|null} $quote
+     * @param \Closure(int, bool=): void $collect Adds lines to $quote.
+     *
+     * @return int How many lines the quote keeps.
      */
-    private function blockQuoteParagraphOpen(
-        array $innerLines,
-        int &$trackedLines,
-        array &$flatState,
-        array &$state,
-        ?array &$containers,
-    ): bool {
-        for ($count = count($innerLines); $trackedLines < $count; $trackedLines++) {
-            $line = $innerLines[$trackedLines];
-            $this->trackBlockQuoteLazyState($line, $flatState);
-            if ($containers !== null && !$this->trackBlockQuoteLine($line, $state, $containers)) {
-                $containers = null;
+    private function parseLazyBlockQuote(BlockQuote $blockQuote, array &$quote, Closure $collect): int
+    {
+        if ($this->nestingDepth > self::MAX_LAZY_QUOTE_DEPTH) {
+            $collect(PHP_INT_MAX);
+            $this->parseBlocks($blockQuote, $quote['lines'], 0, $quote['lineMap']);
+
+            return count($quote['lines']);
+        }
+        $ownsCuts = $this->lazyQuoteCuts === null;
+        $cuts = $this->lazyQuoteCuts ??= new ArrayObject();
+        try {
+            $sourceMapped = $quote['lineMap'][0] >= 0;
+            $key = $sourceMapped ? $this->nestingDepth . ':' . $quote['lineMap'][0] : null;
+            // Recorded lines are source lines; without them a copy numbers the lines itself.
+            $probeBase = $sourceMapped ? null : ++self::$probeLineBases << 32;
+            // Lines below $verified are settled; the last parse took lines below $probedEnd.
+            $verified = 1;
+            $probedEnd = 0;
+            $kept = null;
+            $entry = $key !== null ? ($cuts[$key] ?? null) : null;
+            if ($entry !== null) {
+                $collect($entry['lines'] + 1);
+                if (count($quote['lines']) >= $entry['lines'] && $this->quoteLinesHash($quote['lines'], $entry['lines']) === $entry['hash']) {
+                    if ($entry['final'] && ($entry['lines'] > $entry['kept'] || ($quote['stop'] !== null && $quote['stop'] !== 'end' && count($quote['lines']) === $entry['kept']))) {
+                        $kept = $entry['kept'];
+                    } elseif (!$entry['final']) {
+                        $verified = $entry['kept'];
+                        $probedEnd = $entry['kept'];
+                        if ($quote['stop'] === 'end' && count($quote['lines']) === $entry['kept']) {
+                            $kept = $entry['kept'];
+                        }
+                    }
+                }
+            }
+
+            $adopt = null;
+            while ($kept === null) {
+                $next = $this->firstLazyLineFrom($quote['lazy'], $verified);
+                if ($next === null) {
+                    $collect(PHP_INT_MAX, true);
+                    $next = $this->firstLazyLineFrom($quote['lazy'], $verified);
+                }
+                if ($next === null) {
+                    $kept = count($quote['lines']);
+
+                    break;
+                }
+                // Parse up to the next lazy line, and at least twice as far as the last parse went.
+                $end = max($next, 2 * $probedEnd);
+                $collect($end + 1);
+                $end = min($end, count($quote['lines']));
+                [$probe, $probeQuote, $recorded] = $this->probeBlockQuote($quote, $end, $probeBase);
+                $adopt = $sourceMapped ? [$probe, $probeQuote, $end] : null;
+                $probedEnd = $end;
+                // A lazy line the parse holds must be one a paragraph or heading took as a continuation line.
+                $kept = $this->firstRejectedLazyLine($quote['lazy'], $verified, $end, $recorded);
+                if ($kept !== null || $this->firstLazyLineFrom($quote['lazy'], $end) !== $end) {
+                    $verified = $end;
+
+                    continue;
+                }
+                // A lazy line right after the parsed lines continues the paragraph or heading the
+                // last line is in. Otherwise parse it along, since a block before may read on into it.
+                if (!isset($recorded[$end - 1])) {
+                    [, , $recorded] = $this->probeBlockQuote($quote, $end + 1, $probeBase);
+                    if ($this->firstRejectedLazyLine($quote['lazy'], $end, $end + 1, $recorded) !== null) {
+                        $kept = $end;
+
+                        break;
+                    }
+                }
+                $verified = $end + 1;
+            }
+
+            if ($key !== null) {
+                $final = $kept < count($quote['lines']) || $quote['stop'] !== 'end';
+                $hashed = $kept < count($quote['lines']) ? $kept + 1 : $kept;
+                $cuts[$key] = [
+                    'kept' => $kept,
+                    'final' => $final,
+                    'lines' => $hashed,
+                    'hash' => $this->quoteLinesHash($quote['lines'], $hashed),
+                ];
+            }
+
+            if ($adopt !== null && $adopt[2] === $kept) {
+                $this->adoptProbe($adopt[0]);
+                foreach ($adopt[1]->getChildren() as $child) {
+                    $blockQuote->appendChild($child);
+                }
+            } else {
+                $this->parseBlocks(
+                    $blockQuote,
+                    array_slice($quote['lines'], 0, $kept),
+                    0,
+                    array_slice($quote['lineMap'], 0, $kept),
+                );
+            }
+
+            return $kept;
+        } finally {
+            if ($ownsCuts) {
+                $this->lazyQuoteCuts = null;
+            }
+        }
+    }
+
+    /**
+     * Parse the first $end lines of a block quote in a copy of this parser that records the lines
+     * paragraphs and headings take.
+     *
+     * @param array{lines: array<string>, lineMap: array<int>, lazy: array<int>, stop: string|null} $quote
+     * @param int $end
+     * @param int|null $base Number the lines from here instead of by their source lines.
+     *
+     * @return array{0: self, 1: \Djot\Node\Block\BlockQuote, 2: array<int, bool>} The copy, its quote and
+     *     what it recorded, by line index.
+     */
+    private function probeBlockQuote(array $quote, int $end, ?int $base): array
+    {
+        $probe = clone $this;
+        $probe->continuationLines = [];
+        $probe->strictMode = false;
+        $probe->defersErrors = true;
+        $probe->deferredError = null;
+        $map = array_slice($quote['lineMap'], 0, $end);
+        if ($base !== null) {
+            $probe->collectWarnings = false;
+            $probe->trackSourceLines = false;
+            $map = range($base, $base + $end - 1);
+        }
+        $probeQuote = new BlockQuote();
+        $outer = $this->bindInlineParser($probe);
+        try {
+            $probe->parseBlocks($probeQuote, array_slice($quote['lines'], 0, $end), 0, $map);
+        } finally {
+            $this->bindInlineParser($outer);
+        }
+        $recorded = [];
+        foreach ($map as $index => $line) {
+            if (isset($probe->continuationLines[$line])) {
+                $recorded[$index] = $probe->continuationLines[$line];
             }
         }
 
-        return $containers !== null ? $state['paragraphOpen'] : $flatState['paragraphOpen'];
+        return [$probe, $probeQuote, $recorded];
+    }
+
+    /**
+     * The first lazy line in [$from, $end) that no paragraph or heading took as a continuation line.
+     *
+     * @param array<int> $lazyLines
+     * @param int $from
+     * @param int $end
+     * @param array<int, bool> $recorded
+     */
+    private function firstRejectedLazyLine(array $lazyLines, int $from, int $end, array $recorded): ?int
+    {
+        foreach ($lazyLines as $index) {
+            if ($index >= $from && $index < $end && ($recorded[$index] ?? false) !== true) {
+                return $index;
+            }
+        }
+
+        return null;
+    }
+
+    /**
+     * @param array<int> $lazyLines Ascending.
+     * @param int $from
+     */
+    private function firstLazyLineFrom(array $lazyLines, int $from): ?int
+    {
+        foreach ($lazyLines as $index) {
+            if ($index >= $from) {
+                return $index;
+            }
+        }
+
+        return null;
+    }
+
+    /**
+     * @param array<string> $lines
+     * @param int $count
+     */
+    private function quoteLinesHash(array $lines, int $count): string
+    {
+        return hash('xxh128', implode("\n", array_slice($lines, 0, $count)));
+    }
+
+    /**
+     * Point the inline parser at $parser; returns the parser it pointed at before.
+     */
+    private function bindInlineParser(self $parser): self
+    {
+        $property = new ReflectionProperty(InlineParser::class, 'blockParser');
+        /** @var self $previous */
+        $previous = $property->getValue($this->inlineParser);
+        $property->setValue($this->inlineParser, $parser);
+
+        return $previous;
+    }
+
+    /**
+     * Take over the state a copy of this parser reached, as if this parser had done its work.
+     */
+    private function adoptProbe(self $probe): void
+    {
+        $recorded = $this->continuationLines;
+        $strictMode = $this->strictMode;
+        $defersErrors = $this->defersErrors;
+        $deferredError = $this->deferredError;
+        foreach (get_object_vars($probe) as $name => $value) {
+            $this->{$name} = $value;
+        }
+        $this->continuationLines = $recorded === null ? null : $recorded + ($probe->continuationLines ?? []);
+        $this->strictMode = $strictMode;
+        $this->defersErrors = $defersErrors;
+        $this->deferredError = $deferredError ?? ($defersErrors ? $probe->deferredError : null);
+        // The copy held back the errors strict mode throws for, since it may have parsed lines the quote does not keep.
+        if ($strictMode && $probe->deferredError !== null) {
+            throw $probe->deferredError;
+        }
     }
 
     /**
@@ -2181,6 +2470,7 @@ class BlockParser
             || $this->fencedBlockParser->parseCodeFenceOpener($trimmed) !== null
             || $this->fencedBlockParser->parseDivFenceOpener($trimmed) !== null
             || $this->leavesNoParagraph($trimmed)
+            || AttributeParser::opensUnclosedBlock($trimmed)
             || $this->listParser->parseListItemMarker($trimmed) !== null
             || $this->startsNewBlock($line);
     }
@@ -3273,6 +3563,7 @@ class BlockParser
                     $bodyLineMap = $itemLineMap;
                     $bodyRaw = array_fill(0, count($itemLines), false);
                 } else {
+                    $this->recordContinuationLines($itemLineMap);
                     $paragraph = new Paragraph();
                     // Plain-paragraph item: continuation lines strip ALL leading
                     // whitespace (djot soft-break rule), matching tryParseParagraph().
@@ -3792,6 +4083,7 @@ class BlockParser
                 $term = new DefinitionTerm();
                 $termLines = $termData['lines'];
                 if ($termLines !== []) {
+                    $this->recordContinuationLines($termData['map'] ?? []);
                     $termMap = $lineMap !== null && ($termData['map'][0] ?? -1) >= 0 ? $termData['map'] : null;
                     if ($lineMap === null && $this->collectWarnings) {
                         // At document level the map holds local indexes; later terms do not start at the list start.
@@ -5382,6 +5674,7 @@ class BlockParser
             $i++;
         }
 
+        $this->recordContinuationLines($inlineLineMap);
         $paragraph = new Paragraph();
         $this->inlineParser->parse($paragraph, $content, $inlineLineMap[0], $inlineLineMap);
         $this->applyPendingAttributes($paragraph);

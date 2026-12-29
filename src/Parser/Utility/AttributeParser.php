@@ -452,4 +452,81 @@ class AttributeParser
 
         return $result;
     }
+
+    /**
+     * Whether a line opens an attribute block that runs past its end, as djot.js reads it:
+     * `{` then a valid start of attributes, still open (or inside a quoted value or comment)
+     * at the line end. Such a line starts a block, so it never continues a paragraph lazily.
+     */
+    public static function opensUnclosedBlock(string $line): bool
+    {
+        if (($line[0] ?? '') !== '{') {
+            return false;
+        }
+        $state = 'scan';
+        $length = strlen($line);
+        for ($i = 1; $i < $length; $i++) {
+            $char = $line[$i];
+            $space = str_contains(" \t\r\f\v", $char);
+            $keyChar = ctype_alnum($char) || $char === '_' || $char === ':' || $char === '-';
+            switch ($state) {
+                case 'scan':
+                    $state = match (true) {
+                        $space => 'scan',
+                        $char === '#' => 'id',
+                        $char === '%' => 'comment',
+                        $char === '.' => 'class',
+                        $keyChar => 'key',
+                        default => 'fail',
+                    };
+
+                    break;
+                case 'comment':
+                    $state = $char === '%' ? 'scan' : ($char === '}' ? 'done' : 'comment');
+
+                    break;
+                case 'id':
+                    $state = match (true) {
+                        $char === '}' => 'done',
+                        $space => 'scan',
+                        str_contains('][~!@#$%^&*(){}`,.<>\\|=+/?', $char) => 'fail',
+                        default => 'id',
+                    };
+
+                    break;
+                case 'class':
+                case 'bare':
+                    $state = match (true) {
+                        $keyChar => $state,
+                        $char === '}' => 'done',
+                        $space => 'scan',
+                        default => 'fail',
+                    };
+
+                    break;
+                case 'key':
+                    $state = $char === '=' ? 'value' : ($keyChar ? 'key' : 'fail');
+
+                    break;
+                case 'value':
+                    $state = $char === '"' ? 'quoted' : ($keyChar ? 'bare' : 'fail');
+
+                    break;
+                case 'quoted':
+                    if ($char === '\\') {
+                        $i++;
+                    } elseif ($char === '"') {
+                        $state = 'scan';
+                    }
+
+                    break;
+            }
+            if ($state === 'fail' || $state === 'done') {
+                return false;
+            }
+        }
+
+        // The line end is whitespace to the attribute scanner: it ends a key or an empty value.
+        return $state !== 'key' && $state !== 'value';
+    }
 }
