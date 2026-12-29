@@ -1016,29 +1016,31 @@ class MarkdownRenderer implements RendererInterface
     }
 
     /**
-     * Whether the text has a bare URL with a character that is written with a backslash.
+     * Whether plain link text has a bare URL and a character that is written with a backslash.
+     * Next to other markup the text stays as it is.
      */
     protected function hasEscapedUrl(Node $node): bool
     {
-        $text = '';
-        $stack = [$node];
-        while ($stack !== []) {
-            $current = array_pop($stack);
-            if ($current instanceof EscapedText) {
-                $text .= '\\';
-            } elseif ($current instanceof Text) {
-                $text .= $current->getContent();
+        $hasUrl = false;
+        $hasEscape = false;
+        foreach ($node->getChildren() as $child) {
+            if ($child instanceof Text) {
+                $hasUrl = $hasUrl || preg_match('~(?:https?|ftp)://|www\.~i', $child->getContent()) === 1;
+                $hasEscape = $hasEscape || strpbrk($child->getContent(), '\\`*_[]#~<') !== false;
+            } elseif ($child instanceof EscapedText) {
+                $hasEscape = true;
+            } elseif (!$child instanceof SoftBreak) {
+                return false;
             }
-            array_push($stack, ...array_reverse($current->getChildren()));
         }
 
-        return preg_match('/(?:(?:https?|ftp):\/\/|www\.)[^\s<\\\\`*_\[\]#~]*[\\\\`*_\[\]#~]/i', $text) === 1;
+        return $hasUrl && $hasEscape;
     }
 
     protected function renderLink(Link $node): string
     {
         $outerLinkText = $this->inLinkText;
-        $this->inLinkText = $outerLinkText || $this->hasEscapedUrl($node);
+        $this->inLinkText = $this->hasEscapedUrl($node);
         try {
             $text = $this->escapeCaret($this->renderChildren($node));
         } finally {

@@ -1206,10 +1206,10 @@ DJOT;
         $this->assertSame("x[^fn] y[^fn_2]\n\n[^fn_2]: hi\n", $result);
     }
 
-    public function testUrlInLinkTextIsWrittenAsOnMaster(): void
+    public function testCharacterReferenceAfterAUrlInLinkTextStaysLiteral(): void
     {
         $this->assertSame("[\\# https://e.x/a&copy;](/u)\n", $this->renderer->render($this->converter->parse('[# https://e.x/a[&copy;]{.c}](/u)')));
-        $this->assertSame("[\\# https://e.x/ www.e.x/a&copy;](/u)\n", $this->renderer->render($this->converter->parse('[# https://e.x/ www.e.x/a&copy;](/u)')));
+        $this->assertSame("[\\# https\\://e.x/ www\\.e.x/a\\&copy;](/u)\n", $this->renderer->render($this->converter->parse('[# https://e.x/ www.e.x/a&copy;](/u)')));
     }
 
     /**
@@ -1310,11 +1310,17 @@ DJOT;
         $this->assertSame("[www\\.e.x/a\\*b](/u) [https\\://e.x/a\\_b](/u) [www.e.x/a](/u)\n", $result);
     }
 
-    public function testEscapeOutsideTheUrlLeavesTheAutolink(): void
+    public function testUrlEscapeAppliesToPlainLinkTextOnly(): void
     {
-        $result = $this->renderer->render($this->converter->parse('[# https://e.x/a[&copy;]{.c}](/u) [www.e.x/a_&copy;](/u)'));
-
-        $this->assertSame("[\\# https://e.x/a&copy;](/u) [www\\.e.x/a\\_\\&copy;](/u)\n", $result);
+        $cases = [
+            '[# https://e.x/a[&copy;]{.c}](/u)' => '[\\# https://e.x/a&copy;](/u)',
+            '[# https://e.x/a![h](/img)](/u)' => '[\\# https://e.x/a![h](/img)](/u)',
+            '[www.e.x/a_&copy;](/u)' => '[www\\.e.x/a\\_\\&copy;](/u)',
+            '[https://e.x/a<b_c](/u)' => '[https\\://e.x/a\\<b\\_c](/u)',
+        ];
+        foreach ($cases as $djot => $markdown) {
+            $this->assertSame($markdown . "\n", $this->renderer->render($this->converter->parse($djot)));
+        }
     }
 
     public function testLabelInsideAnUnresolvedLabelIsReserved(): void
