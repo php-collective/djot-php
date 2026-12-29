@@ -629,14 +629,6 @@ class MarkdownRenderer implements RendererInterface
     }
 
     /**
-     * GFM matches footnote labels case-insensitively (with Unicode folding that
-     * differs between readers) and rejects whitespace, while Djot labels are exact.
-     * Keep short ASCII labels that stay distinct; rename the rest.
-     *
-     * @return array<string, string>
-     */
-
-    /**
      * GFM's case fold for comparing labels. Besides ASCII, only these characters fold to ASCII,
      * which is all a generated `[A-Za-z0-9_-]` label can collide with.
      */
@@ -649,6 +641,13 @@ class MarkdownRenderer implements RendererInterface
         ));
     }
 
+    /**
+     * GFM matches footnote labels case-insensitively (with Unicode folding that
+     * differs between readers) and rejects whitespace, while Djot labels are exact.
+     * Keep short ASCII labels that stay distinct; rename the rest.
+     *
+     * @return array<string, string>
+     */
     protected function mapFootnoteLabels(Document $document): array
     {
         $labels = [];
