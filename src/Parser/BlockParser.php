@@ -3895,7 +3895,8 @@ class BlockParser
             }
             $divFences = [];
             $quoteDepth = 0;
-            $referenceEnd = 0;
+            // Non-blank body lines since the description start or the last blank line.
+            $sinceBlank = $blockStartLine !== null ? 1 : 0;
             if ($blockStartLine !== null) {
                 $this->trackDefinitionLazyState(substr($blockStartLine, 2), $lazyState, $divFences, $quoteDepth);
             }
@@ -3906,6 +3907,7 @@ class BlockParser
                 if (IndentationHelper::isBlankLine($defLine)) {
                     $lazyState['paragraphOpen'] = false;
                     $lazyState['headingOpen'] = false;
+                    $sinceBlank = 0;
                     // Spaces past the body indent are part of a code block.
                     $defLines[] = $lazyState['inFence'] ? $defLine : '';
                     $defLineMap[] = $this->sourceLineFor($lineMap, $i);
@@ -3929,6 +3931,7 @@ class BlockParser
                     $lazyState['inComment'] = false;
                     $divFences = [];
                     $quoteDepth = 0;
+                    $sinceBlank = 0;
                     $i++;
 
                     continue;
@@ -3942,17 +3945,16 @@ class BlockParser
                 // Definition content is indented past the `:` marker. The lines keep
                 // their indent until the body's common indent is known.
                 if ($defLine[0] === ' ' || $defLine[0] === "\t") {
-                    $blockStart = !$lazyState['paragraphOpen'] && !$lazyState['inFence'] && !$lazyState['inComment'];
-                    // Lines a reference definition takes as its URL continuation are no attribute.
-                    if ($blockStart && $i >= $referenceEnd) {
-                        $reference = $this->scanReferenceDefinition($lines, $i, $this->stripDefinitionIndent(...));
-                        $referenceEnd = $reference !== null ? $i + $reference['length'] : 0;
-                    }
-                    // A multi-line attribute opens no paragraph, so a fence after it opens.
-                    $attribute = $blockStart && $i >= $referenceEnd && str_starts_with(ltrim($defLine, ' '), '{')
+                    // A multi-line attribute opens no paragraph, so a fence after it opens. Only a
+                    // brace line right after a blank line or the description start, with no fence,
+                    // comment or div open, continues no paragraph, quote or reference definition;
+                    // everywhere else the lazy tracker decides.
+                    $attribute = $sinceBlank === 0 && !$lazyState['inFence'] && !$lazyState['inComment'] && $divFences === []
+                        && str_starts_with(ltrim($defLine, ' '), '{')
                         && AttributeParser::findEnd(ltrim($defLine, ' ')) === null
                         ? $this->scanDefinitionAttribute($lines, $i)
                         : null;
+                    $sinceBlank++;
                     if ($attribute !== null) {
                         for ($end = $i + $attribute['length']; $i < $end; $i++) {
                             $defLines[] = $lines[$i];
@@ -3973,6 +3975,7 @@ class BlockParser
                     if ($lazyState['headingOpen'] && $this->startsHeadingBlock($defLine)) {
                         $lazyState['headingOpen'] = false;
                     }
+                    $sinceBlank++;
                     $defLines[] = $defLine;
                     $defLineMap[] = $this->sourceLineFor($lineMap, $i);
                     $i++;
@@ -5237,39 +5240,7 @@ class BlockParser
      */
     protected function tryParseReferenceDefinition(array $lines, int $start): ?int
     {
-        $reference = $this->scanReferenceDefinition($lines, $start);
-        if ($reference === null) {
-            return null;
-        }
-
-        $label = preg_replace('/\s+/', ' ', trim($reference['label'])) ?? '';
-        // An empty label is a definition no reference can use, as in djot.js.
-        if ($this->collectingReferences && $label !== '') {
-            $this->references[$label] = new ReferenceDefinition(
-                $reference['url'],
-                $this->pendingAttributes,
-                $this->referenceSourceLine,
-            );
-        }
-        $this->pendingAttributes = [];
-        $this->pendingAttributeSourceLines = [];
-
-        return $reference['length'];
-    }
-
-    /**
-     * A reference definition at $start with its URL continuation lines.
-     *
-     * @param array<string> $lines
-     * @param int $start
-     * @param \Closure(string): string|null $view Maps each line to the text the block parser sees.
-     *
-     * @return array{length: int, label: string, url: string}|null
-     */
-    private function scanReferenceDefinition(array $lines, int $start, ?Closure $view = null): ?array
-    {
-        $first = $view !== null ? $view($lines[$start]) : $lines[$start];
-        $line = ltrim($first, " \t");
+        $line = ltrim($lines[$start], " \t");
 
         // Match reference definition: [label]: url
         // URL must be a single non-whitespace token; see extractReferences().
@@ -5278,7 +5249,7 @@ class BlockParser
         }
 
         $url = trim($matches[2] ?? '');
-        $indent = strspn($first, " \t");
+        $indent = strspn($lines[$start], " \t");
 
         // Collect continuation lines: each is one more URL chunk, without
         // whitespace inside, indented past the definition's own `[`.
@@ -5286,7 +5257,7 @@ class BlockParser
         $count = count($lines);
 
         while ($i < $count) {
-            $nextLine = $view !== null ? $view($lines[$i]) : $lines[$i];
+            $nextLine = $lines[$i];
             if (IndentationHelper::isBlankLine($nextLine)) {
                 break;
             }
@@ -5305,7 +5276,19 @@ class BlockParser
             }
         }
 
-        return ['length' => $i - $start, 'label' => $matches[1], 'url' => $url];
+        $label = preg_replace('/\s+/', ' ', trim($matches[1])) ?? '';
+        // An empty label is a definition no reference can use, as in djot.js.
+        if ($this->collectingReferences && $label !== '') {
+            $this->references[$label] = new ReferenceDefinition(
+                $url,
+                $this->pendingAttributes,
+                $this->referenceSourceLine,
+            );
+        }
+        $this->pendingAttributes = [];
+        $this->pendingAttributeSourceLines = [];
+
+        return $i - $start;
     }
 
     /**

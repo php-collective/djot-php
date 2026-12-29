@@ -106,6 +106,10 @@ class DefinitionBodyIndentTest extends TestCase
                 ": t\n\n  {.foo\n   \n  .bar}\n  paragraph\n",
                 "<dl>\n<dt>t</dt>\n<dd>\n<p>{.foo</p>\n<p>.bar}\nparagraph</p>\n</dd>\n</dl>\n",
             ],
+            'brace lines after a reference definition in a list item stay in the item' => [
+                ": t\n\n  - [link]: /a\n     {.foo\n    .bar}\nlazy\n",
+                "<dl>\n<dt>t</dt>\n<dd>\n<ul>\n<li>\n.bar}\nlazy\n</li>\n</ul>\n</dd>\n</dl>\n",
+            ],
             'apostrophe in an id keeps the dd attribute' => [
                 ": t\n\n  body\n  {#O'Brien}\n",
                 "<dl>\n<dt>t</dt>\n<dd id=\"O'Brien\">\n<p>body</p>\n</dd>\n</dl>\n",
