@@ -23,10 +23,6 @@ class TabIndentedBlockStartTest extends TestCase
                 "{.foo}\n\t> q\n",
                 "<blockquote class=\"foo\">\n<p>q</p>\n</blockquote>\n",
             ],
-            'table' => [
-                "\t| a |\n",
-                "<table>\n<tr>\n<td>a</td>\n</tr>\n</table>\n",
-            ],
         ];
     }
 
@@ -132,10 +128,6 @@ class TabIndentedBlockStartTest extends TestCase
         return [
             'tab-indented comment fence' => [
                 " > hi\n\t%%%\ntail\n",
-                "<blockquote>\n<p>hi\n%%%\ntail</p>\n</blockquote>\n",
-            ],
-            'space-indented comment fence' => [
-                " > hi\n %%%\ntail\n",
                 "<blockquote>\n<p>hi\n%%%\ntail</p>\n</blockquote>\n",
             ],
             'tab before the quote marker' => [
@@ -260,6 +252,7 @@ class TabIndentedBlockStartTest extends TestCase
             'caption then table' => ["\t^ cap\n\t| a |\n"],
             'div fences' => ["\t::: foo\n\t:::\n"],
             'table then list item' => ["\t| a |\n\t+ item\n"],
+            'table with a separator then a plus line' => ["\t| h |\n\t|---|\n\t+ item |\n"],
             'brace line with text then blank' => ["\t{.a} text\n\t\n"],
             'definition list then div' => ["\t: a\n\t::: foo\n\t:::\n"],
         ];

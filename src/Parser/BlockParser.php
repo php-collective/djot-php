@@ -939,12 +939,24 @@ class BlockParser
             // Indentation before a block start is insignificant (djot syntax:
             // "Indentation is only significant for list item or footnote
             // nesting"), so parse these openers on the lines shifted left.
+            // A block quote indented with a tab (left over after a list strips its columns, say)
+            // reads its own indentation; its later lines keep theirs, so lazy lines read as written.
+            if ($marker === '>' && strspn($line, " \t") > $lead) {
+                $consumed = $this->tryParseBlockQuote($parent, $lines, $i, $lineMap);
+                if ($consumed !== null) {
+                    $this->stampSourceLine($parent, $childrenBefore, $sourceLine);
+                    $i += $consumed;
+
+                    continue;
+                }
+            }
+
             if ($lead > 0 && str_contains('#>|:^[', $marker)) {
-                // Headings and block quotes read their own indentation, so they need no shifted copy of the lines.
-                $view = $marker === '#' || $marker === '>' ? $lines : $this->dedentedLines($lines, $lead, $dedented);
+                // A heading reads its own indentation, so it needs no shifted copy of the lines.
+                $view = $marker === '#' ? $lines : $this->dedentedLines($lines, $lead, $dedented);
                 $consumed = match ($marker) {
                     '#' => $this->tryParseHeading($parent, $lines, $i),
-                    '>' => $this->tryParseBlockQuote($parent, $lines, $i, $lineMap),
+                    '>' => $this->tryParseBlockQuote($parent, $view, $i, $lineMap),
                     '|' => $this->tryParseTable($parent, $view, $i),
                     ':' => $this->tryParseList($parent, $view, $i, $lineMap),
                     '[' => $this->tryParseFootnoteDefinition($view, $i, $parent, $lineMap),
@@ -1845,7 +1857,6 @@ class BlockParser
      */
     protected function tryParseBlockQuote(Node $parent, array $lines, int $start, ?array $lineMap = null): ?int
     {
-        // Indentation before a block quote is insignificant; later lines keep theirs, so a lazy line reads as written.
         $line = ltrim($lines[$start], " \t");
 
         // Fast early exit: block quotes start with >
@@ -2904,21 +2915,6 @@ class BlockParser
             $itemNoteOpen = $itemState['paragraphOpen']
                 && (str_starts_with($itemContent, '[^') || $this->listParser->parseListItemMarker($itemContent) !== null);
 
-            // A bare marker or a marker-line sublist sets no column for the lines below: as in
-            // djot.js they belong to the item past its marker column and keep their columns
-            // relative to each other, so they all lose the indent of the least indented one.
-            $bodyIndent = $contentIndent;
-            $relativeBody = $itemContent === '' || $markerLineSublist;
-            if ($relativeBody) {
-                for ($j = $i; $j < $count && !IndentationHelper::isBlankLine($lines[$j]); $j++) {
-                    $lineIndent = IndentationHelper::getLeadingSpaces($lines[$j]);
-                    if ($lineIndent <= $baseIndent) {
-                        break;
-                    }
-                    $bodyIndent = min($bodyIndent, $lineIndent);
-                }
-                $bodyContentIndent = $bodyIndent;
-            }
             while ($i < $count) {
                 $nextLine = $lines[$i];
 
@@ -2927,7 +2923,7 @@ class BlockParser
                         break;
                     }
                     // Keep the spaces past the content column: a raw or code block shows them.
-                    $itemLines[] = IndentationHelper::stripLeadingIndent($nextLine, $bodyIndent);
+                    $itemLines[] = IndentationHelper::stripLeadingIndent($nextLine, $contentIndent);
                     $itemLineMap[] = $this->sourceLineFor($lineMap, $i);
                     $this->trackDefinitionLazyState('', $itemState, $itemDivFences, $itemQuoteDepth);
                     if (!$itemState['paragraphOpen']) {
@@ -3001,14 +2997,14 @@ class BlockParser
                     // breaks out above): strip all leading whitespace. Indentation
                     // beyond the content column is not significant for plain text,
                     // matching the reference implementation.
-                    $itemLines[] = IndentationHelper::stripLeadingIndent($nextLine, $bodyIndent);
+                    $itemLines[] = IndentationHelper::stripLeadingIndent($nextLine, $contentIndent);
                     $itemLineMap[] = $this->sourceLineFor($lineMap, $i);
                 } else {
                     // Lazy continuation (not properly indented but not at base level either)
                     if ($itemNoteOpen && $this->opensBlock($nextLine)) {
                         $itemState['paragraphOpen'] = false;
                     }
-                    $itemLines[] = $relativeBody ? IndentationHelper::stripLeadingIndent($nextLine, $bodyIndent) : $nextTrimmed;
+                    $itemLines[] = $nextTrimmed;
                     $itemLineMap[] = $this->sourceLineFor($lineMap, $i);
                 }
                 $tracked = $itemLines[count($itemLines) - 1];
@@ -3081,7 +3077,7 @@ class BlockParser
                         continue;
                     }
                     $lineIndent = IndentationHelper::getLeadingSpaces($subLine);
-                    if ($lineIndent < $bodyIndent) {
+                    if ($lineIndent < $contentIndent) {
                         // A lazy line continues the inner item's open paragraph.
                         if (
                             !$gatherState['paragraphOpen'] || $gathered === [] || $gathered[array_key_last($gathered)] === ''
@@ -3097,7 +3093,7 @@ class BlockParser
                         continue;
                     }
                     if (
-                        $lineIndent === $bodyIndent
+                        $lineIndent === $contentIndent
                         && $this->listParser->parseListItemMarker(ltrim($subLine)) === null
                     ) {
                         // A non-marker line sitting exactly at the inner marker
@@ -3111,7 +3107,7 @@ class BlockParser
                             break;
                         }
                     }
-                    $gathered[] = IndentationHelper::stripLeadingIndent($subLine, $bodyIndent);
+                    $gathered[] = IndentationHelper::stripLeadingIndent($subLine, $contentIndent);
                     $gatheredLineMap[] = $this->sourceLineFor($lineMap, $j);
                     $this->trackDefinitionLazyState(ltrim($gathered[array_key_last($gathered)]), $gatherState, $gatherDivFences, $gatherQuoteDepth);
                     $j++;
@@ -3163,7 +3159,7 @@ class BlockParser
                 $trimmedAttrLine = ltrim($potentialAttrLine);
                 if (
                     preg_match(self::LIST_ITEM_ATTRIBUTE_LINE, $trimmedAttrLine, $attrMatch)
-                    && IndentationHelper::getLeadingSpaces($potentialAttrLine) >= $bodyIndent
+                    && IndentationHelper::getLeadingSpaces($potentialAttrLine) >= $contentIndent
                 ) {
                     // Peek ahead: is there more item content at content indent
                     // (non-blank, non-sibling-marker)?
@@ -3172,7 +3168,7 @@ class BlockParser
                         $peekLine = $lines[$i + 1];
                         if (!IndentationHelper::isBlankLine($peekLine)) {
                             $peekIndent = IndentationHelper::getLeadingSpaces($peekLine);
-                            if ($peekIndent >= $bodyIndent) {
+                            if ($peekIndent >= $contentIndent) {
                                 $hasMoreItemContent = true;
                             }
                         }
@@ -3195,7 +3191,7 @@ class BlockParser
                                 break;
                             }
                             $contIndent = IndentationHelper::getLeadingSpaces($contLine);
-                            if ($contIndent < $bodyIndent) {
+                            if ($contIndent < $contentIndent) {
                                 break;
                             }
                             $contTrimmed = ltrim($contLine);
@@ -3208,7 +3204,7 @@ class BlockParser
 
                         if ($i < $count && !IndentationHelper::isBlankLine($lines[$i])) {
                             $contIndent = IndentationHelper::getLeadingSpaces($lines[$i]);
-                            if ($contIndent >= $bodyIndent) {
+                            if ($contIndent >= $contentIndent) {
                                 if ($itemLines !== [] && $itemLines[array_key_last($itemLines)] !== '') {
                                     $itemLines[] = '';
                                     $itemLineMap[] = -1;
@@ -3221,8 +3217,8 @@ class BlockParser
                                         break;
                                     }
                                     $contIndent = IndentationHelper::getLeadingSpaces($contLine);
-                                    if ($contIndent >= $bodyIndent) {
-                                        $itemLines[] = IndentationHelper::stripLeadingIndent($contLine, $bodyIndent);
+                                    if ($contIndent >= $contentIndent) {
+                                        $itemLines[] = IndentationHelper::stripLeadingIndent($contLine, $contentIndent);
                                         $itemLineMap[] = $this->sourceLineFor($lineMap, $i);
                                         $i++;
                                     } else {
@@ -3246,7 +3242,7 @@ class BlockParser
                             $itemLines[] = '';
                             $itemLineMap[] = -1;
                         }
-                        $itemLines[] = IndentationHelper::stripLeadingIndent($potentialAttrLine, $bodyIndent);
+                        $itemLines[] = IndentationHelper::stripLeadingIndent($potentialAttrLine, $contentIndent);
                         $itemLineMap[] = $this->sourceLineFor($lineMap, $i);
                         $hasNonMarkerContinuation = true;
                         $parseItemLinesAsBlocks = true;
@@ -3260,8 +3256,8 @@ class BlockParser
                                 break;
                             }
                             $contIndent = IndentationHelper::getLeadingSpaces($contLine);
-                            if ($contIndent >= $bodyIndent) {
-                                $itemLines[] = IndentationHelper::stripLeadingIndent($contLine, $bodyIndent);
+                            if ($contIndent >= $contentIndent) {
+                                $itemLines[] = IndentationHelper::stripLeadingIndent($contLine, $contentIndent);
                                 $itemLineMap[] = $this->sourceLineFor($lineMap, $i);
                                 $i++;
                             } else {
@@ -3290,7 +3286,7 @@ class BlockParser
             // This prevents "-like" lines from being parsed as nested lists while
             // still allowing blockquotes, code blocks, etc. to be properly recognized.
             if ($hasNonMarkerContinuation) {
-                $firstLine = ltrim($itemLines[0], " \t");
+                $firstLine = ltrim($itemLines[0], ' ');
                 if (
                     $parseItemLinesAsBlocks || $this->isBlockElementStart($firstLine)
                     || preg_match('/^\[[^\]]*\]:(?:[ \t]+\S*)?[ \t]*$/', $firstLine)
@@ -4206,10 +4202,9 @@ class BlockParser
     {
         $line = $lines[$start];
         $count = count($lines);
-        $firstLead = strspn($line, " \t");
 
         // Use TableParser to check if this is a valid table row
-        if ($firstLead === 0 && !$this->tableParser->isTableRow($line)) {
+        if (!$this->tableParser->isTableRow($line)) {
             // Check if it's a potential table row with unclosed code span
             // that might be closed by continuation rows
             if (!$this->tableParser->isPotentialTableRowWithUnclosedCodeSpan($line)) {
@@ -4223,16 +4218,11 @@ class BlockParser
         }
 
         // Indentation before a later row is insignificant too; parse the rows shifted left.
-        if ($firstLead > 0 && ($line[$firstLead] ?? '') !== '|') {
-            return null;
-        }
         $end = $start + 1;
-        $indented = $firstLead > 0;
+        $indented = false;
         while ($end < $count) {
             $lead = strspn($lines[$end], " \t");
-            $first = $lines[$end][$lead] ?? '';
-            // A `+` line that is no continuation row ends the rows (a list item, say).
-            if ($first !== '|' && ($first !== '+' || !$this->tableParser->isContinuationRow($lines[$end]))) {
+            if (!in_array($lines[$end][$lead] ?? '', ['|', '+'], true)) {
                 break;
             }
             $indented = $indented || $lead > 0;

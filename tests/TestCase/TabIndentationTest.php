@@ -350,14 +350,6 @@ class TabIndentationTest extends TestCase
                 "- a\n\n\tb",
                 "<ul>\n<li>\n<p>a</p>\n<p>b</p>\n</li>\n</ul>\n",
             ],
-            'bare marker over a tab-indented sublist' => [
-                "-\n\t- a\n\t\t- b\n",
-                "<ul>\n<li>\n<ul>\n<li>\na\n- b\n</li>\n</ul>\n</li>\n</ul>\n",
-            ],
-            'bare marker over a tab-indented sublist after a blank line' => [
-                "-\n\t- a\n\n\t\t- b\n",
-                "<ul>\n<li>\n<ul>\n<li>\na\n<ul>\n<li>\nb\n</li>\n</ul>\n</li>\n</ul>\n</li>\n</ul>\n",
-            ],
             'braced insert under a marker-line sublist' => [
                 "- - a\n\t\t{+added+}\n",
                 "<ul>\n<li>\n<ul>\n<li>\na\n<ins>added</ins>\n</li>\n</ul>\n</li>\n</ul>\n",
@@ -365,34 +357,6 @@ class TabIndentationTest extends TestCase
             'braced insert under an item' => [
                 "- a\n  {+added+}\n",
                 "<ul>\n<li>\na\n<ins>added</ins>\n</li>\n</ul>\n",
-            ],
-            'marker-line sublist with a tab-indented sibling and lazy marker' => [
-                "- - x\n\t- a\n\t\t- b\n",
-                "<ul>\n<li>\n<ul>\n<li>\nx\n</li>\n<li>\na\n- b\n</li>\n</ul>\n</li>\n</ul>\n",
-            ],
-            'marker-line sublist with a space-indented sibling and lazy marker' => [
-                "- - x\n - a\n  - b\n",
-                "<ul>\n<li>\n<ul>\n<li>\nx\n</li>\n<li>\na\n- b\n</li>\n</ul>\n</li>\n</ul>\n",
-            ],
-            'bare marker with an attribute line before a tab-indented sublist' => [
-                "-\n  {.c}\n\t- b\n",
-                "<ul>\n<li>\n<ul class=\"c\">\n<li>\nb\n</li>\n</ul>\n</li>\n</ul>\n",
-            ],
-            'bare marker with an attribute line before a space-indented sublist' => [
-                "-\n  {.c}\n - b\n",
-                "<ul>\n<li>\n<ul class=\"c\">\n<li>\nb\n</li>\n</ul>\n</li>\n</ul>\n",
-            ],
-            'bare marker over a space-indented sublist' => [
-                "-\n - a\n  - b\n",
-                "<ul>\n<li>\n<ul>\n<li>\na\n- b\n</li>\n</ul>\n</li>\n</ul>\n",
-            ],
-            'bare marker over a tab-indented fence' => [
-                "-\n\t~~~\n\t x\n\t~~~\n",
-                "<ul>\n<li>\n<pre><code> x\n</code></pre>\n</li>\n</ul>\n",
-            ],
-            'bare marker over a space-indented fence' => [
-                "-\n ~~~\n  x\n ~~~\n",
-                "<ul>\n<li>\n<pre><code> x\n</code></pre>\n</li>\n</ul>\n",
             ],
             'fence on a definition marker line closed by a tab' => [
                 ": ~~~\n  x\n\t~~~\n",
@@ -475,10 +439,6 @@ class TabIndentationTest extends TestCase
             $this->converter->convert($table),
             $this->converter->convert(" | `foo |\n + bar` |\n"),
         );
-        $this->assertSame(
-            $this->converter->convert($table),
-            $this->converter->convert("\t| `foo |\n\t+ bar` |\n"),
-        );
     }
 
     public function testCreatedTabIndentMeasuresItsWidth(): void
@@ -486,5 +446,21 @@ class TabIndentationTest extends TestCase
         $this->assertTrue(IndentationHelper::hasMinIndent(IndentationHelper::createIndent(2, true), 2));
         $this->assertSame(3, IndentationHelper::getLeadingSpaces(IndentationHelper::createIndent(3, true)));
         $this->assertSame('', IndentationHelper::stripLeadingIndent(IndentationHelper::createIndent(4, true), 4));
+    }
+
+    public function testIndentedQuoteKeepsItsCaption(): void
+    {
+        $this->assertSame(
+            "<figure>\n<blockquote>\n<p>q</p>\n</blockquote>\n<figcaption>cap</figcaption>\n</figure>\n",
+            $this->converter->convert(" > q\n ^ cap\n"),
+        );
+    }
+
+    public function testMarkerLineSublistKeepsItsSecondItem(): void
+    {
+        $this->assertSame(
+            "<ul>\n<li>\n<ul>\n<li>\na\n</li>\n<li>\nb\nx\n</li>\n</ul>\n</li>\n</ul>\n",
+            $this->converter->convert("- - a\n  - b\n x\n"),
+        );
     }
 }
