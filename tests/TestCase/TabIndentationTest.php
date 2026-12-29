@@ -298,7 +298,7 @@ class TabIndentationTest extends TestCase
             'heading in a definition' => [": t\n\n  #\th\n", "<dl>\n<dt>t</dt>\n<dd>\n<h1 id=\"h\">h</h1>\n</dd>\n</dl>\n"],
             'tab-indented definition marker keeps the attributes' => [
                 "{#anchor}\n\t:\tterm\n",
-                "<p id=\"anchor\">:\tterm</p>\n",
+                "<dl id=\"anchor\">\n<dt>term</dt>\n<dd>\n</dd>\n</dl>\n",
             ],
             'definition term after a table' => [
                 "| a |\n:\tterm\n\n  def\n",
