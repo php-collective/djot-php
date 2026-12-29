@@ -71,6 +71,14 @@ class BlockParser
     private const INITIAL_BRACE_STATE = ['depth' => 0, 'inQuote' => false, 'quoteChar' => '', 'pendingEscape' => false];
 
     /**
+     * A heading line: 1-6 `#` and then spaces (never a tab) or the line end.
+     * The body scanners use it too, so they open a heading exactly where tryParseHeading() does.
+     *
+     * @var string
+     */
+    private const HEADING_PATTERN = '/^[ ]{0,3}(#{1,6})(?: +(.*))?$/';
+
+    /**
      * Maximum block-container nesting depth. Every level of blockquote / div /
      * list / footnote recurses through parseBlocks(), so unbounded nesting (e.g.
      * `> ` repeated thousands of times) exhausts the stack or memory. Past this
@@ -1083,25 +1091,10 @@ class BlockParser
         // Check for single-line attribute: {.class} or {#id} or {key=value}
         $attrEnd = AttributeParser::findEnd($line);
         if ($attrEnd !== null) {
-            if (trim(substr($line, $attrEnd + 1)) !== '') {
+            if (!$this->isSingleLineBlockAttribute($line)) {
                 return null;
             }
             $attrStr = trim(substr($line, 1, $attrEnd - 1));
-            // Exclude _ * = + - ~ ^ which are braced inline markers (not block attributes)
-            // Comment-only blocks retain their Comment node; with a blank before the
-            // comment (`{ %}`) the comment parser does not take the line, so it stays here.
-            if (
-                !preg_match('/^[.#a-zA-Z%]/', $attrStr)
-                || (str_starts_with($line, '{%') && AttributeParser::parse($attrStr) === [])
-            ) {
-                return null;
-            }
-
-            // An invalid character anywhere in the spec invalidates it entirely;
-            // the line then renders as literal paragraph text
-            if (!AttributeParser::isValid($attrStr)) {
-                return null;
-            }
 
             $this->parseAttributeString($attrStr);
             $this->pendingAttributeSourceLines[] = $line;
@@ -1150,6 +1143,38 @@ class BlockParser
         }
 
         return null;
+    }
+
+    /**
+     * Whether tryParseBlockAttributes() takes $line on its own as a one-line attribute block.
+     */
+    private function isSingleLineBlockAttribute(string $line): bool
+    {
+        if (!str_starts_with($line, '{')) {
+            return false;
+        }
+        if (preg_match('/^\{\s*\}\s*$/', $line)) {
+            return true;
+        }
+        $attrEnd = AttributeParser::findEnd($line);
+        if ($attrEnd === null || trim(substr($line, $attrEnd + 1)) !== '') {
+            return false;
+        }
+        $attrStr = trim(substr($line, 1, $attrEnd - 1));
+
+        // Exclude _ * = + - ~ ^ which are braced inline markers (not block attributes)
+        // Comment-only blocks retain their Comment node; with a blank before the
+        // comment (`{ %}`) the comment parser does not take the line, so it stays here.
+        if (
+            !preg_match('/^[.#a-zA-Z%]/', $attrStr)
+            || (str_starts_with($line, '{%') && AttributeParser::parse($attrStr) === [])
+        ) {
+            return false;
+        }
+
+        // An invalid character anywhere in the spec invalidates it entirely;
+        // the line then renders as literal paragraph text
+        return AttributeParser::isValid($attrStr);
     }
 
     /**
@@ -1656,7 +1681,7 @@ class BlockParser
         // Match heading: optional leading spaces, 1-6 # characters, optionally followed by space(s) and content
         // Can be: "## Heading", "##", "   ## Heading", "##\n", etc.
         // Space after # is syntax delimiter - must be space(s) per spec, not tab
-        if (!preg_match('/^[ ]{0,3}(#{1,6})(?: +(.*))?$/', $line, $matches)) {
+        if (!preg_match(self::HEADING_PATTERN, $line, $matches)) {
             return null;
         }
 
@@ -2379,11 +2404,7 @@ class BlockParser
             // (as in the div-body scanner). A fence after the heading or its
             // continuation lines still opens a code block; any other block
             // start ends the heading too.
-            $trimmed = ltrim($content, " \t");
-            if ($trimmed === '') {
-                $state['paragraphOpen'] = false;
-                $state['headingOpen'] = false;
-            } elseif ($this->isBlockElementStart($trimmed) || $this->isSingleLineBlock($trimmed)) {
+            if (IndentationHelper::isBlankLine($content) || $this->startsHeadingBlock($content)) {
                 $state['paragraphOpen'] = false;
                 $state['headingOpen'] = false;
             }
@@ -2456,7 +2477,7 @@ class BlockParser
                 // A heading takes lazy continuation lines, so an unindented
                 // plain line still belongs to it; headingOpen lets a fence
                 // right after the heading open a code block instead.
-                if (preg_match('/^#{1,6}(?:[ \t]|$)/', $content) === 1) {
+                if (preg_match(self::HEADING_PATTERN, $content) === 1) {
                     $state['paragraphOpen'] = true;
                     $state['headingOpen'] = true;
 
@@ -3542,6 +3563,12 @@ class BlockParser
 
                 continue;
             }
+            // Plain lines after a heading are its continuation text; any line the
+            // heading parser lets interrupt it ends the heading.
+            if ($inHeading && !IndentationHelper::isBlankLine($line) && !$this->startsHeadingBlock($line)) {
+                continue;
+            }
+            $inHeading = false;
             $trimmed = ltrim($line, " \t");
             $first = $trimmed[0] ?? '';
             $indented = $trimmed !== $line;
@@ -3580,28 +3607,14 @@ class BlockParser
                 continue;
             }
             // A heading or a standalone attribute line opens no paragraph, so
-            // a fence after it still opens; plain lines after a heading are
-            // its continuation text and keep that true.
-            if ($canOpen && preg_match('/^#{1,6}(?:[ \t]|$)/', $trimmed) === 1) {
+            // a fence after it still opens.
+            if ($canOpen && preg_match(self::HEADING_PATTERN, $trimmed) === 1) {
                 $inHeading = true;
 
                 continue;
             }
-            if (
-                $inHeading && $trimmed !== ''
-                && !$this->isBlockElementStart($trimmed) && !$this->isSingleLineBlock($trimmed)
-            ) {
+            if ($canOpen && $this->isSingleLineBlockAttribute($trimmed)) {
                 continue;
-            }
-            $inHeading = false;
-            if ($canOpen && $first === '{') {
-                $attrEnd = AttributeParser::findEnd($trimmed);
-                if (
-                    $attrEnd !== null && trim(substr($trimmed, $attrEnd + 1)) === ''
-                    && AttributeParser::isValid(substr($trimmed, 1, $attrEnd - 1))
-                ) {
-                    continue;
-                }
             }
             $nested = $nested || $first === '>' || str_starts_with($trimmed, '[^')
                 || $this->listParser->parseListItemMarker($trimmed) !== null;

@@ -1850,6 +1850,46 @@ DJOT;
         );
     }
 
+    public function testTabAfterHashInDefinitionOpensNoHeadingBeforeFence(): void
+    {
+        $converter = new DjotConverter();
+
+        $this->assertSame(
+            "<dl>\n<dt>t</dt>\n<dd>\n<p>#\th\n~~~\nplain</p>\n</dd>\n</dl>\n",
+            $converter->convert(": t\n\n  #\th\n  ~~~\nplain\n"),
+        );
+    }
+
+    public function testReferenceDefinitionEndsHeadingInDefinition(): void
+    {
+        $converter = new DjotConverter();
+
+        $this->assertSame(
+            "<dl>\n<dt>t</dt>\n<dd>\n<h1 id=\"h\">h</h1>\n<p>text\n~~~\nplain</p>\n</dd>\n</dl>\n",
+            $converter->convert(": t\n\n  # h\n  [r]: /url\n  text\n  ~~~\nplain\n"),
+        );
+    }
+
+    public function testBracedInlineLineInDefinitionIsNoAttributeBeforeFence(): void
+    {
+        $converter = new DjotConverter();
+
+        $this->assertSame(
+            "<dl>\n<dt>t</dt>\n<dd id=\"status\">\n<p>{_key=value}\n~~~</p>\n</dd>\n</dl>\n",
+            $converter->convert(": t\n\n  {_key=value}\n  ~~~\n  {#status}\n"),
+        );
+    }
+
+    public function testThematicBreakEndsHeadingInDefinition(): void
+    {
+        $converter = new DjotConverter();
+
+        $this->assertSame(
+            "<dl>\n<dt>t</dt>\n<dd class=\"dd\">\n<h1 id=\"h\">h</h1>\n<hr>\n<p>text\n~~~</p>\n</dd>\n</dl>\n",
+            $converter->convert(": t\n\n  # h\n  ---\n  text\n  ~~~\n  {.dd}\n"),
+        );
+    }
+
     public function testWarningForUnattachedAttributeAtStartOfParagraph(): void
     {
         $converter = new DjotConverter(warnings: true);
