@@ -6,7 +6,6 @@ namespace Djot\Test\TestCase\Converter;
 
 use Djot\Converter\HtmlToDjot;
 use Djot\DjotConverter;
-use Djot\Extension\InlineFootnotesExtension;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 
@@ -69,9 +68,10 @@ class HtmlToDjotDefaultRoundTripTest extends TestCase
     }
 
     /**
-     * A collapsed reference image whose alt has punctuation gets a generated label,
-     * so the alt is escaped as for inline images; other collapsed images keep their
-     * earlier output. An explicit label is separate from the alt, which is escaped.
+     * A collapsed reference image keeps its earlier output (its label is the alt;
+     * keeping it a reference with such an alt is a separate problem), except that
+     * an alt with a backtick is escaped and its label written out. An explicit label is separate from
+     * the alt, which is escaped as for inline images.
      *
      * @return array<string, array{string, string}>
      */
@@ -79,16 +79,18 @@ class HtmlToDjotDefaultRoundTripTest extends TestCase
     {
         return [
             'collapsed' => ['<p><img alt="logo" src="/a)b" data-djot-ref=""></p>', "![logo][]\n\n[logo]: /a)b\n"],
-            'collapsed with a title' => ['<p><img alt="a_b" src="/u" title="T" data-djot-ref=""></p>', "![a\\_b][ab]\n\n{title=T}\n[ab]: /u\n"],
-            'collapsed with smart punctuation and a symbol' => ['<p><img alt="a...b :smile:" src="/u" data-djot-ref=""></p>', "![a\\.\\.\\.b \\:smile\\:][absmile]\n\n[absmile]: /u\n"],
+            'collapsed with a title' => ['<p><img alt="a_b" src="/u" title="T" data-djot-ref=""></p>', "![a_b][]\n\n[a_b]: /u\n"],
+            'collapsed with smart punctuation and a symbol' => ['<p><img alt="a...b :smile:" src="/u" data-djot-ref=""></p>', "![a...b :smile:][]\n\n[a...b :smile:]: /u\n"],
             'unsafe collapsed label' => ['<p><img alt="a]b" src="/a b" title="T" data-djot-ref=""></p>', "![a\\]b](/a b \"T\")\n"],
-            'two labels' => ['<p><img alt="a.b" src="/one" data-djot-ref=""> <img alt="a\\.b" src="/two" data-djot-ref=""></p>', "![a\\.b][ab] ![a\\\\\\.b][ab-2]\n\n[ab]: /one\n[ab-2]: /two\n"],
-            'collapsed with only non-ASCII letters' => ['<p><img alt="é." src="/u" data-djot-ref=""></p>', "![é\\.][image]\n\n[image]: /u\n"],
-            'collapsed with a space in the destination' => ['<p><img alt="a`b" src="/a b" data-djot-ref=""></p>', "![a`b][]\n\n[a`b]: /a b\n"],
+            'two labels' => ['<p><img alt="a.b" src="/one" data-djot-ref=""> <img alt="a\\.b" src="/two" data-djot-ref=""></p>', "![a.b][] ![a\\\\.b](/two)\n\n[a.b]: /one\n"],
             'explicit' => ['<p><img alt="a`b" src="/u" data-djot-ref="x"></p>', "![a\\`b][x]\n\n[x]: /u\n"],
             'unsafe explicit label without a title' => ['<p><img alt="a_b" src="/u" data-djot-ref="x]y"></p>', "![a\\_b](/u)\n"],
             'unsafe explicit label' => ['<p><img alt="a_b" src="/u)" title="T" data-djot-ref="x]y"></p>', "![a\\_b](/u) \"T\")\n"],
-            'collapsed with a backtick' => ['<p><img alt="a`b" src="/u" title="T" data-djot-ref=""></p>', "![a\\`b][ab]\n\n{title=T}\n[ab]: /u\n"],
+            'collapsed with a backtick' => ['<p><img alt="a`b" src="/u" title="T" data-djot-ref=""></p>', "![a\\`b][a\\`b]\n\n[a\\`b]: /u\n"],
+            'collapsed with a backtick and emphasis' => [
+                '<p><img alt="a`b _x_" src="/a)b" data-djot-ref=""> <img alt="a`b _x_" src="/other" data-djot-ref=""></p>',
+                "![a\\`b \\_x\\_][a\\`b _x_] ![a\\`b \\_x\\_][a\\`b _x_]\n\n[a\\`b _x_]: /a)b\n",
+            ],
         ];
     }
 
@@ -99,65 +101,6 @@ class HtmlToDjotDefaultRoundTripTest extends TestCase
     }
 
     /**
-     * HTML in, the images of the HTML that the Djot written for it renders.
-     *
-     * @return array<string, array{string, list<array{string, string, string}>}>
-     */
-    public static function referenceImageRoundTripCases(): array
-    {
-        return [
-            'parenthesis in the destination' => ['<p><img alt="a`b" src="/a)b" data-djot-ref=""></p>', [['a`b', '/a)b', '']]],
-            'title' => ['<p><img alt="a`b" src="/u" title="T" data-djot-ref=""></p>', [['a`b', '/u', 'T']]],
-            'title with quotes and a line break' => ["<p><img alt=\"a.b\" src=\"/u\" title='T \"q\"\nx \\' data-djot-ref=\"\"></p>", [['a.b', '/u', 'T "q" x \\']]],
-            'alt no longer matching its label' => ['<p><img alt="File a_b" src="/img" data-djot-ref=""></p>', [['File a_b', '/img', '']]],
-            'generated label taken by the input' => [
-                '<p><img alt="a.b" src="/one" data-djot-ref=""> <img alt="x" src="/two" data-djot-ref="ab"> <img alt="ab-2" src="/three" data-djot-ref=""></p>',
-                [['a.b', '/one', ''], ['x', '/two', ''], ['ab-2', '/three', '']],
-            ],
-            'next to a definition with a space in it' => [
-                '<p><img alt="a]b" src="/a b" data-djot-ref="ab"> <img alt="a`b" src="/c" data-djot-ref=""></p>',
-                [['a]b', '', ''], ['a`b', '/c', '']],
-            ],
-            'inside a footnote' => [
-                '<p>x<a href="#fn1" role="doc-noteref"><sup>1</sup></a> <img alt="a.b" src="/main" data-djot-ref=""></p><section role="doc-endnotes"><ol><li id="fn1"><p><img alt="a!b" src="/note" data-djot-ref=""></p></li></ol></section>',
-                [['a.b', '/main', ''], ['a!b', '/note', '']],
-            ],
-        ];
-    }
-
-    /**
-     * @param string $html
-     * @param list<array{string, string, string}> $expected
-     */
-    #[DataProvider('referenceImageRoundTripCases')]
-    public function testReferenceImageRoundTrip(string $html, array $expected): void
-    {
-        $rendered = (new DjotConverter())->convert((new HtmlToDjot())->convert($html));
-        preg_match_all('/<img\b[^>]*>/', $rendered, $tags);
-        $images = [];
-        foreach ($tags[0] as $tag) {
-            $get = static fn (string $name): string => preg_match('/ ' . $name . '="([^"]*)"/', $tag, $m) === 1
-                ? html_entity_decode($m[1], ENT_QUOTES | ENT_HTML5)
-                : '';
-            $images[] = [$get('alt'), $get('src'), $get('title')];
-        }
-
-        $this->assertSame($expected, $images);
-    }
-
-    public function testInlineFootnoteSharesGeneratedReferenceLabels(): void
-    {
-        $converter = new DjotConverter(roundTripMode: true);
-        $converter->addExtension(new InlineFootnotesExtension());
-        $html = $converter->convert("Text[see ![a.b][]]{.fn} and ![a.b][] ![a!b][]\n\n[a.b]: /i\n[a!b]: /j\n");
-
-        $this->assertSame(
-            "Text[see ![a\\.b][ab]]{.fn} and ![a\\.b][ab] ![a\\!b][ab-2]\n\n[ab]: /i\n[ab-2]: /j\n",
-            (new HtmlToDjot(true))->convert($html),
-        );
-    }
-
-    /**
      * @return array<string, array{string}>
      */
     public static function referenceImagesWithBacktickCases(): array
@@ -165,6 +108,7 @@ class HtmlToDjotDefaultRoundTripTest extends TestCase
         return [
             'explicit labels' => ["![a\\`b][x] and ![c\\`d][y]\n\n[x]: /a\n[y]: /b\n"],
             'collapsed labels' => ["![a\\`b][] and ![c\\`d][]\n\n[a`b]: /a\n[c`d]: /b\n"],
+            'labels written out' => ["![a\\`b][a\\`b] and ![c\\`d][c\\`d]\n\n[a\\`b]: /a\n[c\\`d]: /b\n"],
         ];
     }
 
@@ -177,6 +121,16 @@ class HtmlToDjotDefaultRoundTripTest extends TestCase
         $this->assertSame(2, substr_count($rendered, '<img'));
         $this->assertStringContainsString('alt="a`b"', $rendered);
         $this->assertStringContainsString('alt="c`d"', $rendered);
+    }
+
+    public function testCollapsedImageWithBacktickKeepsItsSource(): void
+    {
+        $html = '<p><img alt="a`b" src="/a)b" data-djot-ref=""> and <img alt="c`d" src="/c" data-djot-ref=""></p>';
+
+        $this->assertSame(
+            "<p><img alt=\"a`b\" src=\"/a)b\"> and <img alt=\"c`d\" src=\"/c\"></p>\n",
+            (new DjotConverter())->convert((new HtmlToDjot())->convert($html)),
+        );
     }
 
     public function testEmptyLinkUsesEscapedHrefAsLabel(): void

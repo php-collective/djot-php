@@ -88,36 +88,6 @@ class HtmlToDjot
     protected array $referenceDefinitions = [];
 
     /**
-     * Generated reference definitions: label => [url, title]. They come before the
-     * others, which a destination with whitespace can turn into paragraph text.
-     *
-     * @var array<string, array{string, string}>
-     */
-    protected array $generatedReferenceDefinitions = [];
-
-    /**
-     * Lowercased labels the input uses or this conversion generated, so a
-     * generated label matches no other reference.
-     *
-     * @var array<string, true>
-     */
-    protected array $reservedReferenceLabels = [];
-
-    /**
-     * Generated label per destination and title, so equal images share one.
-     *
-     * @var array<string, string>
-     */
-    protected array $generatedReferenceLabels = [];
-
-    /**
-     * Next suffix to try per generated label base, so labels stay linear to find.
-     *
-     * @var array<string, int>
-     */
-    protected array $referenceLabelSuffixes = [];
-
-    /**
      * Collected footnote definitions for round-trip support
      * Maps footnote label => content
      *
@@ -163,10 +133,6 @@ class HtmlToDjot
         $this->inPre = false;
         $this->preserveTextWhitespace = false;
         $this->referenceDefinitions = [];
-        $this->generatedReferenceDefinitions = [];
-        $this->reservedReferenceLabels = [];
-        $this->referenceLabelSuffixes = [];
-        $this->generatedReferenceLabels = [];
         $this->footnoteDefinitions = [];
         $this->abbreviationDefinitions = [];
         $this->abbreviationMap = [];
@@ -180,7 +146,6 @@ class HtmlToDjot
 
         // Extract abbreviation definitions from template element (round-trip support)
         $this->extractAbbreviationDefinitions($doc);
-        $this->reserveReferenceLabels($doc);
 
         $djot = $this->processNode($doc);
 
@@ -191,15 +156,9 @@ class HtmlToDjot
         }
 
         // Append reference definitions collected during conversion
-        if ($this->referenceDefinitions !== [] || $this->generatedReferenceDefinitions !== []) {
+        if ($this->referenceDefinitions !== []) {
             // Ensure blank line before reference definitions
             $refs = "\n\n";
-            foreach ($this->generatedReferenceDefinitions as $label => [$url, $title]) {
-                if ($title !== '') {
-                    $refs .= '{title=' . $this->quoteAttributeValue($title) . "}\n";
-                }
-                $refs .= '[' . $label . ']: ' . $url . "\n";
-            }
             foreach ($this->referenceDefinitions as $label => $url) {
                 $refs .= '[' . $label . ']: ' . $url . "\n";
             }
@@ -1391,25 +1350,25 @@ class HtmlToDjot
             // Skip src, alt, title, and data-djot-ref since they're in the reference syntax
             $attrs = $this->formatInlineAttributes($node, ['src', 'alt', 'title', 'data-djot-ref']);
 
-            // The collapsed form takes its label from the alt, so an alt with
-            // punctuation (escaped, it no longer matches; raw, it can form markup)
-            // gets a generated label, with the destination and title in its definition.
-            // A destination with whitespace has no definition form and stays as before.
-            if ($refLabel === '' && $this->escapeImageAlt($rawAlt) !== $rawAlt && preg_match('/\s/', $src) !== 1) {
-                $definition = [$src, str_replace(["\r\n", "\r", "\n"], ' ', $title)];
-                $key = $definition[0] . "\n" . $definition[1];
-                $label = $this->generatedReferenceLabels[$key] ??= $this->generateReferenceLabel($rawAlt);
-                $this->generatedReferenceDefinitions[$label] = $definition;
-
-                return '![' . $this->escapeImageAlt($rawAlt) . '][' . $label . ']' . $attrs;
-            }
-
             if ($refLabel === '' && !$this->isSafeReferenceLabel($alt)) {
                 if ($title !== '') {
                     return '![' . $alt . '](' . $src . ' ' . $this->quoteLinkTitle($title) . ')' . $attrs;
                 }
 
                 return '![' . $alt . '](' . $src . ')' . $attrs;
+            }
+
+            // A raw backtick in a collapsed alt would pair with one later on and
+            // merge the images. The alt is escaped and the label written out, with
+            // the backtick escaped there too, or it would open a code span. The
+            // label keeps no other backslash (unsafe above), so it matches nothing else.
+            if ($refLabel === '' && str_contains($alt, '`')) {
+                $label = str_replace('`', '\\`', $alt);
+                if (!isset($this->referenceDefinitions[$label])) {
+                    $this->referenceDefinitions[$label] = $src;
+                }
+
+                return '![' . $this->escapeImageAlt($rawAlt) . '][' . $label . ']' . $attrs;
             }
 
             // An explicit label is separate from the alt, which is plain text as for
@@ -1442,8 +1401,7 @@ class HtmlToDjot
             return '![' . $alt . '][' . $refLabel . ']' . $attrs;
         }
 
-        // A reference image keeps its label as written above; inline alt text is
-        // plain text, escaped so no inline syntax forms in it.
+        // Inline alt text is plain text, escaped so no inline syntax forms in it.
         $alt = $this->escapeImageAlt($rawAlt);
         // Skip src, alt, title since they're in the image syntax
         $attrs = $this->formatInlineAttributes($node, ['src', 'alt', 'title']);
@@ -2234,44 +2192,6 @@ class HtmlToDjot
         return false;
     }
 
-    /**
-     * Every label the input could use: reference attributes, and the alt, text
-     * and href a collapsed or empty reference takes its label from.
-     */
-    protected function reserveReferenceLabels(DOMDocument $doc): void
-    {
-        $nodes = (new DOMXPath($doc))->query('//*[@data-djot-ref]');
-        foreach ($nodes ?: [] as $node) {
-            if (!$node instanceof DOMElement) {
-                continue;
-            }
-            foreach ([$node->getAttribute('data-djot-ref'), $node->getAttribute('alt'), $node->textContent, $node->getAttribute('href')] as $label) {
-                $this->reservedReferenceLabels[strtolower(trim($label))] = true;
-            }
-        }
-    }
-
-    /**
-     * ASCII letters and digits of the alt, with a numeric suffix when taken.
-     */
-    protected function generateReferenceLabel(string $alt): string
-    {
-        $base = substr((string)preg_replace('/[^A-Za-z0-9]+/', '', $alt), 0, 40);
-        if ($base === '') {
-            $base = 'image';
-        }
-        $key = strtolower($base);
-        $n = $this->referenceLabelSuffixes[$key] ?? 1;
-        $label = $n === 1 ? $base : $base . '-' . $n;
-        while (isset($this->reservedReferenceLabels[strtolower($label)]) || isset($this->referenceDefinitions[$label])) {
-            $label = $base . '-' . ++$n;
-        }
-        $this->referenceLabelSuffixes[$key] = $n + 1;
-        $this->reservedReferenceLabels[strtolower($label)] = true;
-
-        return $label;
-    }
-
     protected function isSafeReferenceLabel(string $label): bool
     {
         return strpbrk($label, '[]\\') === false;
@@ -2580,11 +2500,6 @@ class HtmlToDjot
         // (and an untrusted parent keeps ignoring them).
         $converter = new self($this->trustedRoundTrip);
         $converter->preserveTextWhitespace = true;
-        // Labels generated in the fragment are the document's: unique, and defined at its end.
-        $converter->reservedReferenceLabels = &$this->reservedReferenceLabels;
-        $converter->referenceLabelSuffixes = &$this->referenceLabelSuffixes;
-        $converter->generatedReferenceLabels = &$this->generatedReferenceLabels;
-        $converter->generatedReferenceDefinitions = &$this->generatedReferenceDefinitions;
 
         $doc = $this->loadHtml('<?xml encoding="UTF-8"><span>', $html, '</span>');
 

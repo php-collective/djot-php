@@ -572,6 +572,8 @@ class MarkdownRenderer implements RendererInterface
             if ($child instanceof TableRow) {
                 $cells = [];
                 $alignmentsOfRow = [];
+                // The row is one line: a backtick in an earlier cell counts.
+                $rowBacktick = false;
 
                 foreach ($child->getChildren() as $cell) {
                     if ($cell instanceof TableCell) {
@@ -579,8 +581,7 @@ class MarkdownRenderer implements RendererInterface
                         $outerCell = $this->inGfmTableCell;
                         $outerBacktick = $this->backtickOnLine;
                         $this->inGfmTableCell = $gfmTable;
-                        // The row is one line: earlier cells count.
-                        $this->backtickOnLine = $this->hasBacktick(implode('', $cells));
+                        $this->backtickOnLine = $rowBacktick;
                         try {
                             $content = trim($this->renderChildren($cell));
                         } finally {
@@ -588,6 +589,7 @@ class MarkdownRenderer implements RendererInterface
                             $this->backtickOnLine = $outerBacktick;
                         }
                         $this->endsWithCode = false;
+                        $rowBacktick = $rowBacktick || $this->hasBacktick($content);
                         $column = count($cells);
                         // GFM splits the row before inline parsing and turns every `\|` back into `|`.
                         $cells[] = $gfmTable ? str_replace('|', '\\|', $content) : $content;

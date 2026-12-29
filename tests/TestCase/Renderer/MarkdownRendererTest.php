@@ -155,6 +155,27 @@ class MarkdownRendererTest extends TestCase
         $this->assertSame($markdown, $this->renderer->render($this->converter->parse($djot)));
     }
 
+    public function testBacktickCheckScalesWithTheCellsOfARow(): void
+    {
+        $time = function (int $count): float {
+            $document = $this->converter->parse('|' . str_repeat(' x |', $count));
+            $best = INF;
+            for ($run = 0; $run < 3; $run++) {
+                $usage = getrusage();
+                $this->renderer->render($document);
+                $after = getrusage();
+                $best = min($best, ($after['ru_utime.tv_sec'] - $usage['ru_utime.tv_sec']) + ($after['ru_utime.tv_usec'] - $usage['ru_utime.tv_usec']) / 1e6);
+            }
+
+            return $best;
+        };
+        $small = $time(8000);
+        $large = $time(16000);
+
+        // Linear work about doubles; a scan of the row per cell grows about 4x.
+        $this->assertLessThan(3.0, $large / max($small, 0.0001));
+    }
+
     public function testTableCellStateEndsWithTheCell(): void
     {
         $this->renderer->render($this->converter->parse("| h |\n|---|\n| ![a\\|b](/u) |"));
