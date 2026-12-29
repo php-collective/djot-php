@@ -1121,15 +1121,16 @@ class BlockParser
             return 1;
         }
 
+        // A definition body that ends in a standalone attribute line gives it to the dd.
+        if ($this->definitionBody !== null && $this->isDefinitionAttributeLine($lines, $start)) {
+            $this->definitionBody['trailing'] = true;
+
+            return 1;
+        }
+
         // Check for single-line attribute: {.class} or {#id} or {key=value}
         $attrEnd = AttributeParser::findEnd($line);
         if ($attrEnd !== null) {
-            // A definition body that ends in a standalone attribute line gives it to the dd.
-            if ($this->definitionBody !== null && $this->isDefinitionAttributeLine($lines, $start)) {
-                $this->definitionBody['trailing'] = true;
-
-                return 1;
-            }
             if (!$this->isSingleLineBlockAttribute($line)) {
                 return null;
             }
@@ -1289,7 +1290,6 @@ class BlockParser
      */
     protected function tryParseCodeBlock(Node $parent, array $lines, int $start): ?int
     {
-        $lines = $this->definitionFenceLines($lines, $start);
         $line = $lines[$start];
 
         // Use FencedBlockParser to detect code fence opener
@@ -1297,6 +1297,7 @@ class BlockParser
         if ($fenceInfo === null) {
             return null;
         }
+        $lines = $this->definitionFenceLines($lines, $start);
 
         $fenceChar = $fenceInfo['char'];
         $fenceLength = $fenceInfo['length'];
@@ -1555,7 +1556,6 @@ class BlockParser
      */
     protected function tryParseRawBlock(Node $parent, array $lines, int $start): ?int
     {
-        $lines = $this->definitionFenceLines($lines, $start);
         $line = $lines[$start];
 
         // Use FencedBlockParser to detect raw block opener
@@ -1563,6 +1563,7 @@ class BlockParser
         if ($rawInfo === null) {
             return null;
         }
+        $lines = $this->definitionFenceLines($lines, $start);
 
         $fenceLength = $rawInfo['length'];
         $format = $rawInfo['format'];

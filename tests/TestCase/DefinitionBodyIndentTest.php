@@ -90,6 +90,10 @@ class DefinitionBodyIndentTest extends TestCase
                 ": t\n{.café}\n\n  body\n",
                 "<dl>\n<dt class=\"café\">t</dt>\n<dd>\n<p>body</p>\n</dd>\n</dl>\n",
             ],
+            'apostrophe in an id keeps the dd attribute' => [
+                ": t\n\n  body\n  {#O'Brien}\n",
+                "<dl>\n<dt>t</dt>\n<dd id=\"O'Brien\">\n<p>body</p>\n</dd>\n</dl>\n",
+            ],
             'hash inside a quoted value keeps the dd attribute' => [
                 ": t\n\n  intro\n  {title=\"See #one\\\" now\"}\n",
                 "<dl>\n<dt>t</dt>\n<dd title=\"See #one&quot; now\">\n<p>intro</p>\n</dd>\n</dl>\n",
@@ -582,12 +586,24 @@ class DefinitionBodyIndentTest extends TestCase
         $this->assertStringStartsWith("<dl>\n<dt>t</dt>\n<dd id=\"d\">\n<blockquote>", $html);
     }
 
-    public function testNestedBodiesKeepNoSecondCopyOfTheirLines(): void
+    /**
+     * @return array<string, array{string}> PHP appended to each nested term line.
+     */
+    public static function nestedBodyProvider(): array
+    {
+        return [
+            'plain nested terms' => [''],
+            'one-space heading before each nested term' => [' . str_repeat("  ", $i) . " # h\n\n"'],
+        ];
+    }
+
+    #[DataProvider('nestedBodyProvider')]
+    public function testNestedBodiesKeepNoSecondCopyOfTheirLines(string $after): void
     {
         $autoload = dirname(__DIR__, 2) . '/vendor/autoload.php';
         $code = 'require ' . var_export($autoload, true) . ';'
             . '$s = "";'
-            . 'for ($i = 0; $i < 80; $i++) { $s .= str_repeat("  ", $i) . ": t$i\n\n"; }'
+            . 'for ($i = 0; $i < 80; $i++) { $s .= str_repeat("  ", $i) . ": t$i\n\n"' . $after . '; }'
             . '$s .= str_repeat("  ", 80) . str_repeat("word ", 190000) . "\n";'
             . '(new \Djot\DjotConverter())->convert($s);'
             . 'echo "done";';
