@@ -357,6 +357,10 @@ class TabIndentationTest extends TestCase
                 ": t\n\n\t- b\n\n\t text",
                 "<dl>\n<dt>t</dt>\n<dd>\n<ul>\n<li>\n<p>b</p>\n<p>text</p>\n</li>\n</ul>\n</dd>\n</dl>\n",
             ],
+            'tab and space under a one-space body line' => [
+                ": t\n\n - b\n\n\t text",
+                "<dl>\n<dt>t</dt>\n<dd>\n<ul>\n<li>\n<p>b</p>\n<p>text</p>\n</li>\n</ul>\n</dd>\n</dl>\n",
+            ],
             'definition body code keeps the spaces after a tab' => [
                 ": t\n\n\t```\n\t x\n\t```",
                 "<dl>\n<dt>t</dt>\n<dd>\n<pre><code> x\n</code></pre>\n</dd>\n</dl>\n",
@@ -388,6 +392,10 @@ class TabIndentationTest extends TestCase
         $this->assertSame(
             "<ul>\n<li>\na\n<ul>\n<li>\nb\n</li>\n</ul>\n</li>\n</ul>\n",
             $converter->convert("\t- a\n\t\t- b"),
+        );
+        $this->assertSame(
+            "<ul>\n<li>\na\n- b\n</li>\n</ul>\n",
+            $converter->convert("\t- a\n   - b"),
         );
     }
 }

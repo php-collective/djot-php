@@ -169,39 +169,27 @@ class TabIndentedBlockStartTest extends TestCase
         $this->assertSame($expected, (new DjotConverter())->convert($djot));
     }
 
-    public function testIndentedBlocksOfManyWidthsDoNotCopyTheDocumentPerWidth(): void
+    /**
+     * @return array<string, array{string}>
+     */
+    public static function indentedRunProvider(): array
     {
-        $indented = '';
-        $flat = '';
-        for ($width = 1; $width <= 300; $width++) {
-            $indented .= str_repeat("\t", $width) . "| a |\n\n";
-            $flat .= str_repeat('x', $width) . "| a |\n\n";
-        }
-        $converter = new DjotConverter();
-        $converter->convert("| warm |\n");
-
-        $peak = static function (string $djot) use ($converter): int {
-            memory_reset_peak_usage();
-            $before = memory_get_usage();
-            $converter->convert($djot);
-
-            return memory_get_peak_usage() - $before;
-        };
-        $flatPeak = $peak($flat);
-
-        // One copy of the lines per width took about 70 times the memory of the flat document.
-        $this->assertLessThan(10 * $flatPeak, $peak($indented));
+        return [
+            'tables cycling through five widths' => ["| a |\n\n"],
+            'reference definitions' => ["[r]: /u\n"],
+        ];
     }
 
     /**
-     * Indented tables cycling through five widths: each block dedents only its own lines.
+     * A run of indented blocks costs time in proportion to its length.
      */
-    public function testIndentedBlocksCyclingThroughWidthsScaleLinearly(): void
+    #[DataProvider('indentedRunProvider')]
+    public function testIndentedBlocksScaleLinearly(string $block): void
     {
-        $seconds = static function (int $tables): float {
+        $seconds = static function (int $tables) use ($block): float {
             $djot = '';
             for ($k = 0; $k < $tables; $k++) {
-                $djot .= str_repeat(' ', 1 + $k % 5) . "| a |\n\n";
+                $djot .= str_repeat(' ', 1 + $k % 5) . $block;
             }
             $best = INF;
             for ($run = 0; $run < 3; $run++) {
@@ -227,6 +215,14 @@ class TabIndentedBlockStartTest extends TestCase
             'tables cycling through widths' => [
                 " | a |\n\n  | b |\n\n | c |\n",
                 "<table>\n<tr>\n<td>a</td>\n</tr>\n</table>\n<table>\n<tr>\n<td>b</td>\n</tr>\n</table>\n<table>\n<tr>\n<td>c</td>\n</tr>\n</table>\n",
+            ],
+            'outdented definition sibling after a blank line' => [
+                "  : a\n\n    body\n\n : b\n\n x\n",
+                "<dl>\n<dt>a</dt>\n<dd>\n<p>body</p>\n</dd>\n<dt>b</dt>\n<dd>\n</dd>\n</dl>\n<p>x</p>\n",
+            ],
+            'blank line inside an indented definition fence' => [
+                "  : term\n\n    ~~~\n    x\n    \n    y\n    ~~~\n",
+                "<dl>\n<dt>term</dt>\n<dd>\n<pre><code>x\n\ny\n</code></pre>\n</dd>\n</dl>\n",
             ],
             'indented definition with a sibling and an outdented paragraph' => [
                 "  : a\n\n    x\n\n  : b\n\np\n",

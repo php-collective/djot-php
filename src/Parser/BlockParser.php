@@ -862,9 +862,8 @@ class BlockParser
     {
         $i = 0;
         $count = count($lines);
-        /** @var array<string>|null $dedented */
-        $dedented = null;
-        $dedentedRange = [0, 0];
+        /** @var array<int, array<string>> $dedented */
+        $dedented = [];
 
         while ($i < $count) {
             CycleCollection::checkpoint();
@@ -888,7 +887,7 @@ class BlockParser
             // A tab counts as one column of indentation, as in djot.js.
             $lead = strspn($line, " \t");
             if ($attrConsumed === null && $lead > 0 && ($line[$lead] ?? '') === '{') {
-                $attrConsumed = $this->tryParseBlockAttributes($this->dedentedLines($lines, $i, $lead, '{', $dedented, $dedentedRange), $i);
+                $attrConsumed = $this->tryParseBlockAttributes($this->dedentedLines($lines, $lead, $dedented), $i);
             }
             if ($attrConsumed !== null) {
                 $i += $attrConsumed;
@@ -935,10 +934,8 @@ class BlockParser
             // "Indentation is only significant for list item or footnote
             // nesting"), so parse these openers on the lines shifted left.
             if ($lead > 0 && str_contains('#>|:^[', $marker)) {
-                // A heading reads its own indentation, so it needs no shifted copy of the lines.
-                $view = $marker === '#' || $marker === '>'
-                    ? $lines
-                    : $this->dedentedLines($lines, $i, $lead, $marker, $dedented, $dedentedRange);
+                // Headings and block quotes read their own indentation, so they need no shifted copy of the lines.
+                $view = $marker === '#' || $marker === '>' ? $lines : $this->dedentedLines($lines, $lead, $dedented);
                 $consumed = match ($marker) {
                     '#' => $this->tryParseHeading($parent, $lines, $i),
                     '>' => $this->tryParseBlockQuote($parent, $lines, $i, $lineMap),
@@ -947,8 +944,6 @@ class BlockParser
                     '[' => $this->tryParseFootnoteDefinition($view, $i, $parent, $lineMap),
                     default => $this->tryParseCaption($parent, $view, $i),
                 };
-                // The dedented lines are patched in place for the next block; a second reference would copy them.
-                unset($view);
                 if ($consumed !== null) {
                     $this->stampSourceLine($parent, $childrenBefore, $sourceLine);
                     $i += $consumed;
@@ -990,59 +985,25 @@ class BlockParser
     }
 
     /**
-     * The lines with up to $lead leading spaces or tabs removed from $start on, as far as the
-     * block opened there can reach. One copy of the lines is patched in place and the previous
-     * block's lines are restored, so a run of indented blocks costs the lines they span.
-     *
-     * @param-out array<string> $view
+     * The lines with up to $lead leading spaces or tabs removed from each, cached per
+     * width so a run of indented blocks does not copy the lines again.
      *
      * @param array<string> $lines
-     * @param int $start
      * @param int $lead
-     * @param string $marker The block's first character.
-     * @param array<string>|null $view
-     * @param array{int, int} $range The lines of $view that are dedented.
+     * @param array<int, array<string>> $cache
      *
      * @return array<string>
      */
-    private function dedentedLines(array $lines, int $start, int $lead, string $marker, ?array &$view, array &$range): array
+    private function dedentedLines(array $lines, int $lead, array &$cache): array
     {
-        $view ??= $lines;
-        for ($k = $range[0]; $k < $range[1]; $k++) {
-            $view[$k] = $lines[$k];
+        if (!isset($cache[$lead])) {
+            $cache[$lead] = array_map(
+                static fn (string $l): string => substr($l, min($lead, strspn($l, " \t"))),
+                $lines,
+            );
         }
-        // Definitions and footnotes go on across blank lines while their lines stay indented
-        // past the marker; the other blocks end at a blank line.
-        $spansBlankLines = $marker === ':' || $marker === '[';
-        $afterBlank = false;
-        $count = count($lines);
-        for ($end = $start; $end < $count; $end++) {
-            $line = $lines[$end];
-            $indent = strspn($line, " \t");
-            if ($indent === strlen($line)) {
-                if (!$spansBlankLines) {
-                    break;
-                }
-                $afterBlank = true;
 
-                continue;
-            }
-            $ends = $afterBlank
-                && ($indent < $lead || ($indent === $lead && ($marker !== ':' || preg_match('/^:(?:[ \t]|$)/', substr($line, $indent)) !== 1)));
-            $afterBlank = false;
-            if ($indent > 0) {
-                $view[$end] = substr($line, min($lead, $indent));
-            }
-            // The block reads the line that ends it, so that line is dedented too.
-            if ($ends) {
-                $end++;
-
-                break;
-            }
-        }
-        $range = [$start, $end];
-
-        return $view;
+        return $cache[$lead];
     }
 
     /**
@@ -3002,10 +2963,9 @@ class BlockParser
                     break;
                 }
 
-                // The nesting modes count a tab as one list level, so a tab-indented block nests.
+                // The nesting modes count a tab as one list level, as the nesting path below does.
                 if (
-                    $nextIndent < $contentIndent
-                    && !$itemState['inFence'] && !$itemState['inComment'] && $itemDivFences === []
+                    !$itemState['inFence'] && !$itemState['inComment'] && $itemDivFences === []
                     && IndentationHelper::getLeadingSpaces($nextLine, IndentationHelper::TAB_WIDTH) >= $nestContentIndent
                     && $this->allowsImmediateNestedBlock($nextTrimmed, $lines, $i)
                 ) {
@@ -3020,14 +2980,6 @@ class BlockParser
                     // A note marked at the content column needs deeper lines.
                     if ($itemNoteOpen && $nextIndent === $contentIndent && $this->opensBlock($nextLine)) {
                         $itemState['paragraphOpen'] = false;
-                    }
-                    // If the active list-nesting mode treats this indented line
-                    // as a nested block, break out so normal nesting handles it.
-                    if (
-                        !$itemState['inFence'] && !$itemState['inComment'] && $itemDivFences === []
-                        && $this->allowsImmediateNestedBlock($nextTrimmed, $lines, $i)
-                    ) {
-                        break;
                     }
                     // Text continuation of the item (not a nested block, which
                     // breaks out above): strip all leading whitespace. Indentation
@@ -3744,7 +3696,7 @@ class BlockParser
 
     /**
      * Strip the indent past the `:` marker from each definition body line. A tab and a space
-     * make the two columns, unless a line indented by a tab alone shows the body sits one tab in.
+     * make the two columns, unless the body's least indented line shows it sits one column in.
      *
      * @param array<string> $block
      *
@@ -3752,10 +3704,17 @@ class BlockParser
      */
     private function stripDefinitionBodyIndent(array $block): array
     {
-        $oneTab = preg_grep('/^\t[^ \t]/', $block) !== [];
+        $columns = 2;
+        foreach ($block as $line) {
+            $lead = strspn($line, " \t");
+            // An unindented line is lazy text and says nothing about the body's indent.
+            if ($lead > 0 && $lead < strlen($line)) {
+                $columns = min($columns, $lead);
+            }
+        }
 
         return array_map(
-            fn (string $line): string => !$oneTab && str_starts_with($line, "\t ")
+            fn (string $line): string => $columns === 2 && str_starts_with($line, "\t ")
                 ? substr($line, 2)
                 : $this->stripDefinitionIndent($line),
             $block,
