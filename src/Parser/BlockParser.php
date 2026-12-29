@@ -4534,7 +4534,7 @@ class BlockParser
                         }
                         $outerFrame = $this->tableCellFrame;
                         // A cell parsed from an inline callback reenters the same inline parser.
-                        $outerInlineState = $this->collectWarnings ? $this->inlineParser->saveWarningState() : null;
+                        $outerInlineState = $this->collectWarnings && $this->inlineParser->isParsing() ? $this->inlineParser->saveWarningState() : null;
                         $this->tableCellFrame = $starts === [] ? null : [
                             'id' => ++$this->tableCellFrameIds,
                             'text' => $trimmedContent,
@@ -4557,6 +4557,8 @@ class BlockParser
                             $this->tableCellFrame = $outerFrame;
                             if ($outerInlineState !== null) {
                                 $this->inlineParser->restoreWarningState($outerInlineState);
+                            } elseif ($this->collectWarnings) {
+                                $this->inlineParser->clearWarningState();
                             }
                         }
                     }
@@ -6131,7 +6133,11 @@ class BlockParser
     }
 
     /**
-     * Whether the source spells the marker at the offset, where an escaped pipe stands for `|`.
+     * Whether the source spells the marker's start at the offset: its text up to the first
+     * pipe, and that pipe authored as `|` or `\|`.
+     *
+     * Checking only up to the first pipe keeps nested references, which share most of their
+     * text, from walking every escaped pipe again at each level.
      *
      * @param string $source
      * @param int $offset
@@ -6139,42 +6145,17 @@ class BlockParser
      */
     private function markerAt(string $source, int $offset, string $marker): bool
     {
-        $length = strlen($marker);
-        // An escaped pipe only makes the source longer than the marker.
-        if ($offset < 0 || $offset + $length > strlen($source)) {
+        $pipe = strpos($marker, '|');
+        $run = $pipe === false ? strlen($marker) : $pipe;
+        if ($offset < 0 || $offset + $run > strlen($source)) {
             return false;
         }
-        if (substr_compare($source, $marker, $offset, $length) === 0) {
-            return true;
-        }
-        if (!str_contains($marker, '|')) {
+        if ($run > 0 && substr_compare($source, $marker, $offset, $run) !== 0) {
             return false;
         }
-        // Compare the runs between pipes natively; each pipe may be authored as `\|`.
-        $sourceLength = strlen($source);
-        $position = $offset;
-        $index = 0;
-        while (true) {
-            $pipe = strpos($marker, '|', $index);
-            $run = ($pipe === false ? $length : $pipe) - $index;
-            if ($run > 0) {
-                if ($position + $run > $sourceLength || substr_compare($source, substr($marker, $index, $run), $position, $run) !== 0) {
-                    return false;
-                }
-                $position += $run;
-            }
-            if ($pipe === false) {
-                return true;
-            }
-            if (($source[$position] ?? '') === '|') {
-                $position++;
-            } elseif (($source[$position] ?? '') === '\\' && ($source[$position + 1] ?? '') === '|') {
-                $position += 2;
-            } else {
-                return false;
-            }
-            $index = $pipe + 1;
-        }
+        $next = $source[$offset + $run] ?? '';
+
+        return $pipe === false || $next === '|' || ($next === '\\' && ($source[$offset + $run + 1] ?? '') === '|');
     }
 
     public function sourceWarningColumn(int $sourceLine, string $marker, int $fallback): int

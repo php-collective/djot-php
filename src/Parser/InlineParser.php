@@ -601,6 +601,32 @@ class InlineParser
     }
 
     /**
+     * Whether an inline parse is running, so a nested one reenters it.
+     *
+     * @internal
+     */
+    public function isParsing(): bool
+    {
+        return $this->inlineDepth > 0;
+    }
+
+    /**
+     * Drop the last parse's warning state, so its source text is not kept alive.
+     *
+     * @internal
+     */
+    public function clearWarningState(): void
+    {
+        $this->sourceText = '';
+        $this->lineBreakOffsets = [];
+        $this->warningLineIndex = 0;
+        $this->sourceTextLines = [];
+        $this->sourceLineMap = [];
+        $this->sourceColumnMap = [];
+        $this->tableCellFrame = null;
+    }
+
+    /**
      * The state warning positions are computed from, for a caller to restore around a reentrant parse.
      *
      * @internal

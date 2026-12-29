@@ -781,15 +781,16 @@ final class InlineWarningSourcePositionTest extends TestCase
     public static function nestedReferenceProvider(): array
     {
         return [
-            'plain text' => [''],
-            'escaped pipe before the text' => ['\\| '],
+            'plain text' => [str_repeat('x', 20000)],
+            'escaped pipe before the text' => ['\\| ' . str_repeat('x', 20000)],
+            'dense escaped pipes' => [str_repeat('a\\|', 7000)],
         ];
     }
 
     #[DataProvider('nestedReferenceProvider')]
-    public function testNestedReferencesInACellCostAboutTheSameWithWarnings(string $prefix): void
+    public function testNestedReferencesInACellCostAboutTheSameWithWarnings(string $text): void
     {
-        $group = str_repeat('[', 50) . $prefix . str_repeat('x', 20000) . str_repeat('][r]', 50);
+        $group = str_repeat('[', 50) . $text . str_repeat('][r]', 50);
         $source = '| ' . implode(' ', array_fill(0, 10, $group)) . " |\n";
         (new DjotConverter(warnings: true))->convert("| [a][r] |\n");
         $times = [];
@@ -815,6 +816,23 @@ final class InlineWarningSourcePositionTest extends TestCase
 
         $this->assertLessThan(2, $peaks[1] / $peaks[0]);
         $this->assertLessThan(3, $times[1] / $times[0]);
+    }
+
+    public function testCellAfterALargeParagraphDoesNotKeepTheParagraph(): void
+    {
+        $source = str_repeat(str_repeat('word ', 20) . "\n", 20000) . "\n| [^w] |\n";
+        $retained = [];
+        foreach ([false, true] as $warnings) {
+            gc_collect_cycles();
+            $base = memory_get_usage();
+            $converter = new DjotConverter(warnings: $warnings);
+            $converter->convert($source);
+            gc_collect_cycles();
+            $retained[] = memory_get_usage() - $base;
+            unset($converter);
+        }
+
+        $this->assertLessThan(2, $retained[1] / max(1, $retained[0]));
     }
 
     public function testRepeatedTableCellTextUsesEachCellsColumn(): void
