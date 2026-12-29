@@ -158,9 +158,13 @@ class DefinitionBodyIndentTest extends TestCase
                 ": t\n\n  {.sample\n    .bar}\n  ~~~\n  {#data}\n",
                 "<dl>\n<dt>t</dt>\n<dd>\n<pre class=\"sample bar\"><code>{#data}\n</code></pre>\n</dd>\n</dl>\n",
             ],
-            'fence after a multi-line attribute ends before an unindented line' => [
-                ": t\n\n   {.sample\n     #foo}\n  ~~~\noutside\n",
-                "<dl>\n<dt>t</dt>\n<dd>\n<pre class=\"sample\" id=\"foo\"><code></code></pre>\n</dd>\n</dl>\n<p>outside</p>\n",
+            'comment after a paragraph keeps a lazy line in the description' => [
+                ": t\n\n  foo\n  %%%\n\n  {.a\n  .b}\n  %%%\n  hello\nlazy\n",
+                "<dl>\n<dt>t</dt>\n<dd>\n<p>foo</p>\n<p>hello\nlazy</p>\n</dd>\n</dl>\n",
+            ],
+            'brace lines across two list items are no attribute' => [
+                ": t\n\n  - item\n\n    {title=\"hi\n  - next\"}\nlazy\n",
+                "<dl>\n<dt>t</dt>\n<dd>\n<ul>\n<li>\n<p>item</p>\n<p>{title=“hi</p>\n</li>\n<li>\n<p>next”\nlazy</p>\n</li>\n</ul>\n</dd>\n</dl>\n",
             ],
             'table row before a fence keeps a brace line as code' => [
                 ": t\n\n  | a |\n  ~~~\n  {#data}\n",

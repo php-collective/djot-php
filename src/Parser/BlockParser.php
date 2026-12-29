@@ -1142,33 +1142,16 @@ class BlockParser
             return 1;
         }
 
-        $multiLine = $this->scanMultiLineBlockAttribute($lines, $start);
-        if ($multiLine === null) {
-            return null;
-        }
-        $this->parseAttributeString($multiLine['attributes']);
-        array_push($this->pendingAttributeSourceLines, ...array_slice($lines, $start, $multiLine['length']));
-
-        return $multiLine['length'];
-    }
-
-    /**
-     * Find a multi-line block attribute: `{` on the first line, `}` on a later one.
-     *
-     * @param array<string> $lines
-     * @param int $start
-     * @param int $lead Spaces the block parser strips from every line first.
-     *
-     * @return array{length: int, attributes: string}|null
-     */
-    private function scanMultiLineBlockAttribute(array $lines, int $start, int $lead = 0): ?array
-    {
+        // Try multi-line attributes: { on first line, } on a later line
+        // Collect lines until we find the closing }
         $count = count($lines);
-        $attrContent = substr($lines[$start], $lead + 1); // Remove opening {
+        $attrContent = substr($line, 1); // Remove opening {
+        $sourceLines = [$line];
         $i = $start + 1;
 
         while ($i < $count) {
-            $nextLine = $lead > 0 ? substr($lines[$i], min($lead, strspn($lines[$i], ' '))) : $lines[$i];
+            $nextLine = $lines[$i];
+            $sourceLines[] = $nextLine;
 
             // Check if this line ends the attribute block
             if (preg_match('/^(.*)\}\s*$/', $nextLine, $closeMatch)) {
@@ -1183,8 +1166,10 @@ class BlockParser
                 if (!AttributeParser::isValid($attrStr)) {
                     return null;
                 }
+                $this->parseAttributeString($attrStr);
+                array_push($this->pendingAttributeSourceLines, ...$sourceLines);
 
-                return ['length' => $i - $start + 1, 'attributes' => $attrStr];
+                return $i - $start + 1;
             }
 
             // Continuation line (must be indented)
@@ -2563,10 +2548,8 @@ class BlockParser
                 }
                 if (str_starts_with($content, '{')) {
                     $attrEnd = AttributeParser::findEnd($content);
-                    // Braced inline markers (`{_key=v}`) are paragraph text, as tryParseBlockAttributes() reads them.
                     if (
                         $attrEnd !== null && trim(substr($content, $attrEnd + 1)) === ''
-                        && preg_match('/^\{\s*(?:\}|[.#a-zA-Z%])/', $content) === 1
                         && AttributeParser::isValid(substr($content, 1, $attrEnd - 1))
                     ) {
                         $state['paragraphOpen'] = false;
@@ -2574,9 +2557,8 @@ class BlockParser
                         return;
                     }
                 }
-                // `>` opens a quote only before a space, a tab or the line end (`>---` is text).
-                if (preg_match('/^>(?:[ \t](.*))?$/', $content, $matches)) {
-                    $this->trackDefinitionLazyState($matches[1] ?? '', $state, $divFences, $quoteDepth, $level + 1, $breakRun);
+                if (preg_match('/^>[ \t]?(.*)$/', $content, $matches)) {
+                    $this->trackDefinitionLazyState($matches[1], $state, $divFences, $quoteDepth, $level + 1, $breakRun);
                     if ($state['inFence'] || $state['inComment'] || $state['paragraphOpen']) {
                         $quoteDepth++;
                     }
@@ -3647,37 +3629,6 @@ class BlockParser
     }
 
     /**
-     * A multi-line attribute starting at $start in a definition body, read from the lines the
-     * body parser sees: the description's own lines, each with its definition indent stripped.
-     *
-     * @param array<string> $lines
-     * @param int $start
-     *
-     * @return array{length: int, attributes: string}|null
-     */
-    private function scanDefinitionAttribute(array $lines, int $start): ?array
-    {
-        $candidate = [$this->stripDefinitionIndent($lines[$start])];
-        $lead = strspn($candidate[0], ' ');
-        $count = count($lines);
-        // Collect only what scanMultiLineBlockAttribute() can take: indented lines up to the closing one.
-        for (
-            $i = $start + 1;
-            $i < $count && !IndentationHelper::isBlankLine($lines[$i]) && ($lines[$i][0] === ' ' || $lines[$i][0] === "\t");
-            $i++
-        ) {
-            $line = $this->stripDefinitionIndent($lines[$i]);
-            $candidate[] = $line;
-            $next = substr($line, min($lead, strspn($line, ' ')));
-            if (preg_match('/^.*\}\s*$/', $next) === 1 || preg_match('/^\s/', $next) !== 1) {
-                break;
-            }
-        }
-
-        return $this->scanMultiLineBlockAttribute($candidate, 0, $lead);
-    }
-
-    /**
      * Strip the indent past the `:` marker from a definition body line: up to two spaces, or
      * one tab when the line starts with a tab. A tab after a space is relative indent and stays.
      */
@@ -3895,8 +3846,6 @@ class BlockParser
             }
             $divFences = [];
             $quoteDepth = 0;
-            // Non-blank body lines since the description start or the last blank line.
-            $sinceBlank = $blockStartLine !== null ? 1 : 0;
             if ($blockStartLine !== null) {
                 $this->trackDefinitionLazyState(substr($blockStartLine, 2), $lazyState, $divFences, $quoteDepth);
             }
@@ -3907,7 +3856,6 @@ class BlockParser
                 if (IndentationHelper::isBlankLine($defLine)) {
                     $lazyState['paragraphOpen'] = false;
                     $lazyState['headingOpen'] = false;
-                    $sinceBlank = 0;
                     // Spaces past the body indent are part of a code block.
                     $defLines[] = $lazyState['inFence'] ? $defLine : '';
                     $defLineMap[] = $this->sourceLineFor($lineMap, $i);
@@ -3931,7 +3879,6 @@ class BlockParser
                     $lazyState['inComment'] = false;
                     $divFences = [];
                     $quoteDepth = 0;
-                    $sinceBlank = 0;
                     $i++;
 
                     continue;
@@ -3945,24 +3892,6 @@ class BlockParser
                 // Definition content is indented past the `:` marker. The lines keep
                 // their indent until the body's common indent is known.
                 if ($defLine[0] === ' ' || $defLine[0] === "\t") {
-                    // A multi-line attribute opens no paragraph, so a fence after it opens. Only a
-                    // brace line right after a blank line or the description start, with no fence,
-                    // comment or div open, continues no paragraph, quote or reference definition;
-                    // everywhere else the lazy tracker decides.
-                    $attribute = $sinceBlank === 0 && !$lazyState['inFence'] && !$lazyState['inComment'] && $divFences === []
-                        && str_starts_with(ltrim($defLine, ' '), '{')
-                        && AttributeParser::findEnd(ltrim($defLine, ' ')) === null
-                        ? $this->scanDefinitionAttribute($lines, $i)
-                        : null;
-                    $sinceBlank++;
-                    if ($attribute !== null) {
-                        for ($end = $i + $attribute['length']; $i < $end; $i++) {
-                            $defLines[] = $lines[$i];
-                            $defLineMap[] = $this->sourceLineFor($lineMap, $i);
-                        }
-
-                        continue;
-                    }
                     $this->trackDefinitionLazyState($this->stripDefinitionIndent($defLine), $lazyState, $divFences, $quoteDepth);
                     $defLines[] = $defLine;
                     $defLineMap[] = $this->sourceLineFor($lineMap, $i);
@@ -3975,7 +3904,6 @@ class BlockParser
                     if ($lazyState['headingOpen'] && $this->startsHeadingBlock($defLine)) {
                         $lazyState['headingOpen'] = false;
                     }
-                    $sinceBlank++;
                     $defLines[] = $defLine;
                     $defLineMap[] = $this->sourceLineFor($lineMap, $i);
                     $i++;
