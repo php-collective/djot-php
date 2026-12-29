@@ -251,16 +251,14 @@ class TabIndentationTest extends TestCase
     }
 
     /**
-     * Heading with leading tab - should NOT be a heading.
+     * A tab before a heading marker is indentation (matches djot.js).
      */
     public function testHeadingWithLeadingTab(): void
     {
-        $input = "\t# Not a heading";
-        $result = $this->converter->convert($input);
-
-        // Tab-indented # should not be a heading
-        $this->assertStringNotContainsString('<h1>', $result);
-        $this->assertStringContainsString('<p>', $result);
+        $this->assertSame(
+            "<section id=\"Heading\">\n<h1>Heading</h1>\n</section>\n",
+            $this->converter->convert("\t# Heading"),
+        );
     }
 
     /**
