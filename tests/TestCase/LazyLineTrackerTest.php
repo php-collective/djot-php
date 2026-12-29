@@ -5,8 +5,10 @@ declare(strict_types=1);
 namespace Djot\Test\TestCase;
 
 use Djot\DjotConverter;
+use Djot\Parser\BlockParser;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
+use ReflectionMethod;
 
 /**
  * Where the lazy-line tracker ends a list item or definition body: a thematic break ends the
@@ -87,10 +89,56 @@ class LazyLineTrackerTest extends TestCase
                 ": t\n\n      * * *\n\n        y\n    {#x}\n  * * *\nlazy\n",
                 "<dl>\n<dt>t</dt>\n<dd>\n<hr>\n<p>y\n\n* * *\nlazy</p>\n</dd>\n</dl>\n",
             ],
+            'definition: blank line ends a reference definition URL' => [
+                ": t\n\n  [r]: url\n\n    text\nlazy\n",
+                "<dl>\n<dt>t</dt>\n<dd>\n<p>text\nlazy</p>\n</dd>\n</dl>\n",
+            ],
+            'definition: tab after the body indent hands over to the flat tracker' => [
+                ": t\n\n  - item\n  \t---\nlazy\n",
+                "<dl>\n<dt>t</dt>\n<dd>\n<ul>\n<li>\nitem\n—\nlazy\n</li>\n</ul>\n</dd>\n</dl>\n",
+            ],
+            'definition: fence left of a sibling paragraph ends the item' => [
+                ": t\n\n  - ~~~\n  - b\n  ~~~\ntail\n",
+                "<dl>\n<dt>t</dt>\n<dd>\n<ul>\n<li>\n<pre><code></code></pre>\n</li>\n<li>\nb\n</li>\n</ul>\n<pre><code></code></pre>\n</dd>\n</dl>\n<p>tail</p>\n",
+            ],
+            'definition: nested markers on one line hand over to the flat tracker' => [
+                ": t\n\n  - ~~~\n  - - a\n    ---\ntail\n",
+                "<dl>\n<dt>t</dt>\n<dd>\n<ul>\n<li>\n<pre><code></code></pre>\n</li>\n<li>\n<ul>\n<li>\na\n</li>\n</ul>\n<hr>\n</li>\n</ul>\n</dd>\n</dl>\n<p>tail</p>\n",
+            ],
             'definition: heading hands over to the flat tracker' => [
                 ": t\n\n      - a\n  # h\n      - ~~~\n      # h\nlazy\n",
                 "<dl>\n<dt>t</dt>\n<dd>\n<ul>\n<li>\na\n</li>\n</ul>\n<h1 id=\"h\">h</h1>\n<ul>\n<li>\n<pre><code></code></pre>\n</li>\n</ul>\n<h1 id=\"h-lazy\">h\nlazy</h1>\n</dd>\n</dl>\n",
             ],
         ];
+    }
+
+    public function testDefinitionBodyTrackingScalesLinearly(): void
+    {
+        $parser = new BlockParser();
+        $track = new ReflectionMethod($parser, 'trackDefinitionBodyLine');
+        $newScope = new ReflectionMethod($parser, 'newDefinitionScope');
+        $run = function (int $lines) use ($parser, $track, $newScope): float {
+            $state = [
+                'inFence' => false,
+                'fenceChar' => '',
+                'fenceLength' => 0,
+                'inComment' => false,
+                'commentLength' => 0,
+                'paragraphOpen' => false,
+                'headingOpen' => false,
+            ];
+            $divFences = [];
+            $quoteDepth = 0;
+            $scope = $newScope->invoke(null);
+            $start = hrtime(true);
+            for ($i = 0; $i < $lines; $i++) {
+                $track->invokeArgs($parser, ['  ::: a', &$state, &$divFences, &$quoteDepth, &$scope]);
+            }
+
+            return (float)(hrtime(true) - $start);
+        };
+        $run(2000);
+        // Four times the lines: linear work takes about four times as long, quadratic sixteen.
+        $this->assertLessThan(8.0, $run(32000) / $run(8000));
     }
 }

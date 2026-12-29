@@ -2464,13 +2464,17 @@ class BlockParser
 
             return;
         }
-        $flat = $scope['flat'] ?? [$state, $divFences, $quoteDepth];
-        $this->trackDefinitionLazyState($content, $flat[0], $flat[1], $flat[2]);
-        $scope['flat'] = $flat;
-        // The flat tracker carries headings across lines in ways the item scope does not follow.
-        if (strspn($line, ' ') < 2 || str_starts_with(ltrim($content), '#')) {
+        $scope['flat'] ??= [$state, $divFences, $quoteDepth];
+        // Updated in place: a copy per line would make long bodies quadratic.
+        $this->trackDefinitionLazyState($content, $scope['flat'][0], $scope['flat'][1], $scope['flat'][2]);
+        // The flat tracker carries headings across lines in ways the item scope does not follow,
+        // and a tab shifts the columns the scope compares.
+        if (
+            strspn($line, ' ') < 2 || str_starts_with(ltrim($content), '#')
+            || str_contains(substr($line, 0, strspn($line, " \t")), "\t")
+        ) {
             $scope['off'] = true;
-            [$state, $divFences, $quoteDepth] = $flat;
+            [$state, $divFences, $quoteDepth] = $scope['flat'];
 
             return;
         }
@@ -2489,8 +2493,17 @@ class BlockParser
         $break = preg_match('/^(?:[-*][ \t]*){3,}$/', $trimmed) === 1;
         // A marker opens an item only where no paragraph takes it as text: after a blank line or
         // a block, or in the column of an item already open. `* * *` is a break, not a marker.
-        $marker = !$break && $trimmed !== '' && $this->listParser->parseListItemMarker($trimmed) !== null
+        $parsed = $break || $trimmed === '' ? null : $this->listParser->parseListItemMarker($trimmed);
+        $marker = $parsed !== null
             && (!$state['paragraphOpen'] || ($scope['items'] !== [] && $indent <= $scope['items'][array_key_last($scope['items'])]));
+        $top = $scope['items'] === [] ? null : $scope['items'][array_key_last($scope['items'])];
+        // A marker line that opens nested items (`- - a`) is left to the flat tracker.
+        if ($marker && !$state['inComment'] && $parsed['content'] !== '' && $this->listParser->parseListItemMarker(ltrim($parsed['content'])) !== null) {
+            $scope['off'] = true;
+            [$state, $divFences, $quoteDepth] = $scope['flat'];
+
+            return;
+        }
         // A list marker left of the item a fence opened in ends the item and the fence.
         if ($marker && $state['inFence'] && $scope['fence'] !== null && $indent <= $scope['fence']) {
             $state['inFence'] = false;
@@ -2499,15 +2512,16 @@ class BlockParser
             $trimmed !== '' && (
                 ($state['inFence'] && $scope['fence'] !== null && $indent <= $scope['fence'])
                 || (
-                    !$state['inFence'] && $state['paragraphOpen'] && str_starts_with($trimmed, '{')
-                    && $scope['items'] !== [] && $indent <= $scope['items'][array_key_last($scope['items'])]
+                    !$state['inFence'] && !$state['inComment'] && $state['paragraphOpen'] && !$marker && !$break
+                    && $top !== null && $indent <= $top
+                    && (str_starts_with($trimmed, '{') || $this->isBlockElementStart($trimmed))
                 )
             )
         ) {
-            // Any other line there, or a comment or attribute line, ends the item in ways only
-            // the flat tracker follows.
+            // Any other line there, or a block opener left of an item's open paragraph, ends
+            // items in ways only the flat tracker follows.
             $scope['off'] = true;
-            [$state, $divFences, $quoteDepth] = $flat;
+            [$state, $divFences, $quoteDepth] = $scope['flat'];
 
             return;
         }
@@ -3977,6 +3991,8 @@ class BlockParser
                         $scope['flat'][0]['paragraphOpen'] = false;
                         $scope['flat'][0]['headingOpen'] = false;
                     }
+                    // A blank line ends a reference definition's URL.
+                    $scope['reference'] = null;
                     // Spaces past the body indent are part of a code block.
                     $defLines[] = $lazyState['inFence'] ? $defLine : '';
                     $defLineMap[] = $this->sourceLineFor($lineMap, $i);
