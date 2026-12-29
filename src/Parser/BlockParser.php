@@ -884,7 +884,8 @@ class BlockParser
 
             // Try to parse block attributes first
             $attrConsumed = $this->tryParseBlockAttributes($lines, $i);
-            $lead = strspn($line, ' ');
+            // A tab counts as one column of indentation, as in djot.js.
+            $lead = strspn($line, " \t");
             if ($attrConsumed === null && $lead > 0 && ($line[$lead] ?? '') === '{') {
                 $attrConsumed = $this->tryParseBlockAttributes($this->dedentedLines($lines, $lead, $dedented), $i);
             }
@@ -997,7 +998,7 @@ class BlockParser
     {
         if (!isset($cache[$lead])) {
             $cache[$lead] = array_map(
-                static fn (string $l): string => substr($l, min($lead, strspn($l, ' '))),
+                static fn (string $l): string => substr($l, min($lead, strspn($l, " \t"))),
                 $lines,
             );
         }
@@ -2435,7 +2436,7 @@ class BlockParser
                 // A brace line the attribute parser rejects goes on as paragraph text.
                 if (
                     !str_starts_with(ltrim($content, " \t"), '{')
-                    || $this->isSingleLineBlockAttribute(ltrim($content, ' '))
+                    || $this->isSingleLineBlockAttribute(ltrim($content, " \t"))
                 ) {
                     $state['paragraphOpen'] = false;
                 }
@@ -2483,8 +2484,6 @@ class BlockParser
 
                 return;
             }
-            // Headings and attribute lines dedent spaces only; a tab keeps them text.
-            $spaceTrimmed = ltrim($content, ' ');
             // Indentation does not change which block a line opens.
             $content = ltrim($content, " \t");
             $divFence = $divFences !== [] ? $divFences[count($divFences) - 1] : null;
@@ -2512,7 +2511,7 @@ class BlockParser
                 // plain line still belongs to it; headingOpen lets a fence
                 // right after the heading open a code block instead. Nested
                 // containers are not tracked closely enough to end such a fence.
-                if ($level === 0 && preg_match(self::HEADING_PATTERN, $spaceTrimmed) === 1) {
+                if ($level === 0 && preg_match(self::HEADING_PATTERN, $content) === 1) {
                     $state['paragraphOpen'] = true;
                     $state['headingOpen'] = true;
 
@@ -3655,12 +3654,12 @@ class BlockParser
             }
             // A heading or a standalone attribute line opens no paragraph, so
             // a fence after it still opens.
-            if ($canOpen && preg_match(self::HEADING_PATTERN, ltrim($line, ' ')) === 1) {
+            if ($canOpen && preg_match(self::HEADING_PATTERN, ltrim($line, " \t")) === 1) {
                 $inHeading = true;
 
                 continue;
             }
-            if ($canOpen && $this->isSingleLineBlockAttribute(ltrim($line, ' '))) {
+            if ($canOpen && $this->isSingleLineBlockAttribute(ltrim($line, " \t"))) {
                 continue;
             }
             $nested = $nested || $first === '>' || str_starts_with($trimmed, '[^')

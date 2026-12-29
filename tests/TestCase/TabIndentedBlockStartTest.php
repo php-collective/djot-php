@@ -1,0 +1,90 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Djot\Test\TestCase;
+
+use Djot\DjotConverter;
+use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\TestCase;
+
+/**
+ * A tab before a block start is indentation like a space (matches djot.js).
+ */
+class TabIndentedBlockStartTest extends TestCase
+{
+    /**
+     * @return array<string, array{string, string}>
+     */
+    public static function blockStartProvider(): array
+    {
+        return [
+            'definition after a block attribute line' => [
+                "{.foo}\n\t: term\n",
+                "<dl class=\"foo\">\n<dt>term</dt>\n<dd>\n</dd>\n</dl>\n",
+            ],
+            'definition with a tab-indented body' => [
+                "\t: term\n\n\t  def\n",
+                "<dl>\n<dt>term</dt>\n<dd>\n<p>def</p>\n</dd>\n</dl>\n",
+            ],
+            'block quote after a block attribute line' => [
+                "{.foo}\n\t> q\n",
+                "<blockquote class=\"foo\">\n<p>q</p>\n</blockquote>\n",
+            ],
+            'table' => [
+                "\t| a |\n",
+                "<table>\n<tr>\n<td>a</td>\n</tr>\n</table>\n",
+            ],
+            'block attribute line' => [
+                "\t{.x}\npara\n",
+                "<p class=\"x\">para</p>\n",
+            ],
+            'space and tab' => [
+                " \t: a\n\n   b\n",
+                "<dl>\n<dt>a</dt>\n<dd>\n<p>b</p>\n</dd>\n</dl>\n",
+            ],
+        ];
+    }
+
+    #[DataProvider('blockStartProvider')]
+    public function testTabIndentedBlockStart(string $djot, string $expected): void
+    {
+        $this->assertSame($expected, (new DjotConverter())->convert($djot));
+    }
+
+    /**
+     * @return array<string, array{string, string}>
+     */
+    public static function headingContinuationProvider(): array
+    {
+        return [
+            'space-indented continuation' => [
+                "# H\n  cont\n",
+                "<section id=\"H-cont\">\n<h1>H\ncont</h1>\n</section>\n",
+            ],
+            'tab-indented continuation' => [
+                "# H\n\tcont\n",
+                "<section id=\"H-cont\">\n<h1>H\ncont</h1>\n</section>\n",
+            ],
+            'continuation of an empty heading' => [
+                "#\n  cont\n",
+                "<section id=\"cont\">\n<h1>cont</h1>\n</section>\n",
+            ],
+        ];
+    }
+
+    #[DataProvider('headingContinuationProvider')]
+    public function testLazyHeadingContinuationDropsItsIndent(string $djot, string $expected): void
+    {
+        $this->assertSame($expected, (new DjotConverter())->convert($djot));
+    }
+
+    public function testLazyHeadingContinuationWarningKeepsItsColumn(): void
+    {
+        $converter = new DjotConverter(warnings: true);
+        $converter->convert("# H\n   [^m]\n");
+
+        $warning = $converter->getWarnings()[0];
+        $this->assertSame([2, 4], [$warning->getLine(), $warning->getColumn()]);
+    }
+}
