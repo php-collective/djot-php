@@ -730,32 +730,35 @@ class InlineParser
                     : $this->blockParser->sourceColumn($mappedLine, $line, 1));
             }
         }
-        $this->parseInlines($parent, $text, 0);
-        if (
-            $this->singleQuoteOpen && $this->demoteSingleQuote && $this->singleQuoteOpener !== null
-            && !isset($this->djotQuoteNodes[$this->singleQuoteOpener])
-        ) {
-            $this->singleQuoteOpener->setContent($this->apostrophe);
-        }
-        // An unmatched single quote is an apostrophe, as in djot.js.
-        foreach ($this->singleQuoteOpeners as $opener) {
-            if (!isset($this->djotQuoteNodes[$opener])) {
+        try {
+            $this->parseInlines($parent, $text, 0);
+            if (
+                $this->singleQuoteOpen && $this->demoteSingleQuote && $this->singleQuoteOpener !== null
+                && !isset($this->djotQuoteNodes[$this->singleQuoteOpener])
+            ) {
+                $this->singleQuoteOpener->setContent($this->apostrophe);
+            }
+            // An unmatched single quote is an apostrophe, as in djot.js.
+            foreach ($this->singleQuoteOpeners as $opener) {
+                if (!isset($this->djotQuoteNodes[$opener])) {
+                    $opener->setContent($this->apostrophe);
+                }
+            }
+            foreach ($this->djotSingleOpeners as $opener) {
                 $opener->setContent($this->apostrophe);
             }
+        } finally {
+            // Quote nodes hold their parents, so none is kept past the parse, even one that throws.
+            $this->djotSingleOpeners = [];
+            $this->liveQuoteOpeners = ['"' => [], "'" => []];
+            $this->explicitQuoteOpeners = ['"' => [], "'" => []];
+            $this->singleQuoteOpeners = [];
+            $this->singleQuoteOpener = null;
+            $this->doubleQuoteOpeners = [];
+            $this->explicitDoubleQuoteOpeners = [];
+            $this->rootText = '';
+            $this->lastQuoteNode = null;
         }
-        foreach ($this->djotSingleOpeners as $opener) {
-            $opener->setContent($this->apostrophe);
-        }
-        // Quote nodes hold their parents, so none is kept past the parse.
-        $this->djotSingleOpeners = [];
-        $this->liveQuoteOpeners = ['"' => [], "'" => []];
-        $this->explicitQuoteOpeners = ['"' => [], "'" => []];
-        $this->singleQuoteOpeners = [];
-        $this->singleQuoteOpener = null;
-        $this->doubleQuoteOpeners = [];
-        $this->explicitDoubleQuoteOpeners = [];
-        $this->rootText = '';
-        $this->lastQuoteNode = null;
         if ($this->blockParser->getAbbreviations() !== []) {
             $this->resolveAbbreviationSegments($parent);
         }
@@ -2716,6 +2719,14 @@ class InlineParser
                 $this->singleQuoteOpen = false;
                 $this->singleQuoteOpener = null;
             }
+        }
+        // A quote "closing" an opener the colon rule made an apostrophe has nothing to close in djot.js either.
+        $top = end($this->singleQuoteOpeners);
+        if (
+            $quote === "'" && $forced === null && !$opening && !$apostrophe && $top !== false
+            && isset($this->djotQuoteNodes[$top]) && $top->getContent() === $this->apostrophe
+        ) {
+            $glyph = $this->apostrophe;
         }
         // An unmatched double quote is a left one, as in djot.js; forced quotes keep their direction.
         // It also opens, so a later `"` can close it (`foo"bar"` gives foo“bar”).

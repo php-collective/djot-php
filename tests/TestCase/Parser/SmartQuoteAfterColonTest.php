@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Djot\Test\TestCase\Parser;
 
 use Djot\DjotConverter;
+use Djot\Extension\SmartQuotesExtension;
 use Djot\Node\Block\Paragraph;
 use Djot\Node\Inline\Span;
 use Djot\Node\Inline\Text;
@@ -14,6 +15,7 @@ use Djot\Parser\InlineParser;
 use Djot\Renderer\HtmlRenderer;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
+use RuntimeException;
 use WeakReference;
 
 /**
@@ -280,6 +282,46 @@ class SmartQuoteAfterColonTest extends TestCase
 
             self::assertNull($reference->get(), $source);
         }
+    }
+
+    public function testThrowingParseDoesNotKeepItsParagraph(): void
+    {
+        $parser = new InlineParser(new BlockParser());
+        $parser->addInlinePattern('/@fail/', static function (): never {
+            throw new RuntimeException('fail');
+        });
+        $paragraph = new Paragraph();
+        try {
+            $parser->parse($paragraph, 'Here is "Note:" @fail');
+            self::fail('The callback throws.');
+        } catch (RuntimeException) {
+        }
+        $reference = WeakReference::create($paragraph);
+        unset($paragraph);
+        gc_collect_cycles();
+
+        self::assertNull($reference->get());
+    }
+
+    /**
+     * @return array<string, array{string, string}>
+     */
+    public static function localeProvider(): array
+    {
+        return [
+            'fr' => ['fr', "<p>key:’value’ x</p>\n"],
+            'de' => ['de', "<p>key:’value’ x</p>\n"],
+        ];
+    }
+
+    #[DataProvider('localeProvider')]
+    public function testColonApostropheKeepsItsPartnerAnApostropheInEveryLocale(string $locale, string $html): void
+    {
+        $converter = new DjotConverter();
+        $converter->addExtension(new SmartQuotesExtension(locale: $locale));
+
+        // In English both quotes read ’: the first is an apostrophe, so the second closes nothing.
+        self::assertSame($html, $converter->convert("key:'value' x"));
     }
 
     public function testNestedParseNeedsNoCloneOfTheParser(): void
