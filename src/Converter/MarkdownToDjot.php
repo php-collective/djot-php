@@ -25,6 +25,14 @@ class MarkdownToDjot
     protected const THEMATIC_BREAK = '/^ {0,3}([-*_])(?:[ \t]*\1){2,}\s*$/';
 
     /**
+     * @var string
+     */
+    protected const HTML_BLOCK = '/^ {0,3}<\/?(?:address|article|aside|base|basefont|blockquote|body|caption|center|col|colgroup'
+        . '|dd|details|dialog|dir|div|dl|dt|fieldset|figcaption|figure|footer|form|frame|frameset|h[1-6]|head|header|hr|html'
+        . '|iframe|legend|li|link|main|menu|menuitem|nav|noframes|ol|optgroup|option|p|param|search|section|summary|table'
+        . '|tbody|td|tfoot|th|thead|title|tr|track|ul)(?:\s|\/?>|$)/i';
+
+    /**
      * @var array<string, true>
      */
     protected array $referenceLabels = [];
@@ -48,12 +56,25 @@ class MarkdownToDjot
         $inParagraph = false;
         $inList = false;
         $inHtmlBlock = false;
+        $literalEnd = null;
 
         $lineCount = count($lines);
         $frontmatterEnd = $this->frontmatterEnd($lines);
         for ($i = 0; $i < $lineCount; $i++) {
             $line = $lines[$i];
             $trimmed = trim($line);
+
+            // Text that may be literal (code, raw HTML, metadata) never becomes a setext heading.
+            $isLiteral = $i <= $frontmatterEnd || $literalEnd !== null;
+            if ($literalEnd !== null) {
+                $literalEnd = preg_match($literalEnd, $line) === 1 ? null : $literalEnd;
+            } elseif (!$isLiteral) {
+                $literalEnd = $this->literalBlockEnd($line);
+                $isLiteral = $literalEnd !== null;
+                if ($literalEnd !== null && str_contains($line, '<') && preg_match($literalEnd, $line) === 1) {
+                    $literalEnd = null;
+                }
+            }
 
             // Track code blocks to avoid converting inside them
             if (!$inCodeBlock && preg_match('/^(`{3,}|~{3,})/', $line, $matches)) {
@@ -118,14 +139,14 @@ class MarkdownToDjot
                 continue;
             }
 
-            if ($isList) {
+            if (preg_match('/^(?:[-+*]|\d{1,9}[.)])(?:\s|$)/', $trimmed) === 1) {
                 $inList = true;
             } elseif ($currentIndent === 0 && !$inParagraph) {
                 $inList = false;
             }
 
             // Djot has no setext headings, so write them with `#` markers.
-            $underline = !$inParagraph && !$inList && $i > $frontmatterEnd
+            $underline = !$isLiteral && !$inParagraph && !$inList
                 ? $this->findSetextUnderline($lines, $i)
                 : null;
             if ($underline !== null) {
@@ -145,8 +166,13 @@ class MarkdownToDjot
 
                 continue;
             }
-            $inHtmlBlock = $inHtmlBlock || preg_match('/^ {0,3}<[A-Za-z\/!?]/', $line) === 1;
-            $inParagraph = $inHtmlBlock || (!$isHeading && preg_match(self::THEMATIC_BREAK, $line) !== 1);
+            $inHtmlBlock = $inHtmlBlock || $this->startsHtmlBlock($line);
+            $inParagraph = $inHtmlBlock || (
+                !$isLiteral
+                && !$isHeading
+                && preg_match(self::THEMATIC_BREAK, $line) !== 1
+                && ($inParagraph || $inList || preg_match('/^(?: {4}| {0,3}\t)/', $line) !== 1)
+            );
 
             // Add blank line before heading if previous wasn't blank/heading
             if ($isHeading && $prevLineType !== 'blank' && $prevLineType !== 'heading') {
@@ -218,8 +244,11 @@ class MarkdownToDjot
         if (preg_match('/^ {0,3}(?:[^\s]|$)/', $lines[$start]) !== 1) {
             return null;
         }
-        // List items, HTML blocks, reference and footnote definitions
-        if (preg_match('/^ {0,3}(?:(?:[-+*]|\d{1,9}[.)])(?:\s|$)|<[A-Za-z\/!?]|\[[^\]]+\]:)/', $lines[$start]) === 1) {
+        // List items, reference and footnote definitions, Djot attributes, captions and definition terms
+        if (
+            preg_match('/^ {0,3}(?:(?:[-+*]|\d{1,9}[.)])(?:\s|$)|\[[^\]]+\]:|\{[^}]*\}\s*$|[:^]\s)/', $lines[$start]) === 1
+            || $this->startsHtmlBlock($lines[$start])
+        ) {
             return null;
         }
 
@@ -232,10 +261,12 @@ class MarkdownToDjot
             if ($i > $start && preg_match('/^ {0,3}(?:=+|-+)\s*$/', $line) === 1) {
                 return $i;
             }
-            // Blocks that interrupt a paragraph, and table delimiter rows
+            // Blocks that interrupt a paragraph, tables, and Djot divs
             if (
-                preg_match('/^ {0,3}(?:#{1,6}(?:\s|$)|>|`{3,}|~{3,}|[-+*]\s+\S|1[.)]\s+\S|<[A-Za-z\/!?])/', $line) === 1
+                preg_match('/^ {0,3}(?:#{1,6}(?:\s|$)|>|\||:{3}|[-+*]\s+\S|1[.)]\s+\S)/', $line) === 1
                 || preg_match(self::THEMATIC_BREAK, $line) === 1
+                || preg_match(self::HTML_BLOCK, $line) === 1
+                || $this->literalBlockEnd($line) !== null
                 || (str_contains($line, '|') && preg_match('/^[\s|:-]+$/', $line) === 1)
             ) {
                 return null;
@@ -246,18 +277,49 @@ class MarkdownToDjot
     }
 
     /**
-     * Index of the line that closes a leading `---` metadata block, or -1.
+     * Pattern of the line that ends the code fence or raw HTML block opened by this line, else null.
+     */
+    protected function literalBlockEnd(string $line): ?string
+    {
+        // A fence may sit behind list and block quote markers
+        if (preg_match('/^((?:[\s>*+-]|\d{1,9}[.)])*)(`{3,}(?=[^`]*$)|~{3,})/', $line, $match) === 1) {
+            $prefix = preg_match('/^ {0,3}$/', $match[1]) === 1 ? ' {0,3}' : '[\s>]*';
+
+            return '/^' . $prefix . $match[2][0] . '{' . strlen($match[2]) . ',}\s*$/';
+        }
+
+        return match (1) {
+            preg_match('/^ {0,3}<(?:pre|script|style|textarea)(?:[\s>]|$)/i', $line) => '/<\/(?:pre|script|style|textarea)>/i',
+            preg_match('/^ {0,3}<!--/', $line) => '/-->/',
+            preg_match('/^ {0,3}<\?/', $line) => '/\?>/',
+            preg_match('/^ {0,3}<!\[CDATA\[/', $line) => '/\]\]>/',
+            preg_match('/^ {0,3}<![A-Za-z]/', $line) => '/>/',
+            default => null,
+        };
+    }
+
+    /**
+     * Whether an HTML block that ends at the next blank line can start here.
+     */
+    protected function startsHtmlBlock(string $line): bool
+    {
+        return preg_match(self::HTML_BLOCK, $line) === 1
+            || preg_match('/^ {0,3}<(?:[A-Za-z][A-Za-z0-9-]*(?:\s[^<>]*)?\/?|\/[A-Za-z][A-Za-z0-9-]*\s*)>\s*$/', $line) === 1;
+    }
+
+    /**
+     * Index of the line that closes a leading metadata block such as `---yaml`, or -1.
      *
      * @param array<int, string> $lines
      */
     protected function frontmatterEnd(array $lines): int
     {
-        if (rtrim($lines[0]) !== '---' || trim($lines[1] ?? '') === '') {
+        if (preg_match('/^-{3,}\s*\w*\s*$/', $lines[0]) !== 1) {
             return -1;
         }
         $lineCount = count($lines);
         for ($i = 1; $i < $lineCount; $i++) {
-            if (preg_match('/^(?:---|\.\.\.)\s*$/', $lines[$i]) === 1) {
+            if (preg_match('/^(?:-{3,}|\.{3})\s*$/', $lines[$i]) === 1) {
                 return $i;
             }
         }
