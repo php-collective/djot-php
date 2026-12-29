@@ -135,7 +135,7 @@ class MarkdownToDjot
         $frontmatterEnd = $this->frontmatterEnd($lines);
         // Content columns of the open list items, outermost first
         $itemColumns = [];
-        // Stands for a blank line in code, which the clean-up at the end must not drop
+        // Marks a blank line in code, which the clean-up at the end must not drop
         $emptyCodeLine = $this->rawHtmlKey . 'BLANK';
         for ($i = 0; $i < $lineCount; $i++) {
             $line = $lines[$i];
@@ -157,11 +157,12 @@ class MarkdownToDjot
                         $prevIndent = $indent;
                     }
                     for (; $i <= $close; $i++) {
-                        $result[] = trim($lines[$i]) === '' ? $emptyCodeLine : $lines[$i];
+                        $result[] = trim($lines[$i]) === '' ? $emptyCodeLine . $lines[$i] : $lines[$i];
                     }
                     $i--;
                     $prevLineType = $isBlockquote ? 'blockquote' : ($itemColumns !== [] ? 'list' : 'text');
                     $inParagraph = false;
+                    $inList = $inList || $itemColumns !== [];
 
                     continue;
                 }
@@ -258,7 +259,11 @@ class MarkdownToDjot
                 }
                 $marker = str_contains($lines[$underline], '=') ? '# ' : '## ';
                 for (; $i < $underline; $i++) {
-                    $text = $i + 1 === $underline ? trim($lines[$i]) : ltrim($lines[$i]);
+                    $text = trim($lines[$i]);
+                    // Djot trims heading lines, so a hard break needs its backslash form.
+                    if ($i + 1 < $underline && preg_match('/ {2}\r?$/', $lines[$i]) === 1) {
+                        $text .= '\\';
+                    }
                     $result[] = $marker . $this->convertLine($lines, $i, $text, false);
                 }
                 if ($i + 1 < $lineCount && trim($lines[$i + 1]) !== '') {
@@ -270,7 +275,7 @@ class MarkdownToDjot
                 continue;
             }
             $inHtmlBlock = $inHtmlBlock
-                || preg_match(self::HTML_BLOCK, $line) === 1
+                || (!$isLiteral && preg_match(self::HTML_BLOCK, $line) === 1)
                 || (!$isLiteral && !$inParagraph && $this->startsHtmlBlock($line));
             $inParagraph = $inHtmlBlock || (
                 !$isLiteral
@@ -304,7 +309,7 @@ class MarkdownToDjot
             }
 
             // GFM takes up to four spaces before a task box; Djot only one.
-            if ($mayNormalize) {
+            if ($mayNormalize && $i > $frontmatterEnd) {
                 // A lone CR ends a line for the Djot parser too, so each piece starts its own line.
                 $line = preg_replace_callback(
                     '/(?:\A|(?<=\r))[ \t]*[-*+][ \t]+\[[^\r]*/',
@@ -974,6 +979,9 @@ class MarkdownToDjot
         $paragraph = 0;
         $lineCount = count($lines);
         $end = $index;
+        while ($end > 0 && trim($lines[$end - 1]) !== '') {
+            $end--;
+        }
         $isTable = false;
         while ($end < $lineCount && trim($lines[$end]) !== '') {
             $isTable = $isTable || preg_match('/^(?=[^|]*\|)(?=[^-]*-)[\s>|:-]+$/', $lines[$end]) === 1;
@@ -1055,9 +1063,18 @@ class MarkdownToDjot
         }
         $next = [];
 
-        while (preg_match('/\\\\[!-\/:-@\[-`{-~]|`+/', $line, $match, PREG_OFFSET_CAPTURE, $offset) === 1) {
+        $linkEnd = '\]\[[^\]]*\]|\]\((?:<[^<>]*>|[^\s()<>]*)(?:[ \t]+(?:"(?:\\\\.|[^"\\\\])*"|\'(?:\\\\.|[^\'\\\\])*\'))?[ \t]*\)';
+        while (preg_match('/\\\\[!-\/:-@\[-`{-~]|`+|' . $linkEnd . '/', $line, $match, PREG_OFFSET_CAPTURE, $offset) === 1) {
             [$token, $at] = $match[0];
             $result .= substr($line, $offset, $at - $offset);
+            if ($token[0] === ']') {
+                // A backtick in a reference label, destination or title opens no code span.
+                $token = str_contains($token, '`') ? $token : ']';
+                $result .= $token;
+                $offset = $at + strlen($token);
+
+                continue;
+            }
             $offset = $at + strlen($token);
             if ($token[0] === '\\') {
                 $result .= $protect('PROTECTED', $token, $token);

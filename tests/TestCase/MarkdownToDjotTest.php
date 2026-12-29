@@ -1100,6 +1100,10 @@ DJOT;
             'run in a reference definition' => ["[r]: /a`b\n\n[r]", "[r]: /a`b\n\n[r][]"],
             'emphasis after an escaped marker' => ['Use \*literal* and *em*.', 'Use \*literal* and _em_.'],
             'spaced stars' => ['2 * 3 * 4', '2 * 3 * 4'],
+            'run in a reference label' => ["[x][a`b]\n\n[a`b]: /u", "[x][a`b]\n\n[a`b]: /u"],
+            'run in a link title' => ["[x](/u \"a`b\")\n`z` *e*", "[x](/u \"a`b\")\n`z` _e_"],
+            'link in a code span' => ['`[x](/u "a` *b*', '`[x](/u "a` _b_'],
+            'runs in two table rows' => ["|h|\n|-|\n|a ` b|\n|*c* ` d|", "|h|\n|-|\n|a ` b|\n|_c_ ` d|"],
             'comment between code spans' => ['`a`<!-- -->`b`', '`a`{}`b`'],
         ];
     }
@@ -1139,6 +1143,7 @@ DJOT;
             'runs closed on the next line' => ["a ` b\n"],
             'runs of several lengths' => ["a ` b `` c ``` d\n"],
             'escapes and brackets on one line' => ['[a] \* '],
+            'link ends on one line' => ['[a](<b "c` '],
             'highlights on one line' => ['{=x=} '],
             'unclosed container fences' => ["  ```x\n"],
         ];
@@ -1164,8 +1169,16 @@ DJOT;
             'quote' => ["> ```\n> **b**\n> ```"],
             'item in a quote' => ["> - ~~~\n>   **b**\n>   ~~~"],
             'blank lines' => ["  ~~~\n  a\n\n\n\n  b\n  ~~~"],
+            'spaces in a blank line' => ["  ~~~\n  x\n    \n  y\n  ~~~"],
             'longer closer' => ["  ```\n  ``\n  **b**\n  ````"],
         ];
+    }
+
+    public function testHeadingAfterFenceOnMarkerLineStaysInTheItem(): void
+    {
+        $markdown = "- ~~~\n  x\n  ~~~\n\n  A\n  ===";
+
+        $this->assertSame($markdown, $this->converter->convert($markdown));
     }
 
     #[DataProvider('notAFenceProvider')]
@@ -1185,5 +1198,26 @@ DJOT;
             'item ends before the closer' => ["- ~~~\n**b**\n  ~~~", '*b*'],
             'never closed' => ["  ~~~\n\n  **b**", ' *b*'],
         ];
+    }
+
+    public function testTaskBoxInMetadataStaysUnchanged(): void
+    {
+        $markdown = "---yaml\nexample: |\n  -  [x] task\n---\n";
+
+        $this->assertStringContainsString("\n  -  [x] task\n", $this->converter->convert($markdown));
+    }
+
+    public function testHtmlInCodeOpensNoHtmlBlock(): void
+    {
+        $djot = $this->converter->convert("  ~~~html\n<div>\n  ~~~\nTitle\n---\n");
+
+        $this->assertStringContainsString("\n## Title\n", $djot);
+    }
+
+    public function testHardBreakInSetextHeading(): void
+    {
+        $djot = $this->converter->convert("a  \nb\n---\n");
+
+        $this->assertStringContainsString("<h2>a<br>\nb</h2>", (new DjotConverter())->convert($djot));
     }
 }
