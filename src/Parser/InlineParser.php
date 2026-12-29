@@ -387,6 +387,11 @@ class InlineParser
     private bool $bracketsDiverge = false;
 
     /**
+     * Stack size left when an apostrophe inside a word popped a colon apostrophe, while nothing has changed it since.
+     */
+    private ?int $poppedColonApostrophe = null;
+
+    /**
      * Quotes whose glyph follows djot.js; the heuristics leave them alone.
      *
      * @var \WeakMap<\Djot\Node\Inline\Text, true>
@@ -568,6 +573,7 @@ class InlineParser
         $bracketScanAt = $this->bracketScanAt;
         $lastBracketAt = $this->lastBracketAt;
         $bracketsDiverge = $this->bracketsDiverge;
+        $poppedColonApostrophe = $this->poppedColonApostrophe;
         $djotQuoteNodes = $this->djotQuoteNodes;
         $djotSingleOpeners = $this->djotSingleOpeners;
         $rootText = $this->rootText;
@@ -599,6 +605,7 @@ class InlineParser
             $bracketScanAt,
             $lastBracketAt,
             $bracketsDiverge,
+            $poppedColonApostrophe,
             $djotQuoteNodes,
             $djotSingleOpeners,
             $rootText,
@@ -629,6 +636,7 @@ class InlineParser
             $this->bracketScanAt = $bracketScanAt;
             $this->lastBracketAt = $lastBracketAt;
             $this->bracketsDiverge = $bracketsDiverge;
+            $this->poppedColonApostrophe = $poppedColonApostrophe;
             $this->djotQuoteNodes = $djotQuoteNodes;
             $this->djotSingleOpeners = $djotSingleOpeners;
             $this->rootText = $rootText;
@@ -679,10 +687,11 @@ class InlineParser
         $this->explicitQuoteOpeners = ['"' => [], "'" => []];
         $this->quoteOpenerOffset = new WeakMap();
         $this->syntheticOpeners = new WeakMap();
-        $this->quoteModel = str_contains($text, ':"') || str_contains($text, ":'");
+        $this->quoteModel = self::hasSmartColonQuote($text);
         $this->bracketScanAt = 0;
         $this->lastBracketAt = -1;
         $this->bracketsDiverge = false;
+        $this->poppedColonApostrophe = null;
         $this->djotQuoteNodes = new WeakMap();
         $this->djotSingleOpeners = [];
         $this->rootText = $text;
@@ -2748,19 +2757,25 @@ class InlineParser
                 && ($quote === '"' || $djotSpace($rawPrev) || str_contains("\"'-([", $rawPrev));
         }
         // djot.js opens no single quote right after an emphasis or mark delimiter, so it is an apostrophe there.
+        // The heuristics still pair it with their closer, which then has nothing to close either.
+        $demoted = false;
         if (
             $quote === "'" && $forced === null && $this->quoteModel && $pos === 0 && $this->inlineDepth > 1
             && $opening && !$apostrophe && !$djotOpens && $djotCloser === null && $alnum($next)
         ) {
             $apostrophe = true;
+            $demoted = true;
             $glyph = $this->apostrophe;
         }
-        // A quote "closing" an opener the colon rule made an apostrophe has nothing to close in djot.js either,
-        // unless djot.js has a live opener for it.
+        // A quote "closing" an opener that is no left quote in djot.js has nothing to close there either,
+        // unless djot.js has a live opener for it; one that closes an opener rendered as an apostrophe matches it.
         $top = end($this->singleQuoteOpeners);
         if (
-            $quote === "'" && $forced === null && !$opening && !$apostrophe && $top !== false && $djotCloser === null
-            && isset($this->djotQuoteNodes[$top]) && $top->getContent() === $this->apostrophe
+            $quote === "'" && $forced === null && !$opening && !$apostrophe
+            && ($djotCloser === null
+                ? $top !== false && isset($this->djotQuoteNodes[$top]) && $top->getContent() !== $this->openSingleQuote
+                    || $this->poppedColonApostrophe === count($this->singleQuoteOpeners)
+                : $djotCloser->getContent() === $this->apostrophe)
         ) {
             $glyph = $this->apostrophe;
         }
@@ -2785,7 +2800,7 @@ class InlineParser
         $buffer = '';
         $node = new Text($glyph);
         $parent->appendChild($node);
-        if ($djotRule) {
+        if ($djotRule || $demoted) {
             $this->djotQuoteNodes[$node] = true;
             if ($quote === "'" && $djotOpens) {
                 $this->djotSingleOpeners[] = $node;
@@ -2835,12 +2850,16 @@ class InlineParser
         } elseif (!$opening) {
             // djot.js lets an apostrophe inside a word close an open single quote too.
             $closed = array_pop($this->singleQuoteOpeners);
+            // A colon apostrophe is no opener in djot.js: the quote the heuristics pair with it next has nothing to close.
+            $this->poppedColonApostrophe = $apostrophe && $closed !== null && isset($this->djotQuoteNodes[$closed])
+                && $closed->getContent() !== $this->openSingleQuote ? count($this->singleQuoteOpeners) : null;
             if ($closed !== null && $closed === $this->singleQuoteOpener) {
                 $this->singleQuoteOpen = false;
                 $this->singleQuoteOpener = null;
             }
-        } elseif (!$apostrophe) {
+        } elseif (!$apostrophe || $demoted) {
             $this->singleQuoteOpeners[] = $node;
+            $this->poppedColonApostrophe = null;
         }
         if ($apostrophe) {
             $this->apostropheNodes[$node] = true;
@@ -3008,6 +3027,25 @@ class InlineParser
     }
 
     /**
+     * Whether a quote right after a colon is smart punctuation: not in verbatim, math, raw inlines,
+     * autolinks or link destinations, whose text the inline parser keeps as it is.
+     */
+    private static function hasSmartColonQuote(string $text): bool
+    {
+        if (!str_contains($text, ':"') && !str_contains($text, ":'")) {
+            return false;
+        }
+        $plain = preg_replace([
+            // A backtick run up to the next run of the same length, or to the end when none follows.
+            '/(?<!\\\\)(`+)(?:.*?(?<!`)\\1(?!`)|.*\\z)/s',
+            '/<[^<>\\s]*>/',
+            '/\\]\\([^)]*\\)/',
+        ], '', $text) ?? $text;
+
+        return str_contains($plain, ':"') || str_contains($plain, ":'");
+    }
+
+    /**
      * Gives the heuristic single quotes left open in a finished container the right quote djot.js renders.
      * They stay on the stack, so the heuristics around the container read the same as before.
      */
@@ -3018,6 +3056,7 @@ class InlineParser
             // The colon rule already gave its quotes djot.js's glyph.
             if (!isset($this->djotQuoteNodes[$opener])) {
                 $opener->setContent($this->apostrophe);
+                $this->djotQuoteNodes[$opener] = true;
             }
         }
     }
