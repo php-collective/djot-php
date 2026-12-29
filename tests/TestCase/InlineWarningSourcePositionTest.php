@@ -413,9 +413,10 @@ final class InlineWarningSourcePositionTest extends TestCase
         $parser = new class (collectWarnings: true) extends BlockParser {
             public function mapInCell(int $start, int $column): int
             {
-                $this->tableCellStarts[0] = [$start, 2];
+                $this->tableCellFrame ??= ['id' => 1, 'text' => '', 'starts' => [], 'walk' => [], 'claimed' => true];
+                $this->tableCellFrame['starts'][0] = [$start, 2];
 
-                return $this->tableCellWarningColumn(0, $column);
+                return $this->tableCellWarningColumn(1, 0, '', $column);
             }
         };
         $parser->parse("| a \\| b \\| c |\n");
@@ -564,6 +565,59 @@ final class InlineWarningSourcePositionTest extends TestCase
         }
 
         $this->assertSame($splits[0], $splits[1]);
+    }
+
+    public function testNestedParseAfterACellWarningSearchesPastIt(): void
+    {
+        $parser = new BlockParser(collectWarnings: true);
+        $parser->getInlineParser()->addInlinePattern('/@(\S+)/', static function (string $match, array $groups) use ($parser): Span {
+            $span = new Span();
+            (new InlineParser($parser))->parse($span, $groups[1]);
+
+            return $span;
+        });
+        $parser->parse("| [^m] | @[^m] |\n");
+
+        $this->assertSame([3, 11], array_map(static fn ($warning): int => $warning->getColumn(), $parser->getWarnings()));
+    }
+
+    public function testNestedBlockContentInACellGetsItsOwnCell(): void
+    {
+        $parser = new BlockParser(collectWarnings: true);
+        $parser->getInlineParser()->addInlinePattern('/@inner/', static function () use ($parser): Span {
+            $span = new Span();
+            $parser->parseBlockContent($span, ['| [^nested] |']);
+
+            return $span;
+        });
+        $parser->parse("| a | @inner [^m] |\n");
+
+        $this->assertSame(
+            ["Undefined footnote 'nested'" => 1, "Undefined footnote 'm'" => 14],
+            array_column(array_map(static fn ($warning): array => [$warning->getMessage(), $warning->getColumn()], $parser->getWarnings()), 1, 0),
+        );
+    }
+
+    public function testRewrittenCellTextKeepsTheMarkerSearch(): void
+    {
+        $parser = new BlockParser(collectWarnings: true);
+        $inline = new class ($parser) extends InlineParser {
+            public function parse(
+                Node $parent,
+                string $text,
+                int $sourceLine = 0,
+                ?array $sourceLineMap = null,
+                ?int $sourceColumn = null,
+                bool $endsLine = true,
+                ?array $segmentBreaks = null,
+            ): void {
+                parent::parse($parent, str_replace(':custom: ', '', $text), $sourceLine, $sourceLineMap, $sourceColumn, $endsLine, $segmentBreaks);
+            }
+        };
+        (new ReflectionProperty(BlockParser::class, 'inlineParser'))->setValue($parser, $inline);
+        $parser->parse("| a | :custom: [^m] |\n");
+
+        $this->assertSame([16], array_map(static fn ($warning): int => $warning->getColumn(), $parser->getWarnings()));
     }
 
     public function testRepeatedTableCellTextUsesEachCellsColumn(): void

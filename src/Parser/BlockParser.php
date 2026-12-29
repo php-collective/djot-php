@@ -215,25 +215,16 @@ class BlockParser
     protected array $warningColumnCursors = [];
 
     /**
-     * Per source line, the byte offset where the table cell whose inlines are being parsed
-     * starts, and the number of escaped pipes in it.
+     * The table cell whose inlines are being parsed: the text its offsets hold for, per source
+     * line the byte offset where it starts and its escaped pipes, and per line the escape walk
+     * (last mapped cell offset, its source offset, next escaped pipe, escaped pipes left).
+     * Saved and restored around each cell parse, so a nested parse never sees an outer cell.
      *
-     * @var array<int, array{int, int}>
+     * @var array{id: int, text: string, starts: array<int, array{int, int}>, walk: array<int, array{int, int, int, int}>, claimed: bool}|null
      */
-    protected array $tableCellStarts = [];
+    protected ?array $tableCellFrame = null;
 
-    /**
-     * Per source line, the last mapped cell offset, its source offset, the next escaped pipe
-     * at or after it and the escaped pipes left in the cell.
-     *
-     * @var array<int, array{int, int, int, int}>
-     */
-    protected array $tableEscapeWalk = [];
-
-    /**
-     * Whether an inline parse already took the table cell columns.
-     */
-    protected bool $tableCellClaimed = true;
+    protected int $tableCellFrameIds = 0;
 
     /**
      * Custom block patterns: array of [pattern => callback]
@@ -617,9 +608,7 @@ class BlockParser
         $lines = $this->splitLines($input);
         $this->sourceLines = $lines;
         $this->warningColumnCursors = [];
-        $this->tableCellStarts = [];
-        $this->tableEscapeWalk = [];
-        $this->tableCellClaimed = true;
+        $this->tableCellFrame = null;
 
         // Gate document-wide collectors by syntax family. The predicates only
         // skip impossible families; false positives merely retain the existing
@@ -4527,12 +4516,20 @@ class BlockParser
                             // Segment lines need not be consecutive, so the map is spelled out.
                             $cellLineMap = array_map(fn (int $line): int => $line + $this->lineOffset, $cellLines);
                         }
+                        $starts = [];
                         foreach ($this->collectWarnings ? $source['columns'] ?? [$cellData['column'] ?? null] : [] as $segment => $column) {
                             if ($column !== null) {
-                                $this->tableCellStarts[$cellLineMap[$segment] ?? $cellLines[0] + $this->lineOffset + $segment] = [$column[0] - 1, $column[1]];
+                                $starts[$cellLineMap[$segment] ?? $cellLines[0] + $this->lineOffset + $segment] = [$column[0] - 1, $column[1]];
                             }
                         }
-                        $this->tableCellClaimed = $this->tableCellStarts === [];
+                        $outerFrame = $this->tableCellFrame;
+                        $this->tableCellFrame = $starts === [] ? null : [
+                            'id' => ++$this->tableCellFrameIds,
+                            'text' => $trimmedContent,
+                            'starts' => $starts,
+                            'walk' => [],
+                            'claimed' => false,
+                        ];
                         try {
                             $this->inlineParser->parse(
                                 $cell,
@@ -4543,9 +4540,7 @@ class BlockParser
                                 segmentBreaks: $source['breaks'] ?? null,
                             );
                         } finally {
-                            $this->tableCellStarts = [];
-                            $this->tableEscapeWalk = [];
-                            $this->tableCellClaimed = true;
+                            $this->tableCellFrame = $outerFrame;
                         }
                     }
                     if (!$indexedSpans) {
@@ -6030,39 +6025,53 @@ class BlockParser
     }
 
     /**
-     * Per source line, the authored column where the table cell about to be parsed starts.
+     * The table cell about to be parsed, for the inline parse of exactly its text: its id
+     * and, per source line, the authored column where it starts.
      *
-     * Only the first inline parse after the table code sets them up gets them, so a
-     * nested parse inside the cell keeps its own coordinates.
+     * Only one parse gets it, and only for the text its offsets were computed for; any
+     * other parse keeps the marker search.
      *
      * @internal
      *
-     * @return array<int, int>
+     * @param string $text
+     *
+     * @return array{int, array<int, int>}|null
      */
-    public function claimTableCellColumns(): array
+    public function claimTableCellFrame(string $text): ?array
     {
-        if ($this->tableCellClaimed) {
-            return [];
+        if ($this->tableCellFrame === null || $this->tableCellFrame['claimed'] || $this->tableCellFrame['text'] !== $text) {
+            return null;
         }
-        $this->tableCellClaimed = true;
+        $this->tableCellFrame['claimed'] = true;
 
-        return array_map(static fn (array $start): int => $start[0] + 1, $this->tableCellStarts);
+        return [
+            $this->tableCellFrame['id'],
+            array_map(static fn (array $start): int => $start[0] + 1, $this->tableCellFrame['starts']),
+        ];
     }
 
     /**
-     * Map a warning column of the claimed table cell, counting each escaped pipe as one byte, to the source.
+     * Warning column in the claimed table cell, mapping escaped pipes back to the source.
      *
-     * Its warnings then map to the source exactly, so marker text in another cell,
-     * or earlier in the same cell, cannot claim them.
+     * Outside that cell (another frame, or a line it does not cover) this is sourceWarningColumn().
      *
      * @internal
      *
+     * @param int $frameId
      * @param int $sourceLine
+     * @param string $marker
      * @param int $fallback
      */
-    public function tableCellWarningColumn(int $sourceLine, int $fallback): int
+    public function tableCellWarningColumn(int $frameId, int $sourceLine, string $marker, int $fallback): int
     {
-        return isset($this->tableCellStarts[$sourceLine]) ? $this->tableCellSourceOffset($sourceLine, $fallback - 1) + 1 : $fallback;
+        if (($this->tableCellFrame['id'] ?? null) !== $frameId || !isset($this->tableCellFrame['starts'][$sourceLine])) {
+            return $this->sourceWarningColumn($sourceLine, $marker, $fallback);
+        }
+        $offset = $this->tableCellSourceOffset($sourceLine, $fallback - 1);
+        // Later marker searches on this line start after this warning, as sourceWarningColumn() does.
+        $this->warningColumnCursors[$sourceLine] = $offset + 1;
+
+        return $offset + 1;
     }
 
     public function sourceWarningColumn(int $sourceLine, string $marker, int $fallback): int
@@ -6091,8 +6100,8 @@ class BlockParser
      */
     private function tableCellSourceOffset(int $sourceLine, int $offset): int
     {
-        [$start, $escapes] = $this->tableCellStarts[$sourceLine];
-        [$content, $position, $escape, $left] = $this->tableEscapeWalk[$sourceLine] ?? [$start, $start, -1, $escapes];
+        [$start, $escapes] = $this->tableCellFrame['starts'][$sourceLine] ?? [0, 0];
+        [$content, $position, $escape, $left] = $this->tableCellFrame['walk'][$sourceLine] ?? [$start, $start, -1, $escapes];
         if ($offset < $content) {
             [$content, $position, $escape, $left] = [$start, $start, -1, $escapes];
         }
@@ -6110,7 +6119,9 @@ class BlockParser
             $position = $escape + 2;
             $left--;
         }
-        $this->tableEscapeWalk[$sourceLine] = [$content, $position, $escape, $left];
+        if ($this->tableCellFrame !== null) {
+            $this->tableCellFrame['walk'][$sourceLine] = [$content, $position, $escape, $left];
+        }
 
         return $position + $offset - $content;
     }

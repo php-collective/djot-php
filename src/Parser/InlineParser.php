@@ -105,11 +105,9 @@ class InlineParser
     protected array $sourceColumnMap = [];
 
     /**
-     * Per source line, the authored column of the table cell this parse maps exactly.
-     *
-     * @var array<int, int>
+     * Id of the table cell this parse maps exactly, see BlockParser::claimTableCellFrame().
      */
-    protected array $tableCellColumns = [];
+    protected ?int $tableCellFrame = null;
 
     protected int $textOrigin = 0;
 
@@ -483,12 +481,12 @@ class InlineParser
             $mappedStart = $sourceLine + ($sourceLineMap === null ? $this->blockParser->getLineOffset() : 0);
             $this->sourceLineMap = $sourceLineMap ?? range($mappedStart, $mappedStart + count($this->sourceTextLines) - 1);
             $this->sourceColumnMap = [];
-            $cellColumns = $this->blockParser->claimTableCellColumns();
             // An explicit column belongs to the caller, not to the table cell.
-            $this->tableCellColumns = $sourceColumn === null ? $cellColumns : [];
+            $cell = $sourceColumn === null ? $this->blockParser->claimTableCellFrame($text) : null;
+            $this->tableCellFrame = $cell[0] ?? null;
             foreach ($this->sourceTextLines as $index => $line) {
                 $mappedLine = $this->sourceLineMap[$index] ?? $mappedStart;
-                $this->sourceColumnMap[] = $this->tableCellColumns[$mappedLine] ?? ($index === 0 && $sourceColumn !== null
+                $this->sourceColumnMap[] = $cell[1][$mappedLine] ?? ($index === 0 && $sourceColumn !== null
                     ? $sourceColumn
                     : $this->blockParser->sourceColumn($mappedLine, $line, 1));
             }
@@ -639,8 +637,8 @@ class InlineParser
 
         return [
             'line' => $sourceLine,
-            'column' => isset($this->tableCellColumns[$sourceLine])
-                ? $this->blockParser->tableCellWarningColumn($sourceLine, $fallback)
+            'column' => $this->tableCellFrame !== null
+                ? $this->blockParser->tableCellWarningColumn($this->tableCellFrame, $sourceLine, $marker, $fallback)
                 : $this->blockParser->sourceWarningColumn($sourceLine, $marker, $fallback),
         ];
     }
