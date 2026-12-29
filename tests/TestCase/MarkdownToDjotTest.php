@@ -825,7 +825,7 @@ DJOT;
             'nested blockquote' => ['> > -  [x] a', '> > - [x] a'],
             'nested item' => ["- a\n\n  -  [ ] b", "- a\n\n  - [ ] b"],
             'inside an ordered item' => ['1. -  [x] done', '1. - [x] done'],
-            'tab-indented nested item' => ["- parent\n\n\t-  [x] done", "- parent\n\n\t- [x] done"],
+            'tab-indented nested item' => ["- parent\n\n\t-  [x] done", "- parent\n\n  - [x] done"],
             'footnote definition' => ['[^1]: -  [x] done', '[^1]: - [x] done'],
             'CRLF' => ["-  [x]\r\n-  [ ] next\r\n", "- [x]\r\n- [ ] next\r\n"],
             'indented footnote definition' => [' [^1]: -  [x] done', '[^1]: - [x] done'],
@@ -932,10 +932,17 @@ DJOT;
             'ordered item after a closed list' => ["- a\n2. b", "- a\n2. b"],
             'quote markers without a space' => [">>a **b**\n>>-  [x] c", "> > a *b*\n> >\n> > - [x] c"],
             'list item interrupting a quoted paragraph' => ["> a **b**\n> -  [x] c", "> a *b*\n>\n> - [x] c"],
-            'tab indent of a nested paragraph is kept' => ["- ```md\n  x\n  ```\n\n\titem **b**", "- ```md\n  x\n  ```\n\n\titem *b*"],
+            'tab indent of a nested paragraph' => ["- ```md\n  x\n  ```\n\n\titem **b**", "- ```md\n  x\n  ```\n\n  item *b*"],
+            'sibling item opening a fence' => ["  - one\n  - ~~~\n    two\n    ~~~", "- one\n- ~~~\n  two\n  ~~~"],
+            'tab spanning the content column' => ["-\t  [x] sample", "- ```\n  [x] sample\n  ```"],
+            'footnote opening a fence' => ["[^n]\n\n[^n]: ~~~\n    code\n    ~~~", "[^n]\n\n[^n]: ~~~\n    code\n    ~~~"],
+            'item width relative to its quote' => ["  > - ~~~\n>   code\n>   ~~~", "> - ~~~\n>   code\n>   ~~~"],
+            'indented code before a final newline' => ["    code\n", "```\ncode\n```\n"],
+            'indented code before a blank line' => ["    code\n\nmore", "```\ncode\n```\n\nmore"],
+            'fence indent taken from a tab' => ["  ~~~\n\tcode\n  ~~~", "~~~\n  code\n~~~"],
             'quote end closes a lengthened fence' => ["> ```\n>     ```\n\nafter **b**", "> ````\n>     ```\n> ````\n\nafter *b*"],
             'item with indented code interrupting a paragraph' => ["para\n-     code **b**", "para\n\n- ```\n  code **b**\n  ```"],
-            'tab after a quote marker before an item' => ["> \t+ text **b**", "> \t+ text *b*"],
+            'tab after a quote marker before an item' => ["> \t+ text **b**", '> + text *b*'],
         ];
     }
 }

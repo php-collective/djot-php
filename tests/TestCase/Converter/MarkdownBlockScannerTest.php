@@ -85,7 +85,7 @@ class MarkdownBlockScannerTest extends TestCase
             'five spaces' => ['-     [x] a', "- ```\n  [x] a\n  ```"],
             'tab' => ["-\t[ ] a", '- [ ] a'],
             'tab past four columns' => ["  * \t[x] a", "* ```\n  [x] a\n  ```"],
-            'tab in a quote' => [">\t-  [x] a", ">\t- [x] a"],
+            'tab in a quote' => [">\t-  [x] a", '> - [x] a'],
             'box at the end' => ['-  [x]', '- [x]'],
             'CRLF' => ["-  [x]\r", "- [x]\r"],
             'ordered item' => ['1.  [x] a', '1.  [x] a'],
@@ -104,5 +104,15 @@ class MarkdownBlockScannerTest extends TestCase
         $this->assertNull($scans[5]['separator']);
         $this->assertTrue((new MarkdownBlockScanner())->scan(['```'])[0]['top']);
         $this->assertFalse($scans[1]['top']);
+    }
+
+    public function testVeryLongFenceIsLengthened(): void
+    {
+        $fence = str_repeat('`', 70000);
+        $scans = (new MarkdownBlockScanner())->scan([$fence, '    ' . $fence, $fence]);
+
+        $this->assertSame('`' . $fence, $scans[0]['line']);
+        $this->assertSame('    ' . $fence, $scans[1]['line']);
+        $this->assertSame('`' . $fence, $scans[2]['line']);
     }
 }

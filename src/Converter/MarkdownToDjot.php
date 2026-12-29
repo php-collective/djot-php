@@ -45,7 +45,7 @@ class MarkdownToDjot
             $line = $lines[$i];
             $trimmed = trim($line);
             $scan = $scans[$i];
-            if ($scan['top'] || $scan['kind'] === MarkdownBlockScanner::TEXT) {
+            if ($scan['top'] || $scan['kind'] === MarkdownBlockScanner::TEXT || $scan['kind'] === MarkdownBlockScanner::OPEN) {
                 $line = $scan['line'];
                 $trimmed = trim($line);
             }
