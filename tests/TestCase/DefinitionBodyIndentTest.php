@@ -94,6 +94,10 @@ class DefinitionBodyIndentTest extends TestCase
                 ": t\n\n  >---\n  {.foo\n   .bar}\nlazy\n",
                 "<dl>\n<dt>t</dt>\n<dd>\n<p>&gt;—\n\nlazy</p>\n</dd>\n</dl>\n",
             ],
+            'brace lines continuing a reference definition keep a lazy line' => [
+                ": t\n\n  [link]: /a\n   {.foo\n  .bar}\nlazy\n",
+                "<dl>\n<dt>t</dt>\n<dd>\n<p>.bar}\nlazy</p>\n</dd>\n</dl>\n",
+            ],
             'apostrophe in an id keeps the dd attribute' => [
                 ": t\n\n  body\n  {#O'Brien}\n",
                 "<dl>\n<dt>t</dt>\n<dd id=\"O'Brien\">\n<p>body</p>\n</dd>\n</dl>\n",
@@ -612,10 +616,18 @@ class DefinitionBodyIndentTest extends TestCase
             . '$s .= str_repeat("  ", 80) . str_repeat("word ", 190000) . "\n";'
             . '(new \Djot\DjotConverter())->convert($s);'
             . 'echo "done";';
-        $output = [];
-        exec(escapeshellarg(PHP_BINARY) . ' -d memory_limit=120M -r ' . escapeshellarg($code) . ' 2>&1', $output);
+        $process = proc_open(
+            [PHP_BINARY, '-d', 'memory_limit=120M', '-r', $code],
+            [1 => ['pipe', 'w'], 2 => ['pipe', 'w']],
+            $pipes,
+        );
+        $this->assertIsResource($process);
+        $output = (string)stream_get_contents($pipes[1]) . (string)stream_get_contents($pipes[2]);
+        fclose($pipes[1]);
+        fclose($pipes[2]);
+        proc_close($process);
 
-        $this->assertSame('done', implode("\n", $output));
+        $this->assertSame('done', $output);
     }
 
     public function testDefinitionBodiesScale(): void

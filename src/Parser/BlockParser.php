@@ -3891,6 +3891,7 @@ class BlockParser
             }
             $divFences = [];
             $quoteDepth = 0;
+            $inReference = false;
             if ($blockStartLine !== null) {
                 $this->trackDefinitionLazyState(substr($blockStartLine, 2), $lazyState, $divFences, $quoteDepth);
             }
@@ -3901,6 +3902,7 @@ class BlockParser
                 if (IndentationHelper::isBlankLine($defLine)) {
                     $lazyState['paragraphOpen'] = false;
                     $lazyState['headingOpen'] = false;
+                    $inReference = false;
                     // Spaces past the body indent are part of a code block.
                     $defLines[] = $lazyState['inFence'] ? $defLine : '';
                     $defLineMap[] = $this->sourceLineFor($lineMap, $i);
@@ -3924,6 +3926,7 @@ class BlockParser
                     $lazyState['inComment'] = false;
                     $divFences = [];
                     $quoteDepth = 0;
+                    $inReference = false;
                     $i++;
 
                     continue;
@@ -3938,8 +3941,9 @@ class BlockParser
                 // their indent until the body's common indent is known.
                 if ($defLine[0] === ' ' || $defLine[0] === "\t") {
                     // A multi-line attribute opens no paragraph, so a fence after it opens.
+                    // Indented lines after a reference definition continue its URL instead.
                     $attribute = !$lazyState['paragraphOpen'] && !$lazyState['inFence'] && !$lazyState['inComment']
-                        && str_starts_with(ltrim($defLine, ' '), '{')
+                        && !$inReference && str_starts_with(ltrim($defLine, ' '), '{')
                         && AttributeParser::findEnd(ltrim($defLine, ' ')) === null
                         ? $this->scanDefinitionAttribute($lines, $i)
                         : null;
@@ -3951,7 +3955,12 @@ class BlockParser
 
                         continue;
                     }
-                    $this->trackDefinitionLazyState($this->stripDefinitionIndent($defLine), $lazyState, $divFences, $quoteDepth);
+                    $stripped = $this->stripDefinitionIndent($defLine);
+                    $this->trackDefinitionLazyState($stripped, $lazyState, $divFences, $quoteDepth);
+                    $inReference = preg_match('/^\[[^\]]*\]:/', $stripped) === 1
+                        || ($inReference && preg_match('/^[ \t]/', $stripped) === 1);
+                    // Nested bodies would each keep a copy of their last line.
+                    unset($stripped);
                     $defLines[] = $defLine;
                     $defLineMap[] = $this->sourceLineFor($lineMap, $i);
                     $i++;
