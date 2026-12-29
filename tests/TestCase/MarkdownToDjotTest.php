@@ -1047,6 +1047,21 @@ DJOT;
             'fence in a list item' => ["- a\n\n  ```\n  # one\n  # two\n  ```\n"],
             'indented code' => ["Text\n\n    # one\n    # two\n"],
             'HTML block' => ["<pre>\n# one\n# two\n</pre>\n"],
+            'tab-indented code' => ["\t# one\n\t# two\n"],
         ];
+    }
+
+    public function testMetadataAfterBlankLinesOrAttributesStaysUnchanged(): void
+    {
+        foreach (["\n---yaml\ntitle: X\n---\n\nBody\n", "{.a}\n---\ntitle: X\n---\n\nBody\n"] as $markdown) {
+            $this->assertStringContainsString("\ntitle: X\n---\n", $this->converter->convert($markdown));
+        }
+    }
+
+    public function testSetextHeadingRightAfterClosedPre(): void
+    {
+        $djot = $this->converter->convert("<pre>\ncode\n</pre>\nTitle\n---\n");
+
+        $this->assertStringContainsString("\n\n## Title\n", $djot);
     }
 }

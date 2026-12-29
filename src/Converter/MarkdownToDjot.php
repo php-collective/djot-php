@@ -172,7 +172,7 @@ class MarkdownToDjot
             }
             $inHtmlBlock = $inHtmlBlock
                 || preg_match(self::HTML_BLOCK, $line) === 1
-                || (!$inParagraph && $this->startsHtmlBlock($line));
+                || (!$isLiteral && !$inParagraph && $this->startsHtmlBlock($line));
             $inParagraph = $inHtmlBlock || (
                 !$isLiteral
                 && !$isHeading
@@ -184,7 +184,7 @@ class MarkdownToDjot
             // right after one of the same level as its continuation, so those are split as well.
             $headingLevel = $isHeading ? strspn($trimmed, '#') : 0;
             $splitHeadings = $headingLevel === $prevHeadingLevel
-                && !$isLiteral && !$inHtmlBlock && !$inList && $currentIndent < 4;
+                && !$isLiteral && !$inHtmlBlock && !$inList && preg_match('/^ {0,3}#/', $line) === 1;
             if ($isHeading && $prevLineType !== 'blank' && ($prevLineType !== 'heading' || $splitHeadings)) {
                 $result[] = '';
             }
@@ -344,11 +344,16 @@ class MarkdownToDjot
      */
     protected function frontmatterEnd(array $lines): int
     {
-        if (preg_match('/^---\s*\w*\s*$/', $lines[0]) !== 1) {
+        $lineCount = count($lines);
+        $start = 0;
+        // Blank lines and block attributes may come first
+        while ($start < $lineCount && preg_match('/^\s*(?:\{.*\}\s*)?$/', $lines[$start]) === 1) {
+            $start++;
+        }
+        if (preg_match('/^---\s*\w*\s*$/', $lines[$start] ?? '') !== 1) {
             return -1;
         }
-        $lineCount = count($lines);
-        for ($i = 1; $i < $lineCount; $i++) {
+        for ($i = $start + 1; $i < $lineCount; $i++) {
             if (preg_match('/^---\s*$/', $lines[$i]) === 1) {
                 return $i;
             }
