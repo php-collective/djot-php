@@ -2806,12 +2806,18 @@ class BlockParser
                 nestedListsWithoutBlankLine: $this->nestedListsWithoutBlankLine,
             );
             // Only block structure matters here, so inline text is not parsed, except in a
-            // paragraph that may hold the lone image a caption attaches to.
-            $this->lazyProbe->inlineParser = new class ($this->lazyProbe) extends InlineParser {
+            // paragraph that may hold the lone image a caption attaches to. A plain InlineParser
+            // parses that one: a subclass loses its linear attribute scans.
+            $this->lazyProbe->inlineParser = new class ($this->lazyProbe, new InlineParser($this->lazyProbe)) extends InlineParser {
+                public function __construct(BlockParser $blockParser, private InlineParser $imageParser)
+                {
+                    parent::__construct($blockParser);
+                }
+
                 public function parse(Node $parent, string $text, mixed ...$options): void
                 {
                     if ($parent instanceof Paragraph && str_contains($text, '![')) {
-                        parent::parse($parent, $text, ...$options);
+                        $this->imageParser->parse($parent, $text, ...$options);
                     }
                 }
             };
@@ -5799,9 +5805,6 @@ class BlockParser
                 break;
             }
             $captionLines[] = $nextLine;
-            if ($this->continuationLines !== null) {
-                $this->continuationLines[$this->sourceLineFor($this->blockLineMap, $i)] = true;
-            }
             $i++;
         }
 
@@ -5825,7 +5828,7 @@ class BlockParser
             $caption = new Caption();
             $this->inlineParser->parse($caption, $captionText, $captionLine, $captionLineMap);
             $lastChild->setCaption($caption);
-            $this->markAttachedCaption($parent, $start);
+            $this->markAttachedCaption($parent, $start, $i);
 
             return $linesConsumed;
         }
@@ -5850,7 +5853,7 @@ class BlockParser
 
             // Replace blockquote with figure in parent
             $parent->replaceChild(count($children) - 1, $figure);
-            $this->markAttachedCaption($parent, $start);
+            $this->markAttachedCaption($parent, $start, $i);
 
             return $linesConsumed;
         }
@@ -5881,7 +5884,7 @@ class BlockParser
 
                 // Replace paragraph with figure in parent
                 $parent->replaceChild(count($children) - 1, $figure);
-                $this->markAttachedCaption($parent, $start);
+                $this->markAttachedCaption($parent, $start, $i);
 
                 return $linesConsumed;
             }
@@ -5891,12 +5894,19 @@ class BlockParser
         return null;
     }
 
-    private function markAttachedCaption(Node $parent, int $start): void
+    /**
+     * @param \Djot\Node\Node $parent
+     * @param int $start
+     * @param int $end The line after the caption.
+     */
+    private function markAttachedCaption(Node $parent, int $start, int $end): void
     {
-        // An attached caption line belongs to its container even where it looks lazy, unless an
+        // An attached caption's lines belong to its container even where they look lazy, unless an
         // attribute line stands between, which a definition body takes as its own attributes.
         if ($this->continuationLines !== null && $this->pendingAttributes === []) {
-            $this->continuationLines[$this->sourceLineFor($this->blockLineMap, $start)] = true;
+            for ($line = $start; $line < $end; $line++) {
+                $this->continuationLines[$this->sourceLineFor($this->blockLineMap, $line)] = true;
+            }
         }
         if ($this->itemBlockStarts !== null && $this->itemBlockStarts['item'] === $parent) {
             unset($this->itemBlockStarts['starts'][$start]);

@@ -171,6 +171,10 @@ class LazyLineContainerEndTest extends TestCase
                 ": t\n\n  | a |\n  {#d}\n^ caption\n",
                 "<dl>\n<dt>t</dt>\n<dd id=\"d\">\n<table>\n<tr>\n<td>a</td>\n</tr>\n</table>\n</dd>\n</dl>\n<p>^ caption</p>\n",
             ],
+            'definition: caption that attaches to nothing holds no lazy line' => [
+                ": t\n\n  - ~~~\n  ^ first\n^ second\n",
+                "<dl>\n<dt>t</dt>\n<dd>\n<ul>\n<li>\n<pre><code></code></pre>\n</li>\n</ul>\n<p>^ first</p>\n</dd>\n</dl>\n<p>^ second</p>\n",
+            ],
             'definition: break interrupts a lazy run' => [
                 ": t\n\n  - first\n\n    ~~~\n  - next\nlazy\n-*-\nend\n",
                 "<dl>\n<dt>t</dt>\n<dd>\n<ul>\n<li>\n<p>first</p>\n<pre><code></code></pre>\n</li>\n<li>\n<p>next\nlazy</p>\n</li>\n</ul>\n</dd>\n</dl>\n<hr>\n<p>end</p>\n",
@@ -263,6 +267,29 @@ class LazyLineContainerEndTest extends TestCase
             };
             $this->assertSame($expected, (new DjotConverter(parser: $parser))->convert("- x\n\n  : term\nlazy\n"), "budget $budget");
         }
+    }
+
+    /**
+     * The probe's image check keeps the inline parser's linear attribute scans.
+     */
+    public function testImageParagraphWithOpenAttributesParsesInLinearTime(): void
+    {
+        $time = function (int $fragments): float {
+            $djot = ": t\n\n  ![p](a) " . str_repeat('[x]{a ', $fragments) . str_repeat('}', $fragments) . "\nlazy\n";
+            $best = INF;
+            for ($run = 0; $run < 2; $run++) {
+                $start = hrtime(true);
+                (new DjotConverter())->convert($djot);
+                $best = min($best, (hrtime(true) - $start) / 1e9);
+            }
+
+            return $best;
+        };
+        $small = $time(1024);
+        $large = $time(4096);
+
+        // Linear work grows about 4x, quadratic work 16x.
+        $this->assertLessThan(8, $large / $small, "1k: {$small}s, 4k: {$large}s");
     }
 
     public function testCustomInlinePatternKeepsTrackerAnswer(): void
