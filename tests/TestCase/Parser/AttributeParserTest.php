@@ -7,6 +7,7 @@ namespace Djot\Test\TestCase\Parser;
 use Djot\DjotConverter;
 use Djot\Node\Block\Div;
 use Djot\Parser\Utility\AttributeParser;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 
 /**
@@ -691,5 +692,35 @@ class AttributeParserTest extends TestCase
         $result = $this->converter->convert('<https://example.com>{.foo}{.bar}');
 
         $this->assertStringContainsString('class="foo bar"', $result);
+    }
+
+    #[DataProvider('validityProvider')]
+    public function testIsValidFollowsTheDjotJsScanner(string $attributes, bool $valid): void
+    {
+        $this->assertSame($valid, AttributeParser::isValid($attributes));
+    }
+
+    /**
+     * @return array<string, array{string, bool}>
+     */
+    public static function validityProvider(): array
+    {
+        return [
+            'id with a non-ASCII letter' => ['#café .note', true],
+            'comment between tokens' => ['.c %comment% #d', true],
+            'unclosed comment runs to the end' => ['.c %open', true],
+            'quoted value followed by a class' => ['k="v".c', true],
+            'quoted value followed by an id' => ['k="v"#d', true],
+            'single-quoted value' => ["k='v'", true],
+            'boolean attribute' => ['hidden .c', true],
+            'stray plus signs' => ['a + b', false],
+            'percent sign in a quoted value after a comment' => ['title=%c%"100% done"', false],
+            'boolean attribute glued to a quoted value' => ['k="v"x', false],
+            'unclosed quoted value' => ['k="v', false],
+            'empty unquoted value' => ['k= .c', false],
+            'boolean attribute starting with a digit' => ['1a', false],
+            'boolean attribute with a colon' => ['x:y', false],
+            'id running into a brace' => ['#d}x', false],
+        ];
     }
 }

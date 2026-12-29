@@ -26,6 +26,154 @@ class DefinitionBodyIndentTest extends TestCase
     public static function casesProvider(): array
     {
         return [
+            'fence under a marker indented by one space' => [
+                " : t\n\n  ~~~\n   x\n  ~~~\n",
+                "<dl>\n<dt>t</dt>\n<dd>\n<pre><code> x\n</code></pre>\n</dd>\n</dl>\n",
+            ],
+            'fence on a one-space body line' => [
+                ": t\n\n ~~~\n  x\n ~~~\n",
+                "<dl>\n<dt>t</dt>\n<dd>\n<pre><code> x\n</code></pre>\n</dd>\n</dl>\n",
+            ],
+            'fence after a paragraph on a one-space line' => [
+                ": t\n\n  para\n\n ~~~\n  x\n ~~~\n",
+                "<dl>\n<dt>t</dt>\n<dd>\n<p>para</p>\n<pre><code> x\n</code></pre>\n</dd>\n</dl>\n",
+            ],
+            'fence under a marker indented by two spaces' => [
+                "  : t\n\n   ~~~\n    x\n   ~~~\n",
+                "<dl>\n<dt>t</dt>\n<dd>\n<pre><code> x\n</code></pre>\n</dd>\n</dl>\n",
+            ],
+            'fence on the marker line keeps relative indent' => [
+                ": ```\n   ok\n  ```\n",
+                "<dl>\n<dt></dt>\n<dd>\n<pre><code> ok\n</code></pre>\n</dd>\n</dl>\n",
+            ],
+            'fence-shaped paragraph text keeps the attribute line' => [
+                ": t\n\n  text\n ~~~\n  {#d}\n",
+                "<dl>\n<dt>t</dt>\n<dd id=\"d\">\n<p>text\n~~~</p>\n</dd>\n</dl>\n",
+            ],
+            'one-space fence after an attribute line' => [
+                ": t\n\n  {#s}\n ~~~\n  x\n\n ~~~\n",
+                "<dl>\n<dt>t</dt>\n<dd>\n<pre id=\"s\"><code> x\n\n</code></pre>\n</dd>\n</dl>\n",
+            ],
+            'list item before a fence keeps the attribute line' => [
+                ": t\n\n  - item\n  ~~~\n  x\n\n ~~~\n  {#d}\n",
+                "<dl>\n<dt>t</dt>\n<dd id=\"d\">\n<ul>\n<li>\nitem\n</li>\n</ul>\n<pre><code>x\n\n</code></pre>\n</dd>\n</dl>\n",
+            ],
+            'one-space fence in a continuation description' => [
+                ": t\n\n ~~~\n  x\n ~~~\n: +\n\n ~~~\n  y\n ~~~\n",
+                "<dl>\n<dt>t</dt>\n<dd>\n<pre><code> x\n</code></pre>\n</dd>\n<dd>\n<pre><code> y\n</code></pre>\n</dd>\n</dl>\n",
+            ],
+            'one-space fence after a link paragraph' => [
+                ": t\n\n  [link](url)\n\n ~~~\n  x\n ~~~\n",
+                "<dl>\n<dt>t</dt>\n<dd>\n<p><a href=\"url\">link</a></p>\n<pre><code> x\n</code></pre>\n</dd>\n</dl>\n",
+            ],
+            'partly valid brace line stays paragraph text' => [
+                ": t\n\n  intro\n  {a + b}\n",
+                "<dl>\n<dt>t</dt>\n<dd>\n<p>intro\n{a + b}</p>\n</dd>\n</dl>\n",
+            ],
+            'percent sign inside a quoted value after a comment stays text' => [
+                ": t\n\n  intro\n  {title=%c%\"100% done\"}\n",
+                "<dl>\n<dt>t</dt>\n<dd>\n<p>intro\n{title=%c%“100% done”</p>\n</dd>\n</dl>\n",
+            ],
+            'id with a non-ASCII letter is still a dd attribute line' => [
+                ": t\n\n  intro\n  {#café .note}\n",
+                "<dl>\n<dt>t</dt>\n<dd class=\"note\" id=\"café\">\n<p>intro</p>\n</dd>\n</dl>\n",
+            ],
+            'second one-space fence keeps relative indent' => [
+                ": t\n\n ~~~\n  x\n ~~~\n\n ~~~\n   y\n ~~~\n",
+                "<dl>\n<dt>t</dt>\n<dd>\n<pre><code> x\n</code></pre>\n<pre><code>  y\n</code></pre>\n</dd>\n</dl>\n",
+            ],
+            'one-space fence after a paragraph starting with code' => [
+                ": t\n\n `a` b\n\n ~~~\n  y\n ~~~\n",
+                "<dl>\n<dt>t</dt>\n<dd>\n<p><code>a</code> b</p>\n<pre><code> y\n</code></pre>\n</dd>\n</dl>\n",
+            ],
+            'one-space fence after a list' => [
+                ": t\n\n  - a\n\n ~~~\n  y\n ~~~\n",
+                "<dl>\n<dt>t</dt>\n<dd>\n<ul>\n<li>\na\n</li>\n</ul>\n<pre><code> y\n</code></pre>\n</dd>\n</dl>\n",
+            ],
+            'one-space fence after a multi-line attribute' => [
+                ": t\n\n  {.c\n   #e}\n ~~~\n  x\n ~~~\n",
+                "<dl>\n<dt>t</dt>\n<dd>\n<pre class=\"c\" id=\"e\"><code> x\n</code></pre>\n</dd>\n</dl>\n",
+            ],
+            'multi-line attribute before a fence keeps a brace line as code' => [
+                ": t\n\n  {.sample\n    .bar}\n  ~~~\n  {#data}\n",
+                "<dl>\n<dt>t</dt>\n<dd>\n<pre class=\"sample bar\"><code>{#data}\n</code></pre>\n</dd>\n</dl>\n",
+            ],
+            'fence after a multi-line attribute ends before an unindented line' => [
+                ": t\n\n   {.sample\n     #foo}\n  ~~~\noutside\n",
+                "<dl>\n<dt>t</dt>\n<dd>\n<pre class=\"sample\" id=\"foo\"><code></code></pre>\n</dd>\n</dl>\n<p>outside</p>\n",
+            ],
+            'table row before a fence keeps a brace line as code' => [
+                ": t\n\n  | a |\n  ~~~\n  {#data}\n",
+                "<dl>\n<dt>t</dt>\n<dd>\n<table>\n<tr>\n<td>a</td>\n</tr>\n</table>\n<pre><code>{#data}\n</code></pre>\n</dd>\n</dl>\n",
+            ],
+            'indented table row before a fence keeps a brace line as code' => [
+                ": t\n\n     | a |\n  ~~~\n  {#data}\n",
+                "<dl>\n<dt>t</dt>\n<dd>\n<table>\n<tr>\n<td>a</td>\n</tr>\n</table>\n<pre><code>{#data}\n</code></pre>\n</dd>\n</dl>\n",
+            ],
+            'fence after a list item paragraph keeps a brace line as code' => [
+                ": t\n\n  - item\n  ~~~\n  {#d}\n",
+                "<dl>\n<dt>t</dt>\n<dd>\n<ul>\n<li>\nitem\n</li>\n</ul>\n<pre><code>{#d}\n</code></pre>\n</dd>\n</dl>\n",
+            ],
+            'fence after a quote paragraph keeps a brace line as code' => [
+                ": t\n\n  > q\n  ~~~\n  {#d}\n",
+                "<dl>\n<dt>t</dt>\n<dd>\n<blockquote>\n<p>q</p>\n</blockquote>\n<pre><code>{#d}\n</code></pre>\n</dd>\n</dl>\n",
+            ],
+            'fence in a list item closes before an unindented attribute line' => [
+                ": t\n\n  - item\n\n    ~~~\n    x\n  {#d}\n",
+                "<dl>\n<dt>t</dt>\n<dd id=\"d\">\n<ul>\n<li>\n<p>item</p>\n<pre><code>x\n</code></pre>\n</li>\n</ul>\n</dd>\n</dl>\n",
+            ],
+            'fence inside a list item paragraph is text' => [
+                ": t\n\n  - item\n    ~~~\n  {#d}\n",
+                "<dl>\n<dt>t</dt>\n<dd id=\"d\">\n<ul>\n<li>\nitem\n~~~\n</li>\n</ul>\n</dd>\n</dl>\n",
+            ],
+            'fence inside a closed div leaves the attribute line' => [
+                ": t\n\n  ::: d\n  ~~~\n  x\n  ~~~\n  :::\n  {#d}\n",
+                "<dl>\n<dt>t</dt>\n<dd id=\"d\">\n<div class=\"d\">\n<pre><code>x\n</code></pre>\n</div>\n</dd>\n</dl>\n",
+            ],
+            'comment interrupting a paragraph holds a brace line' => [
+                ": t\n\n  foo\n  %%%\n  {#d}\n",
+                "<dl>\n<dt>t</dt>\n<dd>\n<p>foo</p>\n</dd>\n</dl>\n",
+            ],
+            'fence after a footnote line keeps a brace line as code' => [
+                ": t\n\n  [^n]: note\n  ~~~\n  {#d}\n",
+                "<dl>\n<dt>t</dt>\n<dd>\n<pre><code>{#d}\n</code></pre>\n</dd>\n</dl>\n",
+            ],
+            'fence after an empty list item keeps a brace line as code' => [
+                ": t\n\n  -\n  ~~~\n  {#d}\n",
+                "<dl>\n<dt>t</dt>\n<dd>\n<ul>\n<li>\n</li>\n</ul>\n<pre><code>{#d}\n</code></pre>\n</dd>\n</dl>\n",
+            ],
+            'fence after a lazy list line keeps a brace line as code' => [
+                ": t\n\n  - a\n  lazy\n  ~~~\n  {#d}\n",
+                "<dl>\n<dt>t</dt>\n<dd>\n<ul>\n<li>\na\nlazy\n</li>\n</ul>\n<pre><code>{#d}\n</code></pre>\n</dd>\n</dl>\n",
+            ],
+            'fence after a line block keeps a brace line as code' => [
+                ": t\n\n  | a\n  | b\n  ~~~\n  {#d}\n",
+                "<dl>\n<dt>t</dt>\n<dd>\n<div class=\"line-block\">\n<p>a<br>\nb</p>\n</div>\n<pre><code>{#d}\n</code></pre>\n</dd>\n</dl>\n",
+            ],
+            'comment in a list item closes before an unindented attribute line' => [
+                ": t\n\n  - a\n\n    %%%\n  {#d}\n",
+                "<dl>\n<dt>t</dt>\n<dd id=\"d\">\n<ul>\n<li>\n<p>a</p>\n</li>\n</ul>\n</dd>\n</dl>\n",
+            ],
+            'fence in a quoted list closes before an unquoted attribute line' => [
+                ": t\n\n  > - a\n  > ~~~\n  {#d}\n",
+                "<dl>\n<dt>t</dt>\n<dd id=\"d\">\n<blockquote>\n<ul>\n<li>\na\n</li>\n</ul>\n<pre><code></code></pre>\n</blockquote>\n</dd>\n</dl>\n",
+            ],
+            'fence in a list item on a one-space line keeps the default strip' => [
+                ": t\n\n - ~~~\n   x\n   ~~~\n",
+                "<dl>\n<dt>t</dt>\n<dd>\n<ul>\n<li>\n<pre><code>x\n</code></pre>\n</li>\n</ul>\n</dd>\n</dl>\n",
+            ],
+            'tab before a heading leaves fence-shaped text' => [
+                ": t\n\n  \t# h\n  ~~~\n  {#d}\n",
+                "<dl>\n<dt>t</dt>\n<dd id=\"d\">\n<p># h\n~~~</p>\n</dd>\n</dl>\n",
+            ],
+            'fence after a blank quote line closes with the quote' => [
+                ": t\n\n  > a\n  >\n  > ~~~\n  {#d}\n",
+                "<dl>\n<dt>t</dt>\n<dd id=\"d\">\n<blockquote>\n<p>a</p>\n<pre><code></code></pre>\n</blockquote>\n</dd>\n</dl>\n",
+            ],
+            'fence in an indented div keeps a brace line as code' => [
+                ": t\n\n   :::\n   ~~~\n  {#d}\n",
+                "<dl>\n<dt>t</dt>\n<dd>\n<div>\n<pre><code>{#d}\n</code></pre>\n</div>\n</dd>\n</dl>\n",
+            ],
             'one-space body' => [
                 ": t\n\n x",
                 "<dl>\n<dt>t</dt>\n<dd>\n<p>x</p>\n</dd>\n</dl>\n",
