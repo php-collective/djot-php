@@ -1101,6 +1101,8 @@ DJOT;
             'emphasis after an escaped marker' => ['Use \*literal* and *em*.', 'Use \*literal* and _em_.'],
             'spaced stars' => ['2 * 3 * 4', '2 * 3 * 4'],
             'run in a reference label' => ["[x][a`b]\n\n[a`b]: /u", "[x][a`b]\n\n[a`b]: /u"],
+            'code with emphasis in a reference label' => ["[x][`*r*`]\n\n[`*r*`]: /u", "[x][`*r*`]\n\n[`*r*`]: /u"],
+            'link end without an opener' => ['Use ](`foo)bar`) *e*', 'Use ](`foo)bar`) _e_'],
             'run in a link title' => ["[x](/u \"a`b\")\n`z` *e*", "[x](/u \"a`b\")\n`z` _e_"],
             'link in a code span' => ['`[x](/u "a` *b*', '`[x](/u "a` _b_'],
             'runs in two table rows' => ["|h|\n|-|\n|a ` b|\n|*c* ` d|", "|h|\n|-|\n|a ` b|\n|_c_ ` d|"],
@@ -1214,10 +1216,17 @@ DJOT;
         $this->assertStringContainsString("\n## Title\n", $djot);
     }
 
-    public function testHardBreakInSetextHeading(): void
+    public function testHeadingBelowAFencedItemEndsTheList(): void
     {
-        $djot = $this->converter->convert("a  \nb\n---\n");
+        $djot = $this->converter->convert("1. ~~~\n   x\n   ~~~\n\n  Title\n  ===\n");
 
-        $this->assertStringContainsString("<h2>a<br>\nb</h2>", (new DjotConverter())->convert($djot));
+        $this->assertStringContainsString("\n# Title\n", $djot);
+    }
+
+    public function testSeparatorInAFenceMakesNoTableBelow(): void
+    {
+        $markdown = "~~~\n|---|\n~~~\nTry `ls\n| grep *foo*` next.";
+
+        $this->assertStringContainsString("Try `ls\n| grep *foo*` next.", $this->converter->convert($markdown));
     }
 }

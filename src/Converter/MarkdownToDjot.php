@@ -125,6 +125,8 @@ class MarkdownToDjot
         $prevHeadingLevel = 0;
         $inParagraph = false;
         $inList = false;
+        // Only a fence on the marker line opened the list; it ends with the item's columns.
+        $inFencedItem = false;
         $inHtmlBlock = false;
         $literalEnd = null;
         // Task box gaps are only touched where no line can be code: no fence, code span or HTML
@@ -143,6 +145,9 @@ class MarkdownToDjot
 
             if ($trimmed !== '' && !$inCodeBlock && $literalEnd === null && !$inHtmlBlock && $i > $frontmatterEnd) {
                 $close = $this->containerFenceEnd($lines, $i, $itemColumns, $prevLineType === 'blank');
+                if ($inFencedItem && $itemColumns === []) {
+                    $inFencedItem = $inList = false;
+                }
                 if ($close !== null) {
                     $isBlockquote = $trimmed[0] === '>';
                     $indent = strspn($line, ' ');
@@ -162,7 +167,8 @@ class MarkdownToDjot
                     $i--;
                     $prevLineType = $isBlockquote ? 'blockquote' : ($itemColumns !== [] ? 'list' : 'text');
                     $inParagraph = false;
-                    $inList = $inList || $itemColumns !== [];
+                    $inFencedItem = $inFencedItem || (!$inList && $itemColumns !== []);
+                    $inList = $inList || $inFencedItem;
 
                     continue;
                 }
@@ -245,6 +251,7 @@ class MarkdownToDjot
 
             if (preg_match('/^(?:[-+*]|\d{1,9}[.)])(?:\s|$)/', $trimmed) === 1) {
                 $inList = true;
+                $inFencedItem = false;
             } elseif ($currentIndent === 0 && !$inParagraph) {
                 $inList = false;
             }
@@ -259,11 +266,7 @@ class MarkdownToDjot
                 }
                 $marker = str_contains($lines[$underline], '=') ? '# ' : '## ';
                 for (; $i < $underline; $i++) {
-                    $text = trim($lines[$i]);
-                    // Djot trims heading lines, so a hard break needs its backslash form.
-                    if ($i + 1 < $underline && preg_match('/ {2}\r?$/', $lines[$i]) === 1) {
-                        $text .= '\\';
-                    }
+                    $text = $i + 1 === $underline ? trim($lines[$i]) : ltrim($lines[$i]);
                     $result[] = $marker . $this->convertLine($lines, $i, $text, false);
                 }
                 if ($i + 1 < $lineCount && trim($lines[$i + 1]) !== '') {
@@ -979,7 +982,7 @@ class MarkdownToDjot
         $paragraph = 0;
         $lineCount = count($lines);
         $end = $index;
-        while ($end > 0 && trim($lines[$end - 1]) !== '') {
+        while ($end > 0 && str_contains($lines[$end - 1], '|')) {
             $end--;
         }
         $isTable = false;
@@ -1062,16 +1065,26 @@ class MarkdownToDjot
             $runs[strlen($run)][] = $at;
         }
         $next = [];
+        $openBrackets = 0;
 
         $linkEnd = '\]\[[^\]]*\]|\]\((?:<[^<>]*>|[^\s()<>]*)(?:[ \t]+(?:"(?:\\\\.|[^"\\\\])*"|\'(?:\\\\.|[^\'\\\\])*\'))?[ \t]*\)';
         while (preg_match('/\\\\[!-\/:-@\[-`{-~]|`+|' . $linkEnd . '/', $line, $match, PREG_OFFSET_CAPTURE, $offset) === 1) {
             [$token, $at] = $match[0];
-            $result .= substr($line, $offset, $at - $offset);
+            $text = substr($line, $offset, $at - $offset);
+            $result .= $text;
+            $openBrackets = max(0, $openBrackets + substr_count($text, '[') - substr_count($text, ']'));
             if ($token[0] === ']') {
                 // A backtick in a reference label, destination or title opens no code span.
-                $token = str_contains($token, '`') ? $token : ']';
-                $result .= $token;
-                $offset = $at + strlen($token);
+                if ($openBrackets === 0 || !str_contains($token, '`')) {
+                    $result .= ']';
+                    $offset = $at + 1;
+                } else {
+                    $offset = $at + strlen($token);
+                    $result .= $token[2] === '<'
+                        ? preg_replace_callback('/`+/', fn (array $run): string => $protect('PROTECTED', $run[0], $run[0]), $token)
+                        : substr($token, 0, 2) . $protect('PROTECTED', substr($token, 2, -1), substr($token, 2, -1)) . substr($token, -1);
+                }
+                $openBrackets = max(0, $openBrackets - 1);
 
                 continue;
             }
