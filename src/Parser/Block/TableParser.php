@@ -6,6 +6,7 @@ namespace Djot\Parser\Block;
 
 use Djot\Node\Block\TableCell;
 use Djot\Parser\Utility\AttributeParser;
+use ReflectionMethod;
 
 /**
  * Parser for table blocks.
@@ -19,6 +20,31 @@ use Djot\Parser\Utility\AttributeParser;
  */
 class TableParser
 {
+    /**
+     * Whether no subclass replaces how cells are split, trimmed or merged, resolved on first use.
+     */
+    private ?bool $defaultCellSplitting = null;
+
+    /**
+     * Whether cell contents come from this class's own splitting, so their row offsets hold.
+     *
+     * @internal
+     */
+    public function usesDefaultCellSplitting(): bool
+    {
+        if ($this->defaultCellSplitting === null) {
+            $this->defaultCellSplitting = true;
+            $methods = ['stripRowAttributes', 'parseTableCells', 'parseTableCellsWithAttributes', 'parseContinuationCells', 'mergeCellContents', 'trimCellContent'];
+            foreach ($methods as $method) {
+                if ((new ReflectionMethod($this, $method))->getDeclaringClass()->getName() !== self::class) {
+                    $this->defaultCellSplitting = false;
+                }
+            }
+        }
+
+        return $this->defaultCellSplitting;
+    }
+
     /**
      * Check if a line could be a table row.
      * A line must start with | and end with | (optionally followed by row attributes).
@@ -176,6 +202,20 @@ class TableParser
      */
     public function parseTableCells(string $line): array
     {
+        return $this->splitTableCells($line, false)['cells'];
+    }
+
+    /**
+     * Split a row into cells, with the byte offset in the row where each cell starts
+     * and the number of escaped pipes each cell shortened to `|`.
+     *
+     * @param string $line The table row line
+     * @param bool $positions Whether to record offsets and escapes; without them both lists stay empty
+     *
+     * @return array{cells: list<string>, offsets: list<int>, escapes: list<int>}
+     */
+    public function splitTableCells(string $line, bool $positions = true): array
+    {
         // Strip row attributes first
         $line = $this->stripRowAttributes($line);
 
@@ -186,11 +226,25 @@ class TableParser
         $line = substr($line, 1, -1);
 
         if (!str_contains($line, '`') && !str_contains($line, '\\')) {
-            return explode('|', $line);
+            $cells = explode('|', $line);
+            if (!$positions) {
+                return ['cells' => $cells, 'offsets' => [], 'escapes' => []];
+            }
+            $offsets = [];
+            $offset = 1;
+            foreach ($cells as $cell) {
+                $offsets[] = $offset;
+                $offset += strlen($cell) + 1;
+            }
+
+            return ['cells' => $cells, 'offsets' => $offsets, 'escapes' => array_fill(0, count($cells), 0)];
         }
 
         // Split by | but not \| and not | inside code spans
         $cells = [];
+        $offsets = $positions ? [1] : [];
+        $escapes = [];
+        $cellEscapes = 0;
         $currentCell = '';
         $inCode = false;
         $codeDelimLength = 0;
@@ -232,6 +286,7 @@ class TableParser
             // Check for escaped pipe
             if ($char === '\\' && $i + 1 < $length && $line[$i + 1] === '|') {
                 $currentCell .= '|';
+                $cellEscapes++;
                 $i++; // Skip the |
 
                 continue;
@@ -240,6 +295,11 @@ class TableParser
             // Cell delimiter (unescaped | outside code span)
             if ($char === '|' && !$inCode) {
                 $cells[] = $currentCell;
+                if ($positions) {
+                    $offsets[] = $i + 2;
+                    $escapes[] = $cellEscapes;
+                    $cellEscapes = 0;
+                }
                 $currentCell = '';
 
                 continue;
@@ -251,7 +311,11 @@ class TableParser
         // Add the last cell
         $cells[] = $currentCell;
 
-        return $cells;
+        if ($positions) {
+            $escapes[] = $cellEscapes;
+        }
+
+        return ['cells' => $cells, 'offsets' => $offsets, 'escapes' => $escapes];
     }
 
     /**
@@ -264,12 +328,43 @@ class TableParser
      */
     public function parseTableCellsWithAttributes(string $line): array
     {
-        $cells = $this->parseTableCells($line);
+        return $this->cellsWithAttributes($line, false);
+    }
+
+    /**
+     * Like parseTableCellsWithAttributes(), with where each cell's content starts in the row.
+     *
+     * @internal Only for the default cell splitting, see usesDefaultCellSplitting().
+     *
+     * @param string $line The table row line
+     *
+     * @return array<array{content: string, attributes: array<string, string>, offset?: int, escapes?: int}> Array of cell data;
+     *     offset is the byte offset in the row where the content after the attributes starts,
+     *     escapes the number of escaped pipes in that content
+     */
+    public function parseTableCellsWithPositions(string $line): array
+    {
+        return $this->cellsWithAttributes($line, true);
+    }
+
+    /**
+     * @param string $line The table row line
+     * @param bool $positions Whether to add each cell's offset and escaped pipes
+     *
+     * @return array<array{content: string, attributes: array<string, string>, offset?: int, escapes?: int}>
+     */
+    private function cellsWithAttributes(string $line, bool $positions): array
+    {
+        $split = $positions
+            ? $this->splitTableCells($line)
+            : ['cells' => $this->parseTableCells($line), 'offsets' => [], 'escapes' => []];
         $result = [];
 
-        foreach ($cells as $cellContent) {
+        foreach ($split['cells'] as $index => $cellContent) {
             $attributes = [];
             $content = $cellContent;
+            $offset = $split['offsets'][$index] ?? null;
+            $escapes = $split['escapes'][$index] ?? 0;
 
             // Check for cell attribute at start: {.class} content
             // Attribute must be immediately at start (no leading whitespace)
@@ -284,13 +379,19 @@ class TableParser
                     $attributes = AttributeParser::parse($inner);
                     // Remove the attribute from content
                     $content = substr($cellContent, strlen($matches[0]));
+                    // The splitter turned each `\|` into `|`; walk the row to find where the attribute ends.
+                    for ($taken = $offset === null ? 0 : strlen($matches[0]); $taken > 0; $taken--) {
+                        $escaped = ($line[$offset] ?? '') === '\\' && ($line[$offset + 1] ?? '') === '|';
+                        $offset += $escaped ? 2 : 1;
+                        $escapes -= $escaped ? 1 : 0;
+                    }
                 }
             }
 
             $result[] = [
                 'content' => $content,
                 'attributes' => $attributes,
-            ];
+            ] + ($offset === null ? [] : ['offset' => $offset, 'escapes' => $escapes]);
         }
 
         return $result;

@@ -104,6 +104,11 @@ class InlineParser
      */
     protected array $sourceColumnMap = [];
 
+    /**
+     * Id of the table cell this parse maps exactly, see BlockParser::claimTableCellFrame().
+     */
+    protected ?int $tableCellFrame = null;
+
     protected int $textOrigin = 0;
 
     /**
@@ -476,10 +481,14 @@ class InlineParser
             $mappedStart = $sourceLine + ($sourceLineMap === null ? $this->blockParser->getLineOffset() : 0);
             $this->sourceLineMap = $sourceLineMap ?? range($mappedStart, $mappedStart + count($this->sourceTextLines) - 1);
             $this->sourceColumnMap = [];
+            // An explicit column belongs to the caller, and a subclass may rewrite the text; both keep the search.
+            $cell = $sourceColumn === null && static::class === self::class ? $this->blockParser->claimTableCellFrame($text) : null;
+            $this->tableCellFrame = $cell[0] ?? null;
             foreach ($this->sourceTextLines as $index => $line) {
-                $this->sourceColumnMap[] = $index === 0 && $sourceColumn !== null
+                $mappedLine = $this->sourceLineMap[$index] ?? $mappedStart;
+                $this->sourceColumnMap[] = $cell[1][$mappedLine] ?? ($index === 0 && $sourceColumn !== null
                     ? $sourceColumn
-                    : $this->blockParser->sourceColumn($this->sourceLineMap[$index] ?? $mappedStart, $line, 1);
+                    : $this->blockParser->sourceColumn($mappedLine, $line, 1));
             }
         }
         $this->parseInlines($parent, $text, 0);
@@ -592,6 +601,65 @@ class InlineParser
     }
 
     /**
+     * Whether an inline parse is running, so a nested one reenters it.
+     *
+     * @internal
+     */
+    public function isParsing(): bool
+    {
+        return $this->inlineDepth > 0;
+    }
+
+    /**
+     * Drop the last parse's warning state, so its source text is not kept alive.
+     *
+     * @internal
+     */
+    public function clearWarningState(): void
+    {
+        $this->sourceText = '';
+        $this->lineBreakOffsets = [];
+        $this->warningLineIndex = 0;
+        $this->sourceTextLines = [];
+        $this->sourceLineMap = [];
+        $this->sourceColumnMap = [];
+        $this->tableCellFrame = null;
+    }
+
+    /**
+     * The state warning positions are computed from, for a caller to restore around a reentrant parse.
+     *
+     * @internal
+     *
+     * @return array<string, mixed>
+     */
+    public function saveWarningState(): array
+    {
+        return [
+            'currentLine' => $this->currentLine,
+            'sourceText' => $this->sourceText,
+            'lineBreakOffsets' => $this->lineBreakOffsets,
+            'warningLineIndex' => $this->warningLineIndex,
+            'sourceTextLines' => $this->sourceTextLines,
+            'sourceLineMap' => $this->sourceLineMap,
+            'sourceColumnMap' => $this->sourceColumnMap,
+            'tableCellFrame' => $this->tableCellFrame,
+        ];
+    }
+
+    /**
+     * @internal
+     *
+     * @param array<string, mixed> $state From saveWarningState()
+     */
+    public function restoreWarningState(array $state): void
+    {
+        foreach ($state as $property => $value) {
+            $this->{$property} = $value;
+        }
+    }
+
+    /**
      * @return array{line: int, column: int}
      */
     protected function warningLocation(int $pos, string $marker): array
@@ -628,7 +696,16 @@ class InlineParser
 
         return [
             'line' => $sourceLine,
-            'column' => $this->blockParser->sourceWarningColumn($sourceLine, $marker, $fallback),
+            'column' => $this->tableCellFrame !== null
+                // A cell's later segments sit on other lines, so only this line's part of the marker can be checked.
+                ? $this->blockParser->tableCellWarningColumn(
+                    $this->tableCellFrame,
+                    $sourceLine,
+                    $marker,
+                    $fallback,
+                    isset($breaks[$lineIndex]) ? substr($marker, 0, max(0, $breaks[$lineIndex] - $absolute)) : $marker,
+                )
+                : $this->blockParser->sourceWarningColumn($sourceLine, $marker, $fallback),
         ];
     }
 
