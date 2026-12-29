@@ -6,6 +6,7 @@ namespace Djot\Test\TestCase;
 
 use Djot\DjotConverter;
 use Djot\Node\Document;
+use Djot\Node\Inline\Span;
 use Djot\Node\Node;
 use Djot\Parser\Block\TableParser;
 use Djot\Parser\BlockParser;
@@ -414,7 +415,7 @@ final class InlineWarningSourcePositionTest extends TestCase
             {
                 $this->tableCellStarts[0] = [$start, 2];
 
-                return $this->sourceWarningColumn(0, '', $column);
+                return $this->tableCellWarningColumn(0, $column);
             }
         };
         $parser->parse("| a \\| b \\| c |\n");
@@ -526,6 +527,43 @@ final class InlineWarningSourcePositionTest extends TestCase
 
         $this->assertCount(100000, $cells);
         $this->assertLessThan(1.5, $split / $explode);
+    }
+
+    public function testNestedInlineParseInACellKeepsItsExplicitColumn(): void
+    {
+        $parser = new BlockParser(collectWarnings: true);
+        $parser->getInlineParser()->addInlinePattern('/@(\S+)/', static function (string $match, array $groups) use ($parser): Span {
+            $span = new Span();
+            (new InlineParser($parser))->parse($span, $groups[1], 0, [0], 11);
+
+            return $span;
+        });
+        $parser->parse("| prefix @[^m] |\n");
+
+        $this->assertSame([11], array_map(static fn ($warning): int => $warning->getColumn(), $parser->getWarnings()));
+    }
+
+    public function testContinuationRowIsSplitOnceForWarnings(): void
+    {
+        $splits = [];
+        foreach ([false, true] as $warnings) {
+            $tables = new class extends TableParser {
+                public int $splits = 0;
+
+                public function splitTableCells(string $line, bool $positions = true): array
+                {
+                    $this->splits++;
+
+                    return parent::splitTableCells($line, $positions);
+                }
+            };
+            $parser = new BlockParser(collectWarnings: $warnings);
+            (new ReflectionProperty(BlockParser::class, 'tableParser'))->setValue($parser, $tables);
+            $parser->parse("| a | b |\n+ c \\| d | [^m] |\n");
+            $splits[] = $tables->splits;
+        }
+
+        $this->assertSame($splits[0], $splits[1]);
     }
 
     public function testRepeatedTableCellTextUsesEachCellsColumn(): void

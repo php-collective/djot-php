@@ -104,6 +104,13 @@ class InlineParser
      */
     protected array $sourceColumnMap = [];
 
+    /**
+     * Per source line, the authored column of the table cell this parse maps exactly.
+     *
+     * @var array<int, int>
+     */
+    protected array $tableCellColumns = [];
+
     protected int $textOrigin = 0;
 
     /**
@@ -476,9 +483,12 @@ class InlineParser
             $mappedStart = $sourceLine + ($sourceLineMap === null ? $this->blockParser->getLineOffset() : 0);
             $this->sourceLineMap = $sourceLineMap ?? range($mappedStart, $mappedStart + count($this->sourceTextLines) - 1);
             $this->sourceColumnMap = [];
+            $cellColumns = $this->blockParser->claimTableCellColumns();
+            // An explicit column belongs to the caller, not to the table cell.
+            $this->tableCellColumns = $sourceColumn === null ? $cellColumns : [];
             foreach ($this->sourceTextLines as $index => $line) {
                 $mappedLine = $this->sourceLineMap[$index] ?? $mappedStart;
-                $this->sourceColumnMap[] = $this->blockParser->tableCellColumn($mappedLine) ?? ($index === 0 && $sourceColumn !== null
+                $this->sourceColumnMap[] = $this->tableCellColumns[$mappedLine] ?? ($index === 0 && $sourceColumn !== null
                     ? $sourceColumn
                     : $this->blockParser->sourceColumn($mappedLine, $line, 1));
             }
@@ -629,7 +639,9 @@ class InlineParser
 
         return [
             'line' => $sourceLine,
-            'column' => $this->blockParser->sourceWarningColumn($sourceLine, $marker, $fallback),
+            'column' => isset($this->tableCellColumns[$sourceLine])
+                ? $this->blockParser->tableCellWarningColumn($sourceLine, $fallback)
+                : $this->blockParser->sourceWarningColumn($sourceLine, $marker, $fallback),
         ];
     }
 

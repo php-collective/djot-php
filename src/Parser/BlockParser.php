@@ -231,6 +231,11 @@ class BlockParser
     protected array $tableEscapeWalk = [];
 
     /**
+     * Whether an inline parse already took the table cell columns.
+     */
+    protected bool $tableCellClaimed = true;
+
+    /**
      * Custom block patterns: array of [pattern => callback]
      * Callback receives (array $lines, int $startIndex, Node $parent, BlockParser $parser)
      * and should return number of lines consumed, or null if not matched
@@ -614,6 +619,7 @@ class BlockParser
         $this->warningColumnCursors = [];
         $this->tableCellStarts = [];
         $this->tableEscapeWalk = [];
+        $this->tableCellClaimed = true;
 
         // Gate document-wide collectors by syntax family. The predicates only
         // skip impossible families; false positives merely retain the existing
@@ -4324,11 +4330,12 @@ class BlockParser
 
             // Check for continuation rows (lines starting with +)
             while ($i < $count && $this->tableParser->isContinuationRow($lines[$i])) {
-                $continuationCells = $this->tableParser->parseContinuationCells($lines[$i]);
                 $continuationColumns = [];
                 if ($exactColumns) {
+                    // Same split as parseContinuationCells(), with the positions.
                     $continuationLine = ltrim($lines[$i]);
                     $split = $this->tableParser->splitTableCells('|' . substr($continuationLine, 1));
+                    $continuationCells = $split['cells'];
                     // mergeCellContents() trims segments with trim(), so skip the same whitespace.
                     $continuationColumns = $this->tableCellColumns(
                         $this->tableLineOffset + $i,
@@ -4345,6 +4352,8 @@ class BlockParser
                         ),
                         " \t\n\r\0\x0B",
                     );
+                } else {
+                    $continuationCells = $this->tableParser->parseContinuationCells($lines[$i]);
                 }
                 foreach ($this->collectWarnings ? $continuationCells : [] as $idx => $continuation) {
                     if (trim($continuation) === '') {
@@ -4523,6 +4532,7 @@ class BlockParser
                                 $this->tableCellStarts[$cellLineMap[$segment] ?? $cellLines[0] + $this->lineOffset + $segment] = [$column[0] - 1, $column[1]];
                             }
                         }
+                        $this->tableCellClaimed = $this->tableCellStarts === [];
                         try {
                             $this->inlineParser->parse(
                                 $cell,
@@ -4535,6 +4545,7 @@ class BlockParser
                         } finally {
                             $this->tableCellStarts = [];
                             $this->tableEscapeWalk = [];
+                            $this->tableCellClaimed = true;
                         }
                     }
                     if (!$indexedSpans) {
@@ -6019,7 +6030,27 @@ class BlockParser
     }
 
     /**
-     * Authored column where the table cell whose inlines are being parsed starts on a source line, if known.
+     * Per source line, the authored column where the table cell about to be parsed starts.
+     *
+     * Only the first inline parse after the table code sets them up gets them, so a
+     * nested parse inside the cell keeps its own coordinates.
+     *
+     * @internal
+     *
+     * @return array<int, int>
+     */
+    public function claimTableCellColumns(): array
+    {
+        if ($this->tableCellClaimed) {
+            return [];
+        }
+        $this->tableCellClaimed = true;
+
+        return array_map(static fn (array $start): int => $start[0] + 1, $this->tableCellStarts);
+    }
+
+    /**
+     * Map a warning column of the claimed table cell, counting each escaped pipe as one byte, to the source.
      *
      * Its warnings then map to the source exactly, so marker text in another cell,
      * or earlier in the same cell, cannot claim them.
@@ -6027,17 +6058,15 @@ class BlockParser
      * @internal
      *
      * @param int $sourceLine
+     * @param int $fallback
      */
-    public function tableCellColumn(int $sourceLine): ?int
+    public function tableCellWarningColumn(int $sourceLine, int $fallback): int
     {
-        return isset($this->tableCellStarts[$sourceLine]) ? $this->tableCellStarts[$sourceLine][0] + 1 : null;
+        return isset($this->tableCellStarts[$sourceLine]) ? $this->tableCellSourceOffset($sourceLine, $fallback - 1) + 1 : $fallback;
     }
 
     public function sourceWarningColumn(int $sourceLine, string $marker, int $fallback): int
     {
-        if (isset($this->tableCellStarts[$sourceLine])) {
-            return $this->tableCellSourceOffset($sourceLine, $fallback - 1) + 1;
-        }
         $source = $this->sourceLines[$sourceLine] ?? '';
         $cursor = $this->warningColumnCursors[$sourceLine] ?? 0;
         $fallbackOffset = $fallback - 1;
