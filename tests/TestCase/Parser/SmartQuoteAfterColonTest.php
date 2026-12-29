@@ -162,6 +162,8 @@ class SmartQuoteAfterColonTest extends TestCase
 
             return memory_get_peak_usage() - $before;
         };
+        // Unmeasured run first, so autoloading does not land in either sample.
+        $peak('`a` "Note:"');
 
         $quotes = $peak('`' . str_repeat('"', 200000) . '` "Note:"');
         self::assertLessThan(2, $quotes / $peak('`' . str_repeat('a', 200000) . '` "Note:"'));
