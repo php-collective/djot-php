@@ -293,6 +293,7 @@ class TableParser
         foreach ($split['cells'] as $index => $cellContent) {
             $attributes = [];
             $content = $cellContent;
+            $offset = $split['offsets'][$index];
 
             // Check for cell attribute at start: {.class} content
             // Attribute must be immediately at start (no leading whitespace)
@@ -307,13 +308,15 @@ class TableParser
                     $attributes = AttributeParser::parse($inner);
                     // Remove the attribute from content
                     $content = substr($cellContent, strlen($matches[0]));
+                    // Each pipe in the attribute was written as an escaped `\|`.
+                    $offset += strlen($matches[0]) + substr_count($matches[0], '|');
                 }
             }
 
             $result[] = [
                 'content' => $content,
                 'attributes' => $attributes,
-                'offset' => $split['offsets'][$index] + strlen($cellContent) - strlen($content),
+                'offset' => $offset,
             ];
         }
 

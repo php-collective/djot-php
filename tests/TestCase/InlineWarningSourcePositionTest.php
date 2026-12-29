@@ -128,6 +128,10 @@ final class InlineWarningSourcePositionTest extends TestCase
             'table in a block quote' => ["> | `[^m]` | [^m] |\n", [[1, 14]]],
             'continuation row' => ["| a | b |\n+ `[^m]` | [^m] |\n", [[2, 12]]],
             'continuation of an empty cell' => ["| a | |\n+ `[^m]` | [^m] |\n", [[2, 12]]],
+            'escaped pipe in a cell attribute' => ["| `[^m]` |{title=\"a\\|b\"} hello [^m] |\n", [[1, 32]]],
+            'escaped pipe earlier in the same cell' => ["| `[^m]` | a \\| b [^m] |\n", [[1, 19]]],
+            'vertical tab before continuation content' => ["| a | b |\n+ `[^m]` |\x0Bhello [^m] |\n", [[2, 18]]],
+            'vertical tab before merged base content' => ["| a |\x0Bb [^m] |\n+ `[^m]` | c |\n", [[1, 9]]],
         ];
     }
 

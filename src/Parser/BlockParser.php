@@ -4289,6 +4289,7 @@ class BlockParser
                 if ($this->collectWarnings) {
                     $continuationLine = ltrim($lines[$i]);
                     $split = $this->tableParser->splitTableCells('|' . substr($continuationLine, 1));
+                    // mergeCellContents() trims segments with trim(), so skip the same whitespace.
                     $continuationColumns = $this->tableCellColumns(
                         $this->tableLineOffset + $i,
                         $continuationLine,
@@ -4297,6 +4298,7 @@ class BlockParser
                             $split['cells'],
                             $split['offsets'],
                         ),
+                        " \t\n\r\0\x0B",
                     );
                 }
                 foreach ($this->collectWarnings ? $continuationCells : [] as $idx => $continuation) {
@@ -4313,7 +4315,16 @@ class BlockParser
 
                         continue;
                     }
-                    $cellSources[$idx] ??= ['lines' => [$baseLineForRow], 'breaks' => [], 'columns' => [$cellColumns[$idx] ?? null]];
+                    if (!isset($cellSources[$idx])) {
+                        $raw = $mergedCells[$idx];
+                        $column = $cellColumns[$idx] ?? null;
+                        $cellSources[$idx] = [
+                            'lines' => [$baseLineForRow],
+                            'breaks' => [],
+                            // A merged base cell is trimmed with trim(), not only of spaces and tabs.
+                            'columns' => [$column === null ? null : $column + strspn($raw, " \t\n\r\0\x0B") - strspn($raw, " \t")],
+                        ];
+                    }
                     $cellSources[$idx]['lines'][] = $this->tableLineOffset + $i;
                     $cellSources[$idx]['breaks'][] = strlen($base);
                     $cellSources[$idx]['columns'][] = $continuationColumns[$idx] ?? null;
@@ -5924,10 +5935,11 @@ class BlockParser
      * @param int $localLine
      * @param string $row
      * @param array<array{content: string, offset: int}> $cells
+     * @param string $whitespace Leading characters trimmed from each cell's content
      *
      * @return array<int, int|null>
      */
-    private function tableCellColumns(int $localLine, string $row, array $cells): array
+    private function tableCellColumns(int $localLine, string $row, array $cells, string $whitespace = " \t"): array
     {
         $sourceLine = $this->blockInlineLineMap([$localLine])[0] ?? $localLine + $this->lineOffset;
         $source = $this->sourceLines[$sourceLine] ?? '';
@@ -5937,7 +5949,7 @@ class BlockParser
         }
         $columns = [];
         foreach ($cells as $cell) {
-            $columns[] = $rowStart + $cell['offset'] + strspn($cell['content'], " \t") + 1;
+            $columns[] = $rowStart + $cell['offset'] + strspn($cell['content'], $whitespace) + 1;
         }
 
         return $columns;
@@ -5956,6 +5968,20 @@ class BlockParser
         $offset = $inlineLine === '' ? false : strpos($source, $inlineLine);
 
         return ($offset === false ? 0 : $offset) + $inlineColumn;
+    }
+
+    /**
+     * Start later warning marker searches on a source line no earlier than a known column.
+     *
+     * Table cells are parsed left to right, so a search from the cell's own column
+     * cannot land on marker text in an earlier cell.
+     *
+     * @param int $sourceLine
+     * @param int $column
+     */
+    public function advanceWarningColumnCursor(int $sourceLine, int $column): void
+    {
+        $this->warningColumnCursors[$sourceLine] = max($this->warningColumnCursors[$sourceLine] ?? 0, $column - 1);
     }
 
     public function sourceWarningColumn(int $sourceLine, string $marker, int $fallback): int

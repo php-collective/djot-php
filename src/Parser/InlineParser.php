@@ -479,6 +479,9 @@ class InlineParser
             $this->sourceLineMap = $sourceLineMap ?? range($mappedStart, $mappedStart + count($this->sourceTextLines) - 1);
             $this->sourceColumnMap = [];
             foreach ($this->sourceTextLines as $index => $line) {
+                if (isset($sourceColumns[$index])) {
+                    $this->blockParser->advanceWarningColumnCursor($this->sourceLineMap[$index] ?? $mappedStart, $sourceColumns[$index]);
+                }
                 $this->sourceColumnMap[] = $sourceColumns[$index] ?? ($index === 0 && $sourceColumn !== null
                     ? $sourceColumn
                     : $this->blockParser->sourceColumn($this->sourceLineMap[$index] ?? $mappedStart, $line, 1));
