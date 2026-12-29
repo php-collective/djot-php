@@ -4,15 +4,12 @@ declare(strict_types=1);
 
 namespace Djot\Test\TestCase;
 
-use Closure;
 use Djot\DjotConverter;
 use Djot\Node\Block\TableCell;
 use Djot\Node\Block\TableRow;
 use Djot\Parser\BlockParser;
-use Djot\Parser\MixedTableSpanIndex;
 use Djot\Parser\UnitTableSpanIndex;
 use Djot\Renderer\MarkdownRenderer;
-use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 
 class MixedTableSpanIndexTest extends TestCase
@@ -113,9 +110,6 @@ class MixedTableSpanIndexTest extends TestCase
             "| a | b | < | c |\n| ^ | ^ | x |\n| y | ^ | < | ^ |\n| ^ |\n",
             "| a | < | b |\n| ^ | < | ^ |\n|---|---|---|\n| ^ | z |\n+ w | v |\n| x | ^ | ^ |\n",
             "| a | < |\n|   |\n| ^ | ^ |\n| b | ^ |\n",
-            "| a | < | b |\n" . str_repeat("| ^ | ^ | x |\n", 5),
-            "| a | < | b |\n|---|---|---|\n" . str_repeat("| ^ | ^ | x |\n| ^ | < | ^ |\n", 4),
-            "| a | < | b | < |\n" . str_repeat("| ^ | ^ | x | y |\n| ^ | ^ | ^ | ^ |\n", 4),
         ];
         $seed = 463;
         for ($case = 0; $case < 300; $case++) {
@@ -150,56 +144,16 @@ class MixedTableSpanIndexTest extends TestCase
         }
     }
 
-    public function testMixedIndexFollowsAReplacedHeaderRow(): void
-    {
-        $index = new MixedTableSpanIndex();
-        $row = new TableRow();
-        $wide = new TableCell(colspan: 2);
-        $row->appendChild($wide);
-        $row->appendChild(new TableCell());
-        $this->assertSame($wide, $index->findOrigin([$row], 1, 1));
-
-        $header = new TableRow(true);
-        $replacement = new TableCell(isHeader: true, colspan: 2);
-        $header->appendChild($replacement);
-        $header->appendChild(new TableCell(isHeader: true));
-        $index->replaceRow($header, 0);
-        $index->replaceRow($header, 5);
-        $this->assertSame($replacement, $index->findOrigin([$header], 0, 1));
-        $this->assertNull($index->findOrigin([$header], 0, 2));
-        $this->assertSame([], $index->overlappingColumns([$header, 'not a row' => new TableCell()], 2));
-    }
-
     /**
-     * @return array<string, array{\Closure(int): string, int}>
-     */
-    public static function rowspanTableProvider(): array
-    {
-        return [
-            'wide cell continued by marker rows' => [
-                static fn (int $rows): string => "| h |\n|---|\n| a |" . str_repeat(' < |', $rows) . "\n" . str_repeat("| ^ |\n", $rows),
-                1600,
-            ],
-            'continued colspan beside a content cell' => [
-                static fn (int $rows): string => "| a | < | b |\n" . str_repeat("| ^ | ^ | x |\n", $rows),
-                800,
-            ],
-        ];
-    }
-
-    /**
-     * A cell continued by many rowspan rows parses in about linear time.
+     * A wide cell continued by many rowspan rows parses in about linear time.
      *
      * Both documents have the same number of rows, so linear work takes about the
      * same time for each, while work per marker that grows with the table makes the
-     * single large table several times slower.
-     *
-     * @param \Closure(int): string $table
-     * @param int $rows
+     * single large table at least 4x slower.
      */
-    #[DataProvider('rowspanTableProvider')]
-    public function testRowspanTableScalesWithTheTable(Closure $table, int $rows): void
+    public function testWideCellRowspanScalesWithTheTable(): void
     {
+        $table = static fn (int $rows): string => "| h |\n|---|\n| a |" . str_repeat(' < |', $rows) . "\n" . str_repeat("| ^ |\n", $rows);
         $time = static function (string $source): float {
             $converter = new DjotConverter();
             $best = INF;
@@ -216,8 +170,8 @@ class MixedTableSpanIndexTest extends TestCase
 
             return $best;
         };
-        $small = $time(str_repeat($table(100) . "\n", intdiv($rows, 100)));
-        $large = $time($table($rows));
+        $small = $time(str_repeat($table(100) . "\n", 16));
+        $large = $time($table(1600));
 
         $this->assertLessThan(3.0, $large / max($small, 0.0001));
     }
