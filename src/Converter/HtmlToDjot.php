@@ -981,9 +981,25 @@ class HtmlToDjot
             return '';
         }
 
+        // A table cell is one line, and escapes its pipes itself.
+        if ($content[0] !== '|' || !$this->isInsideTableCell($node)) {
+            $content = $this->escapeBlockStart($content);
+        }
+
         $attrs = $this->formatBlockAttributes($node);
 
         return $attrs . $content . "\n\n";
+    }
+
+    protected function isInsideTableCell(DOMElement $node): bool
+    {
+        for ($parent = $node->parentNode; $parent instanceof DOMElement; $parent = $parent->parentNode) {
+            if (in_array(strtolower($parent->tagName), ['td', 'th'], true)) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     protected function processHeading(DOMElement $node): string
@@ -2003,7 +2019,7 @@ class HtmlToDjot
                 $tag = strtolower($child->tagName);
                 if ($tag === 'dt') {
                     // Term: `: term` format
-                    $output .= ': ' . $this->escapeDefinitionTerm(trim($this->processChildren($child))) . "\n";
+                    $output .= ': ' . $this->escapeBlockStart(trim($this->processChildren($child))) . "\n";
                     // dt attributes on next line
                     $dtAttrs = $this->getElementAttributes($child);
                     if ($dtAttrs !== '') {
@@ -2651,12 +2667,12 @@ class HtmlToDjot
     }
 
     /**
-     * Keep a term from opening a block in its definition.
+     * Keep the content of a paragraph or definition term from opening a block.
      *
-     * Text nodes are escaped one by one, so the trimmed, joined term can still
+     * Text nodes are escaped one by one, so the trimmed, joined content can still
      * start a block; generated inline syntax (a `#tag`) must stay as it is.
      */
-    protected function escapeDefinitionTerm(string $term): string
+    protected function escapeBlockStart(string $term): string
     {
         if (preg_match('/^(?:[-*][ \t]*){3,}$/', $term) === 1) {
             // Hyphen runs here are generated dashes: write them as the dash characters.

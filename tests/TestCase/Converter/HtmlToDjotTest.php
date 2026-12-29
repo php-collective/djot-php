@@ -13,6 +13,7 @@ use Djot\Extension\InlineFootnotesExtension;
 use Djot\Extension\MermaidExtension;
 use Djot\Extension\TabsExtension;
 use Djot\Profile;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 
 class HtmlToDjotTest extends TestCase
@@ -641,6 +642,38 @@ HTML;
         $this->assertSame("| - Item |\n", $result);
         $htmlBack = (new DjotConverter())->convert($result);
         $this->assertStringContainsString('<td>- Item</td>', $htmlBack);
+    }
+
+    #[DataProvider('paragraphLeadingMarkerProvider')]
+    public function testParagraphEscapesMarkerAfterLeadingWhitespace(string $html, string $djot, string $rendered): void
+    {
+        $result = $this->converter->convert($html);
+
+        $this->assertSame($djot, trim($result));
+        $this->assertSame($rendered, trim((new DjotConverter())->convert($result)));
+    }
+
+    /**
+     * @return array<string, array{string, string, string}>
+     */
+    public static function paragraphLeadingMarkerProvider(): array
+    {
+        return [
+            'bullet' => ['<p> - a</p>', '\\- a', '<p>- a</p>'],
+            'heading' => ['<p> # a</p>', '\\# a', '<p># a</p>'],
+            'table row' => ['<p> | a |</p>', '\\| a |', '<p>| a |</p>'],
+            'block quote' => ['<p> &gt; a</p>', '\\> a', '<p>&gt; a</p>'],
+            'ordered list' => ['<p> 1. a</p>', '1\\. a', '<p>1. a</p>'],
+            'inside a span' => ['<p> <span>| a |</span></p>', '\\| a |', '<p>| a |</p>'],
+        ];
+    }
+
+    public function testTableCellParagraphEscapesLeadingPipeOnce(): void
+    {
+        $result = $this->converter->convert('<table><tr><td><p> | a</p></td></tr></table>');
+
+        $this->assertStringContainsString('| \\| a |', $result);
+        $this->assertStringNotContainsString('\\\\|', $result);
     }
 
     public function testTableCellEscapesLiteralPipeCharacters(): void
