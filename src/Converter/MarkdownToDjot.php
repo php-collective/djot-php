@@ -40,6 +40,9 @@ class MarkdownToDjot
         $codeFence = '';
         $prevLineType = 'blank';
         $prevIndent = 0;
+        // Task box gaps are only touched where no line can be code: no fence, code span or HTML
+        // anywhere in the document, and only top-level items (see taskBoxGap()).
+        $mayNormalize = preg_match('/`|~~~|<[A-Za-z\/!?]/', $markdown) !== 1;
 
         $lineCount = count($lines);
         for ($i = 0; $i < $lineCount; $i++) {
@@ -126,6 +129,16 @@ class MarkdownToDjot
                 $result[] = '';
             }
 
+            // GFM takes up to four spaces before a task box; Djot only one.
+            if ($mayNormalize) {
+                // A lone CR ends a line for the Djot parser too, so each piece starts its own line.
+                $line = preg_replace_callback(
+                    '/(?:\A|(?<=\r))[ \t]*[-*+][ \t]+\[[^\r]*/',
+                    fn (array $match): string => $this->taskBoxGap($match[0]),
+                    $line,
+                ) ?? $line;
+            }
+
             // Convert inline formatting
             $line = $this->convertInlineFormatting($line);
             $result[] = $line;
@@ -161,6 +174,42 @@ class MarkdownToDjot
         $output = preg_replace('/\n{3,}/', "\n\n", $output) ?? $output;
 
         return $output;
+    }
+
+    /**
+     * GFM takes up to four columns before a task box, Djot one. Only for a top-level bullet item:
+     * its marker sits in the first four columns, so the line is never indented code, and the box
+     * follows after one to four columns.
+     */
+    protected function taskBoxGap(string $line): string
+    {
+        $indent = strspn($line, " \t");
+        $col = $this->column(substr($line, 0, $indent), 0);
+        if ($col > 3 || preg_match('/\G[-*+]([ \t]+)\[[ \txX]\](?:[ \t]|$)/', $line, $match, 0, $indent) !== 1) {
+            return $line;
+        }
+        $gap = $this->column($match[1], $col + 1) - $col - 1;
+        // Djot wants exactly one space; a tab of one column is no space to the parser.
+        if ($gap > 4 || $match[1] === ' ') {
+            return $line;
+        }
+
+        return substr($line, 0, $indent + 1) . ' ' . substr($line, $indent + 1 + strlen($match[1]));
+    }
+
+    /**
+     * The column after $whitespace that starts at $col (tabs stop every four columns).
+     */
+    protected function column(string $whitespace, int $col): int
+    {
+        $pos = 0;
+        while (($tab = strpos($whitespace, "\t", $pos)) !== false) {
+            $col += $tab - $pos;
+            $col += 4 - $col % 4;
+            $pos = $tab + 1;
+        }
+
+        return $col + strlen($whitespace) - $pos;
     }
 
     /**

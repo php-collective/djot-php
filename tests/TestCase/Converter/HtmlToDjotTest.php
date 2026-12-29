@@ -2158,4 +2158,32 @@ DJOT;
             $this->assertStringContainsString('<dt>' . $dashes . '</dt>', (new DjotConverter())->convert($djot));
         }
     }
+
+    #[DataProvider('bracketItemProvider')]
+    public function testListItemOpeningWithBracketSpanIsNoTask(string $djot, bool $roundTripMode, bool $trusted): void
+    {
+        $djotConverter = new DjotConverter(roundTripMode: $roundTripMode);
+        $html = $djotConverter->convert($djot);
+
+        $back = (new HtmlToDjot(trustedRoundTrip: $trusted))->convert($html);
+
+        $this->assertSame($html, $djotConverter->convert($back));
+    }
+
+    /**
+     * @return array<string, array{string, bool, bool}>
+     */
+    public static function bracketItemProvider(): array
+    {
+        $cases = [];
+        foreach (['span' => "-  [x]{.a} y\n", 'empty-looking span' => "- a\n-  [ ]{.b} c\n", 'other letter' => "-  [y]{.a} z\n"] as $name => $djot) {
+            foreach ([false, true] as $roundTripMode) {
+                foreach ([false, true] as $trusted) {
+                    $cases[$name . ($roundTripMode ? ', round-trip mode' : '') . ($trusted ? ', trusted' : '')] = [$djot, $roundTripMode, $trusted];
+                }
+            }
+        }
+
+        return $cases;
+    }
 }
