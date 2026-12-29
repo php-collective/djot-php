@@ -5,8 +5,6 @@ declare(strict_types=1);
 namespace Djot\Test\TestCase;
 
 use Djot\DjotConverter;
-use Djot\Parser\BlockParser;
-use Djot\Parser\Utility\IndentationHelper;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 
@@ -109,7 +107,7 @@ class TabIndentationTest extends TestCase
     public function testNestedListWithTabsNoBlankLine(): void
     {
         $converter = DjotConverter::withNestedBlocksInLists();
-        $input = "- Level 1\n\t\t- Level 2";
+        $input = "- Level 1\n\t- Level 2";
         $result = $converter->convert($input);
 
         $this->assertSame(2, substr_count($result, '<ul>'));
@@ -118,7 +116,7 @@ class TabIndentationTest extends TestCase
     public function testNestedBlockquoteWithTabsNoBlankLine(): void
     {
         $converter = DjotConverter::withNestedBlocksInLists();
-        $input = "- Level 1\n\t\t> quoted\n\t\t> continued";
+        $input = "- Level 1\n\t> quoted\n\t> continued";
         $result = $converter->convert($input);
 
         $this->assertStringContainsString('<blockquote>', $result);
@@ -253,14 +251,16 @@ class TabIndentationTest extends TestCase
     }
 
     /**
-     * A tab before a heading marker is indentation (matches djot.js).
+     * Heading with leading tab - should NOT be a heading.
      */
     public function testHeadingWithLeadingTab(): void
     {
-        $this->assertSame(
-            "<section id=\"Heading\">\n<h1>Heading</h1>\n</section>\n",
-            $this->converter->convert("\t# Heading"),
-        );
+        $input = "\t# Not a heading";
+        $result = $this->converter->convert($input);
+
+        // Tab-indented # should not be a heading
+        $this->assertStringNotContainsString('<h1>', $result);
+        $this->assertStringContainsString('<p>', $result);
     }
 
     /**
@@ -330,137 +330,5 @@ class TabIndentationTest extends TestCase
         // Current behavior check
         $hasHr = str_contains($result, '<hr');
         $this->assertTrue($hasHr || str_contains($result, '<p>'), 'Should be either hr or paragraph');
-    }
-
-    /**
-     * @return array<string, array{string, string}>
-     */
-    public static function tabColumnProvider(): array
-    {
-        return [
-            'tab under a one-space item leaves the list' => [
-                " - a\n\n\tb",
-                "<ul>\n<li>\na\n</li>\n</ul>\n<p>b</p>\n",
-            ],
-            'two tabs under a two-space item leave the list' => [
-                "  - a\n\n\t\tb",
-                "<ul>\n<li>\na\n</li>\n</ul>\n<p>b</p>\n",
-            ],
-            'tab under an unindented item stays in it' => [
-                "- a\n\n\tb",
-                "<ul>\n<li>\n<p>a</p>\n<p>b</p>\n</li>\n</ul>\n",
-            ],
-            'braced insert under a marker-line sublist' => [
-                "- - a\n\t\t{+added+}\n",
-                "<ul>\n<li>\n<ul>\n<li>\na\n<ins>added</ins>\n</li>\n</ul>\n</li>\n</ul>\n",
-            ],
-            'braced insert under an item' => [
-                "- a\n  {+added+}\n",
-                "<ul>\n<li>\na\n<ins>added</ins>\n</li>\n</ul>\n",
-            ],
-            'fence on a definition marker line closed by a tab' => [
-                ": ~~~\n  x\n\t~~~\n",
-                "<dl>\n<dt></dt>\n<dd>\n<pre><code>x\n</code></pre>\n</dd>\n</dl>\n",
-            ],
-            'definition body indented by one tab keeps its relative indent' => [
-                ": t\n\n\t- b\n\n\t text",
-                "<dl>\n<dt>t</dt>\n<dd>\n<ul>\n<li>\n<p>b</p>\n<p>text</p>\n</li>\n</ul>\n</dd>\n</dl>\n",
-            ],
-            'tab and space under a one-space body line' => [
-                ": t\n\n - b\n\n\t text",
-                "<dl>\n<dt>t</dt>\n<dd>\n<ul>\n<li>\n<p>b</p>\n<p>text</p>\n</li>\n</ul>\n</dd>\n</dl>\n",
-            ],
-            'definition body fence with a tab and a space in either order' => [
-                ": a\n\n\t ~~~\n \tfoo\n  ~~~",
-                "<dl>\n<dt>a</dt>\n<dd>\n<pre><code>foo\n</code></pre>\n</dd>\n</dl>\n",
-            ],
-            'definition body code keeps the spaces after a tab' => [
-                ": t\n\n\t```\n\t x\n\t```",
-                "<dl>\n<dt>t</dt>\n<dd>\n<pre><code> x\n</code></pre>\n</dd>\n</dl>\n",
-            ],
-            'tab-indented sublist next to a space-indented marker' => [
-                "> - x\n\n\t- a\n  \n - a\n  > - q",
-                "<blockquote>\n<ul>\n<li>\nx\n</li>\n</ul>\n</blockquote>\n<ul>\n<li>\n<p>a</p>\n</li>\n<li>\n<p>a\n&gt; - q</p>\n</li>\n</ul>\n",
-            ],
-        ];
-    }
-
-    /**
-     * A tab in the indentation counts as one column, as in djot.js.
-     */
-    #[DataProvider('tabColumnProvider')]
-    public function testTabCountsAsOneColumn(string $input, string $expected): void
-    {
-        $this->assertSame($expected, $this->converter->convert($input));
-    }
-
-    /**
-     * @return array<string, array{string}>
-     */
-    public static function nestingModeTabProvider(): array
-    {
-        return [
-            'tab-indented siblings' => ["\t\t- a\n\t\t- b"],
-            'one tab under a bullet' => ["- a\n\t- b"],
-            'two tabs under a bullet' => ["- a\n\t\t- b"],
-            'marker-line sublist' => ["- - a\n\t- b"],
-            'attribute line before a sublist' => ["- a\n\t{.foo}\n\t- b"],
-            'tab-indented item and a space-indented sublist' => ["\t- a\n   - b"],
-        ];
-    }
-
-    /**
-     * The list nesting modes read a tab as one column too, the same as a space.
-     */
-    #[DataProvider('nestingModeTabProvider')]
-    public function testNestingModesReadATabAsOneSpace(string $djot): void
-    {
-        $converter = new DjotConverter(parser: new BlockParser(nestedListsWithoutBlankLine: true));
-
-        $this->assertSame(
-            $converter->convert(str_replace("\t", ' ', $djot)),
-            $converter->convert($djot),
-        );
-    }
-
-    public function testTabIndentedFootnoteKeepsItsSublistColumns(): void
-    {
-        $this->assertStringContainsString(
-            "<li id=\"fn1\">\n<ul>\n<li>\na\n- b\n</li>\n</ul>\n",
-            $this->converter->convert("x[^n]\n\n\t[^n]:\n\t - a\n\t  - b\n"),
-        );
-    }
-
-    public function testIndentedTableParsesAsUnindented(): void
-    {
-        $table = "| `foo |\n+ bar` |\n";
-
-        $this->assertSame(
-            $this->converter->convert($table),
-            $this->converter->convert(" | `foo |\n + bar` |\n"),
-        );
-    }
-
-    public function testCreatedTabIndentMeasuresItsWidth(): void
-    {
-        $this->assertTrue(IndentationHelper::hasMinIndent(IndentationHelper::createIndent(2, true), 2));
-        $this->assertSame(3, IndentationHelper::getLeadingSpaces(IndentationHelper::createIndent(3, true)));
-        $this->assertSame('', IndentationHelper::stripLeadingIndent(IndentationHelper::createIndent(4, true), 4));
-    }
-
-    public function testIndentedQuoteKeepsItsCaption(): void
-    {
-        $this->assertSame(
-            "<figure>\n<blockquote>\n<p>q</p>\n</blockquote>\n<figcaption>cap</figcaption>\n</figure>\n",
-            $this->converter->convert(" > q\n ^ cap\n"),
-        );
-    }
-
-    public function testMarkerLineSublistKeepsItsSecondItem(): void
-    {
-        $this->assertSame(
-            "<ul>\n<li>\n<ul>\n<li>\na\n</li>\n<li>\nb\nx\n</li>\n</ul>\n</li>\n</ul>\n",
-            $this->converter->convert("- - a\n  - b\n x\n"),
-        );
     }
 }

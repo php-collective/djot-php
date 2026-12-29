@@ -7,31 +7,22 @@ namespace Djot\Parser\Utility;
 /**
  * Helper class for handling indentation in djot documents.
  *
- * A tab in the indentation counts as one column, as in djot.js, when lines are
- * compared or stripped. This class provides utilities for counting and stripping indentation.
+ * In djot, tabs are treated as equivalent to 2 spaces for indentation purposes.
+ * This class provides utilities for counting and stripping indentation.
  */
 class IndentationHelper
 {
     /**
-     * Spaces a tab stood for before a tab counted as one column
-     *
-     * @deprecated Unused: a tab counts as TAB_COLUMNS columns.
+     * Spaces equivalent to one tab
      *
      * @var int
      */
     public const TAB_WIDTH = 2;
 
     /**
-     * Columns a tab counts for when indentation is measured or stripped
-     *
-     * @var int
-     */
-    public const TAB_COLUMNS = 1;
-
-    /**
      * Count the number of leading spaces in a line.
      *
-     * A tab counts as TAB_COLUMNS columns.
+     * Tabs count as TAB_WIDTH spaces (2 spaces, one indentation level).
      *
      * @param string $line The line to examine
      *
@@ -46,7 +37,7 @@ class IndentationHelper
             if ($line[$i] === ' ') {
                 $count++;
             } elseif ($line[$i] === "\t") {
-                $count += self::TAB_COLUMNS;
+                $count += self::TAB_WIDTH;
             } else {
                 break;
             }
@@ -58,7 +49,7 @@ class IndentationHelper
     /**
      * Strip leading whitespace from a line, up to the specified space-equivalent count.
      *
-     * A tab counts as TAB_COLUMNS columns. This correctly handles mixed spaces and tabs.
+     * Tabs count as TAB_WIDTH spaces. This correctly handles mixed spaces and tabs.
      *
      * @param string $line The line to strip
      * @param int $amount Maximum space-equivalent amount to strip
@@ -76,7 +67,7 @@ class IndentationHelper
                 $stripped++;
                 $i++;
             } elseif ($line[$i] === "\t") {
-                $stripped += self::TAB_COLUMNS;
+                $stripped += self::TAB_WIDTH;
                 $i++;
             } else {
                 break;
@@ -121,7 +112,13 @@ class IndentationHelper
      */
     public static function createIndent(int $spaces, bool $useTabs = false): string
     {
-        // A tab is one column wide, so each column takes one tab.
-        return str_repeat($useTabs ? "\t" : ' ', $spaces);
+        if ($useTabs) {
+            $tabs = intdiv($spaces, self::TAB_WIDTH);
+            $remainder = $spaces % self::TAB_WIDTH;
+
+            return str_repeat("\t", $tabs) . str_repeat(' ', $remainder);
+        }
+
+        return str_repeat(' ', $spaces);
     }
 }

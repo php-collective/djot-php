@@ -58,7 +58,7 @@ class NestedBlocksInListsOptionTest extends TestCase
     public function testNestedBlockquoteWithoutBlankLineStillWorks(): void
     {
         $parser = new BlockParser(nestedBlocksInLists: true);
-        $doc = $parser->parse("- Item\n\t\t> quoted\n\t\t> still quoted");
+        $doc = $parser->parse("- Item\n\t> quoted\n\t> still quoted");
 
         $list = $doc->getChildren()[0];
         $this->assertInstanceOf(ListBlock::class, $list);
@@ -93,7 +93,7 @@ class NestedBlocksInListsOptionTest extends TestCase
     public function testConverterHelperSupportsNestedListWithoutBlankLine(): void
     {
         $converter = DjotConverter::withNestedBlocksInLists();
-        $result = $converter->convert("- Item\n\t\t- Unterpunkt\n\t\t- Noch einer");
+        $result = $converter->convert("- Item\n\t- Unterpunkt\n\t- Noch einer");
 
         $this->assertSame(2, substr_count($result, '<ul>'));
         $this->assertStringContainsString('Unterpunkt', $result);

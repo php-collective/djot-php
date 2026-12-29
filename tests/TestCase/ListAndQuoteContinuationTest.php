@@ -232,9 +232,9 @@ class ListAndQuoteContinuationTest extends TestCase
                 "> # h\n> ~~~\n> x\n>\n> ~~~\n>  # h2\n> ~~~\noutside\n",
                 "<blockquote>\n<h1 id=\"h\">h</h1>\n<pre><code>x\n\n</code></pre>\n<h1 id=\"h2\">h2</h1>\n<pre><code></code></pre>\n</blockquote>\n<p>outside</p>\n",
             ],
-            'tab before the heading' => [
+            'tab before the heading marker stays paragraph text' => [
                 "> \t# h\n> ~~~\noutside\n",
-                "<blockquote>\n<h1 id=\"h\">h</h1>\n<pre><code></code></pre>\n</blockquote>\n<p>outside</p>\n",
+                "<blockquote>\n<p># h\n~~~\noutside</p>\n</blockquote>\n",
             ],
             'heading in a nested quote closed by a bare marker' => [
                 "> > # h\n>\n> p\nlazy\n",
@@ -259,6 +259,10 @@ class ListAndQuoteContinuationTest extends TestCase
             'reference definition then a line of several words' => [
                 "> # h\n> [r]: url\n>   more words\nlazy\n",
                 "<blockquote>\n<h1 id=\"h\">h</h1>\n<p>more words\nlazy</p>\n</blockquote>\n",
+            ],
+            'reference definition in a nested quote that closes' => [
+                "> # h\n> > [r]: url\n>    word\nlazy\n",
+                "<blockquote>\n<h1 id=\"h\">h</h1>\n<blockquote>\n</blockquote>\n<p>word\nlazy</p>\n</blockquote>\n",
             ],
             'fence after a paragraph stays text' => [
                 "> p\n> ~~~\noutside\n",

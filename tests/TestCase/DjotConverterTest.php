@@ -1911,12 +1911,12 @@ DJOT;
         );
     }
 
-    public function testTabIndentedHeadingInDefinitionOpensBeforeFence(): void
+    public function testTabIndentedHeadingOrAttributeInDefinitionIsText(): void
     {
         $converter = new DjotConverter();
 
         $this->assertSame(
-            "<dl>\n<dt>t</dt>\n<dd>\n<h1 id=\"h\">h</h1>\n<pre><code>{#data}\n</code></pre>\n</dd>\n</dl>\n",
+            "<dl>\n<dt>t</dt>\n<dd id=\"data\">\n<p># h\n~~~</p>\n</dd>\n</dl>\n",
             $converter->convert(": t\n\n  \t# h\n  ~~~\n  {#data}\n"),
         );
         $this->assertStringContainsString(

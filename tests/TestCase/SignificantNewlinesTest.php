@@ -272,7 +272,7 @@ class SignificantNewlinesTest extends TestCase
     public function testNestedListWithTabIndentWithoutBlankLine(): void
     {
         $parser = new BlockParser(significantNewlines: true);
-        $doc = $parser->parse("- Item\n\t\t- Unterpunkt\n\t\t- Noch einer");
+        $doc = $parser->parse("- Item\n\t- Unterpunkt\n\t- Noch einer");
 
         $list = $doc->getChildren()[0];
         $this->assertInstanceOf(ListBlock::class, $list);
@@ -288,7 +288,7 @@ class SignificantNewlinesTest extends TestCase
     public function testBlockquoteInListWithTabIndentWithoutBlankLine(): void
     {
         $parser = new BlockParser(significantNewlines: true);
-        $doc = $parser->parse("- Item\n\t\t> quoted\n\t\t> still quoted");
+        $doc = $parser->parse("- Item\n\t> quoted\n\t> still quoted");
 
         $list = $doc->getChildren()[0];
         $this->assertInstanceOf(ListBlock::class, $list);

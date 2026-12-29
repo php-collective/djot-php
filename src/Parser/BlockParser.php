@@ -90,13 +90,6 @@ class BlockParser
      */
     private const MAX_NESTING_DEPTH = 200;
 
-    /**
-     * A list item attribute line. `{+x+}`, `{_x_}` and the like are braced inline markup, not attributes.
-     *
-     * @var string
-     */
-    private const LIST_ITEM_ATTRIBUTE_LINE = '/^\{(?![_*=+\-~^])([^{}]+)\}\s*$/';
-
     private int $nestingDepth = 0;
 
     /**
@@ -939,18 +932,6 @@ class BlockParser
             // Indentation before a block start is insignificant (djot syntax:
             // "Indentation is only significant for list item or footnote
             // nesting"), so parse these openers on the lines shifted left.
-            // A block quote indented with a tab (left over after a list strips its columns, say)
-            // reads its own indentation; its later lines keep theirs, so lazy lines read as written.
-            if ($marker === '>' && strspn($line, " \t") > $lead) {
-                $consumed = $this->tryParseBlockQuote($parent, $lines, $i, $lineMap);
-                if ($consumed !== null) {
-                    $this->stampSourceLine($parent, $childrenBefore, $sourceLine);
-                    $i += $consumed;
-
-                    continue;
-                }
-            }
-
             if ($lead > 0 && str_contains('#>|:^[', $marker)) {
                 // A heading reads its own indentation, so it needs no shifted copy of the lines.
                 $view = $marker === '#' ? $lines : $this->dedentedLines($lines, $lead, $dedented);
@@ -1713,8 +1694,8 @@ class BlockParser
      */
     protected function tryParseHeading(Node $parent, array $lines, int $start): ?int
     {
-        // Indentation before a heading is insignificant, tabs included.
-        $line = ltrim($lines[$start], " \t");
+        // Space indentation before a heading is insignificant.
+        $line = ltrim($lines[$start], ' ');
         if (!isset($line[0]) || $line[0] !== '#') {
             return null;
         }
@@ -1744,7 +1725,7 @@ class BlockParser
             // A repeated marker of the same level continues the heading.
             // e.g., "# Heading\n# more" becomes "Heading\nmore" for a level-1 heading.
             // A bare marker line ("#") continues the heading but contributes no content.
-            if (preg_match('/^[ \t]*#{' . $level . '}(?:[ \t]+(.*))?[ ]*$/', $nextLine, $contMatch)) {
+            if (preg_match('/^[ ]*#{' . $level . '}(?:[ \t]+(.*))?[ ]*$/', $nextLine, $contMatch)) {
                 $contContent = trim($contMatch[1] ?? '');
                 if ($contContent !== '') {
                     if ($content !== '') {
@@ -1754,7 +1735,7 @@ class BlockParser
                     $contentLines[] = $i;
                 }
                 $i++;
-            } elseif (preg_match('/^[ \t]*#{1,6}(?:[ \t]|$)/', $nextLine)) {
+            } elseif (preg_match('/^[ ]*#{1,6}(?:[ \t]|$)/', $nextLine)) {
                 // Different level heading marker (or empty heading) starts a new heading
                 break;
             } elseif (!$this->startsHeadingBlock($nextLine)) {
@@ -1857,7 +1838,7 @@ class BlockParser
      */
     protected function tryParseBlockQuote(Node $parent, array $lines, int $start, ?array $lineMap = null): ?int
     {
-        $line = ltrim($lines[$start], " \t");
+        $line = $lines[$start];
 
         // Fast early exit: block quotes start with >
         if (!isset($line[0]) || $line[0] !== '>') {
@@ -2022,6 +2003,7 @@ class BlockParser
         $reference = $containers !== [] && $containers[count($containers) - 1]['type'] === 'reference'
             ? array_pop($containers)
             : null;
+        $depth = count($containers);
         $verbatim = $state['inFence'] || $state['inComment'];
         $written = 0;
         foreach ($containers as $index => $container) {
@@ -2071,6 +2053,10 @@ class BlockParser
                 && $this->closeBlockQuoteDiv(substr($line, $pos), $state, $containers, $index - 1);
         }
 
+        // A reference definition ends with the container that held it.
+        if (count($containers) < $depth) {
+            $reference = null;
+        }
         $rest = substr($line, $pos);
         if (
             // As in the reference parser, a continuation line is one more URL chunk.
@@ -2158,7 +2144,9 @@ class BlockParser
         $rest = substr($line, $pos);
         if (preg_match('/^#{1,6}(?:[ \t]|$)/', $rest)) {
             // A heading in a list item ends where only the block parsers can tell; leave it to the flat tracker.
-            if (in_array('item', array_column($containers, 'type'), true)) {
+            // So does a tab before the marker, which the heading parser does not skip.
+            $gap = strlen(rtrim(substr($line, 0, $pos), " \t"));
+            if (in_array('item', array_column($containers, 'type'), true) || str_contains(substr($line, $gap, $pos - $gap), "\t")) {
                 return false;
             }
             // A heading takes lazy lines like a paragraph, but a fence right after it opens.
@@ -2530,6 +2518,8 @@ class BlockParser
 
                 return;
             }
+            // Headings and attribute lines dedent spaces only; a tab keeps them text.
+            $spaceTrimmed = ltrim($content, ' ');
             // Indentation does not change which block a line opens.
             $content = ltrim($content, " \t");
             $divFence = $divFences !== [] ? $divFences[count($divFences) - 1] : null;
@@ -2557,7 +2547,7 @@ class BlockParser
                 // plain line still belongs to it; headingOpen lets a fence
                 // right after the heading open a code block instead. Nested
                 // containers are not tracked closely enough to end such a fence.
-                if ($level === 0 && preg_match(self::HEADING_PATTERN, $content) === 1) {
+                if ($level === 0 && preg_match(self::HEADING_PATTERN, $spaceTrimmed) === 1) {
                     $state['paragraphOpen'] = true;
                     $state['headingOpen'] = true;
 
@@ -2969,7 +2959,7 @@ class BlockParser
                 if (
                     !$itemState['inFence'] && !$itemState['inComment']
                     && $nextIndent >= $contentIndent
-                    && preg_match(self::LIST_ITEM_ATTRIBUTE_LINE, $nextTrimmed, $attrMatch)
+                    && preg_match('/^\{([^{}]+)\}\s*$/', $nextTrimmed, $attrMatch)
                     && !$attributeInsideCode
                 ) {
                     // This is a list item attribute line - don't add to content
@@ -3158,7 +3148,7 @@ class BlockParser
                 $potentialAttrLine = $lines[$i];
                 $trimmedAttrLine = ltrim($potentialAttrLine);
                 if (
-                    preg_match(self::LIST_ITEM_ATTRIBUTE_LINE, $trimmedAttrLine, $attrMatch)
+                    preg_match('/^\{([^{}]+)\}\s*$/', $trimmedAttrLine, $attrMatch)
                     && IndentationHelper::getLeadingSpaces($potentialAttrLine) >= $contentIndent
                 ) {
                     // Peek ahead: is there more item content at content indent
@@ -3178,7 +3168,7 @@ class BlockParser
                     // markers as continuation text here. nestedBlocksInLists
                     // handles the natural nested-item/block-attribute case.
                     $peekLineIsAttribute = $hasMoreItemContent
-                        && preg_match(self::LIST_ITEM_ATTRIBUTE_LINE, ltrim($lines[$i + 1]), $peekAttrMatch);
+                        && preg_match('/^\{([^{}]+)\}\s*$/', ltrim($lines[$i + 1]), $peekAttrMatch);
 
                     if ($peekLineIsAttribute) {
                         AttributeParser::parseAndMergeInto($itemAttributes, $attrMatch[1]);
@@ -3195,7 +3185,7 @@ class BlockParser
                                 break;
                             }
                             $contTrimmed = ltrim($contLine);
-                            if (!preg_match(self::LIST_ITEM_ATTRIBUTE_LINE, $contTrimmed, $contAttrMatch)) {
+                            if (!preg_match('/^\{([^{}]+)\}\s*$/', $contTrimmed, $contAttrMatch)) {
                                 break;
                             }
                             AttributeParser::parseAndMergeInto($itemAttributes, $contAttrMatch[1]);
@@ -3689,7 +3679,7 @@ class BlockParser
             }
             // A heading or a standalone attribute line opens no paragraph, so
             // a fence after it still opens.
-            if ($canOpen && preg_match(self::HEADING_PATTERN, ltrim($line, " \t")) === 1) {
+            if ($canOpen && preg_match(self::HEADING_PATTERN, ltrim($line, ' ')) === 1) {
                 $inHeading = true;
 
                 continue;
