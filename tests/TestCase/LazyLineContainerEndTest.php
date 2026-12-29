@@ -228,21 +228,51 @@ class LazyLineContainerEndTest extends TestCase
     }
 
     /**
-     * Inputs that leave a following list's lazy line to the tracker by spending a probe budget.
+     * Containers just past the probe limits, where the lazy-line tracker decides as without probes.
      *
      * @return array<string, array{string}>
      */
-    public static function spentBudgetProvider(): array
+    public static function pastProbeLimitProvider(): array
     {
-        $deep = '';
-        for ($level = 0; $level < 100; $level++) {
-            $deep .= str_repeat('  ', $level) . "- a\n\n";
+        $rows = '';
+        for ($width = 3; $width < 65; $width++) {
+            $rows .= str_repeat(' ', $width) . "| a |\n" . str_repeat(' ', $width) . "---\n";
         }
 
         return [
-            'line budget, nested bodies probed once per level' => [$deep . str_repeat('  ', 100) . "- z\n" . str_repeat('  ', 100) . "---\nlazy\n\nend\n\n"],
-            'byte budget, lines kept under a wide marker' => ['1.' . str_repeat(' ', 200) . "x\n\n  [r]: url\n    - z\noutside\n  foo\n" . str_repeat("y\n", 200) . "\nend\n\n"],
+            'nested list padding in a definition' => [": t\n\n  - next\n>5 text\n  ---\n  1." . str_repeat(' ', 130) . "# h\n" . str_repeat("  c\n", 130) . "\n   ---\n"],
+            'over-indented first nested line' => [": t\n\n  - next\n>5 text\n" . str_repeat(' ', 66) . "| a |\n" . $rows . '    ' . str_repeat('w', 2480) . "\n"],
+            'continuation descriptions' => [": t\n\n  - next\n>5 text\n  ---\n" . $rows . "\n: +\n\n  x\n    " . str_repeat('w', 2480) . "\n"],
+            'several terms' => [": a\n: b\n\n  - next\n>5 text\n" . str_repeat("  c\n", 130)],
+            'tab-indented lines in an item' => ["- x\n\n" . str_repeat("\tc\n", 130) . "\n  - a\n  ---\noutside\n"],
+            'bytes past the limit' => ["- x\n\n  " . str_repeat('w', 8200) . "\n\n  - a\n  ---\noutside\n"],
         ];
+    }
+
+    #[DataProvider('pastProbeLimitProvider')]
+    public function testContainerPastProbeLimitKeepsTrackerAnswer(string $djot): void
+    {
+        // A subclass skips the probe, so the tracker alone decides.
+        $tracker = new class extends BlockParser {
+        };
+
+        $this->assertSame((new DjotConverter(parser: $tracker))->convert($djot), (new DjotConverter())->convert($djot));
+    }
+
+    /**
+     * The costliest container the limits let a probe through: its padded copies stay a few MB.
+     */
+    public function testContainerAtProbeLimitStaysSmall(): void
+    {
+        $djot = ": t\n\n  - next\n>5 text\n  1." . str_repeat(' ', 7700) . "# h\n" . str_repeat("c\n", 120) . "\n   ---\nlate\n";
+        gc_collect_cycles();
+        memory_reset_peak_usage();
+        $before = memory_get_usage();
+        $html = (new DjotConverter())->convert($djot);
+        $peak = memory_get_peak_usage() - $before;
+
+        $this->assertStringContainsString('late', $html);
+        $this->assertLessThan(6_000_000, $peak, "peak {$peak} bytes");
     }
 
     /**
@@ -542,18 +572,6 @@ class LazyLineContainerEndTest extends TestCase
         $reused->setBlocksInterruptParagraphs(true);
 
         $this->assertSame($render((new BlockParser())->setBlocksInterruptParagraphs(true)), $render($reused));
-    }
-
-    #[DataProvider('spentBudgetProvider')]
-    public function testSpentProbeBudgetKeepsTrackerAnswer(string $prefix): void
-    {
-        $djot = "- x\n\n  - a\n  ---\noutside\n";
-        $probed = "<ul>\n<li>\nx\n<ul>\n<li>\na\n</li>\n</ul>\n<hr>\n</li>\n</ul>\n<p>outside</p>\n";
-        $tracked = "<ul>\n<li>\nx\n<ul>\n<li>\na\n</li>\n</ul>\n<hr>\noutside\n</li>\n</ul>\n";
-        $this->assertSame($probed, (new DjotConverter())->convert($djot));
-
-        $html = (new DjotConverter())->convert($prefix . $djot);
-        $this->assertStringEndsWith($tracked, $html);
     }
 
     /**

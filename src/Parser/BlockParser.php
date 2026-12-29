@@ -43,13 +43,26 @@ use Djot\Renderer\HeadingIdTracker;
 use Djot\Util\CycleCollection;
 use Djot\Util\StringUtil;
 use ReflectionMethod;
-use UnderflowException;
 
 /**
  * Block-level parser for Djot
  */
 class BlockParser
 {
+    /**
+     * Lines and bytes past which a list item or definition, nested content and `: +`
+     * descriptions included, gets no lazy-line probe: the lazy-line tracker decides, as before
+     * probes. Shifted copies of a container's lines are bounded by its size times its line count.
+     *
+     * @var int
+     */
+    protected const LAZY_PROBE_MAX_LINES = 128;
+
+    /**
+     * @var int
+     */
+    protected const LAZY_PROBE_MAX_BYTES = 8192;
+
     /**
      * Non-letter first (post-indent) characters that can begin a built-in block
      * construct: headings (#), bullet/ordered lists (-*+, digits, parenthesized),
@@ -133,19 +146,15 @@ class BlockParser
     private bool $probeUnsure = false;
 
     /**
-     * The parser a probe parser works for, which holds the probe budget.
+     * The parser a probe parser works for.
      */
     private ?self $lazyProbeRoot = null;
 
     /**
-     * Lines probe parses may still parse in this document.
+     * Whether lazy-line probes are off for the containers being parsed: null outside any list
+     * item or definition, else whether the outermost one is too large to probe.
      */
-    private int $lazyProbeBudget = 100000;
-
-    /**
-     * Bytes probe parses may still copy into shifted views of their lines in this document.
-     */
-    private int $lazyProbeByteBudget = 0;
+    private ?bool $lazyProbeOff = null;
 
     private bool $mayHaveTableRowspans = true;
 
@@ -555,8 +564,7 @@ class BlockParser
         // Probe answers depend on the parser options, which may change between such calls.
         $this->lazyProbeCache = null;
         $this->lazyProbe = null;
-        $this->lazyProbeBudget = $this->lazyProbeBudget(count($lines));
-        $this->lazyProbeByteBudget = self::lazyProbeByteBudget($lines);
+        $this->lazyProbeOff = null;
         $this->parseBlocks($parent, $lines, 0, array_fill(0, count($lines), -1));
     }
 
@@ -676,8 +684,7 @@ class BlockParser
 
         $lines = $this->splitLines($input);
         $this->sourceLines = $lines;
-        $this->lazyProbeBudget = $this->lazyProbeBudget(count($lines));
-        $this->lazyProbeByteBudget = self::lazyProbeByteBudget($lines);
+        $this->lazyProbeOff = null;
         $this->warningColumnCursors = [];
         $this->tableCellFrame = null;
 
@@ -907,25 +914,6 @@ class BlockParser
     }
 
     /**
-     * Speculative bytes lazy-line probes may parse, scan or copy in a document of these lines: a
-     * few times the document's size, so probe work stays linear in it whatever its shape.
-     *
-     * @param array<string> $lines
-     */
-    private static function lazyProbeByteBudget(array $lines): int
-    {
-        return 65536 + 4 * (array_sum(array_map('strlen', $lines)) + count($lines));
-    }
-
-    /**
-     * Lines lazy-line probes may parse in a document of this many lines.
-     */
-    private function lazyProbeBudget(int $lineCount): int
-    {
-        return 32 * $lineCount + 10000;
-    }
-
-    /**
      * Parse lines for a lazy-line probe, which keeps only the continuation lines it records.
      * Nested bodies repeat from one probe to the next, so each body is parsed once.
      *
@@ -934,19 +922,12 @@ class BlockParser
      * @param int $indent
      * @param array<int>|null $lineMap
      * @param \ArrayObject<string, int|array{lines: list<int>, unsure: bool}> $cache
-     *
-     * @throws \UnderflowException
      */
     private function probeBlocks(Node $parent, array $lines, int $indent, ?array $lineMap, ArrayObject $cache): void
     {
         $key = 'blocks:' . hash('xxh128', $this->nestingDepth . ':' . $indent . "\n" . implode("\n", $lines));
         $probed = $cache[$key] ?? null;
         if (!is_array($probed)) {
-            $root = $this->lazyProbeRoot ?? $this;
-            $root->lazyProbeBudget -= count($lines);
-            if ($root->lazyProbeBudget < 0 || !$this->spendLazyProbeBytes(array_sum(array_map('strlen', $lines)) + count($lines))) {
-                throw new UnderflowException('Lazy-line probe budget spent');
-            }
             $outer = $this->continuationLines;
             $outerUnsure = $this->probeUnsure;
             $this->continuationLines = [];
@@ -1133,8 +1114,6 @@ class BlockParser
     private function dedentedLines(array $lines, int $lead, array &$cache): array
     {
         if (!isset($cache[$lead])) {
-            // A probe keeps a copy per indent width; past its byte budget the lazy-line tracker decides.
-            $this->chargeLineCopy(array_sum(array_map('strlen', $lines)) + count($lines));
             $cache[$lead] = array_map(
                 static fn (string $l): string => substr($l, min($lead, strspn($l, ' '))),
                 $lines,
@@ -2718,56 +2697,56 @@ class BlockParser
     }
 
     /**
-     * Take the bytes a shifted or padded copy of lines is about to allocate from the probe byte
-     * budget. Inside a probe a refused charge stops the probe, and the lazy-line tracker decides.
-     *
-     * @throws \UnderflowException
-     */
-    private function chargeLineCopy(int $bytes): void
-    {
-        if ($this->continuationLines !== null && !$this->spendLazyProbeBytes($bytes)) {
-            throw new UnderflowException('Lazy-line probe budget spent');
-        }
-    }
-
-    /**
-     * An upper bound on the bytes the real parse copies for these container lines: each indent
-     * width a block opener sits at gets its own shifted copy of them.
+     * Whether the list item or definition starting at $start may hold more than the lazy-line
+     * probe limits. It counts every line a probe could keep in it: indented and blank lines, and
+     * unindented ones up to the first after a blank line, a sibling marker or a new definition.
      *
      * @param array<string> $lines
+     * @param int $start
+     * @param int $baseIndent
+     * @param bool $definition
      */
-    private static function lineCopyCost(array $lines): int
+    private function lazyContainerTooLarge(array $lines, int $start, int $baseIndent, bool $definition): bool
     {
-        $widths = [];
-        $bytes = 0;
-        foreach ($lines as $line) {
+        $count = count($lines);
+        $bytes = strlen($lines[$start]) + 1;
+        $blank = false;
+        $inTerms = $definition;
+        for ($i = $start + 1; $i < $count; $i++) {
+            if ($i - $start >= static::LAZY_PROBE_MAX_LINES || $bytes > static::LAZY_PROBE_MAX_BYTES) {
+                return true;
+            }
+            $line = $lines[$i];
             $bytes += strlen($line) + 1;
+            if (IndentationHelper::isBlankLine($line)) {
+                $blank = true;
+
+                continue;
+            }
             $lead = strspn($line, ' ');
-            if ($lead > 0 && str_contains('>|:^[{', $line[$lead] ?? ' ')) {
-                $widths[$lead] = true;
+            if ($lead > $baseIndent || ($line[$lead] ?? '') === "\t") {
+                $inTerms = $inTerms && !$blank;
+                $blank = false;
+
+                continue;
+            }
+            $trimmed = substr($line, $lead);
+            if ($definition && ($inTerms && $trimmed[0] === ':' || preg_match('/^:[ \t]+\+$/', $trimmed) === 1)) {
+                $blank = false;
+
+                continue;
+            }
+            if ($blank || ($definition ? $trimmed[0] === ':' : $this->listParser->parseListItemMarker($trimmed) !== null)) {
+                return false;
             }
         }
 
-        return count($widths) * $bytes;
-    }
-
-    /**
-     * Take bytes from the document's probe byte budget, which every probe and every body a probe
-     * lengthens share; false once it is spent, and the lazy-line tracker decides from then on.
-     */
-    private function spendLazyProbeBytes(int $bytes): bool
-    {
-        $root = $this->lazyProbeRoot ?? $this;
-        $root->lazyProbeByteBudget -= $bytes;
-
-        return $root->lazyProbeByteBudget >= 0;
+        return $bytes > static::LAZY_PROBE_MAX_BYTES;
     }
 
     /**
      * Where a list item ends: the probe's answer, or the lazy-line tracker's first cut in the
-     * item where the probe cannot answer. Lines the probe keeps past the tracker's first cut
-     * in the item lengthen the body, which pads them to its content column; they come out of the
-     * probe byte budget, and once it is spent the item ends where the tracker first ended it.
+     * item where the probe cannot answer.
      *
      * @param array<string> $bodyLines
      * @param array<bool> $bodyRaw
@@ -2776,7 +2755,6 @@ class BlockParser
      * @param array<string|null> $subRaw
      * @param array<int, int> $candidates
      * @param array<int, int> $trackerCuts
-     * @param int $charged Lines of $subLines already paid for.
      */
     private function itemLazyCut(
         array $bodyLines,
@@ -2786,7 +2764,6 @@ class BlockParser
         array $subRaw,
         array $candidates,
         array $trackerCuts,
-        int &$charged,
     ): ?int {
         // A tracker cut before these candidates is one an earlier probe overrode; without a probe
         // answer now, the whole item goes back to the tracker's answer.
@@ -2795,64 +2772,8 @@ class BlockParser
         if ($cut === false) {
             return $firstTrackerCut;
         }
-        if ($firstTrackerCut !== null) {
-            $from = max($firstTrackerCut, $charged);
-            $end = $cut ?? count($subLines);
-            if ($end > $from) {
-                $kept = array_slice($subLines, $from, $end - $from);
-                $charged = $end;
-                if (!$this->spendLazyProbeBytes(count($kept) * $contentIndent + array_sum(array_map('strlen', $kept)))) {
-                    return $firstTrackerCut;
-                }
-            }
-        }
 
         return $cut;
-    }
-
-    /**
-     * Take the padding parseListItemBody() will add to an item body, and the copies its parse
-     * makes, from the probe byte budget, less what earlier calls for the body took; false once
-     * the budget is spent.
-     *
-     * @param array<string> $bodyLines
-     * @param array<bool> $bodyRaw
-     * @param int $contentIndent
-     * @param array<string> $subLines
-     * @param array<string|null> $subRaw
-     * @param int $charged Padding bytes of the body already taken.
-     */
-    private function chargeItemPadding(array $bodyLines, array $bodyRaw, int $contentIndent, array $subLines, array $subRaw, int &$charged): bool
-    {
-        $strip = $contentIndent;
-        $padded = 0;
-        foreach ($bodyLines as $index => $line) {
-            if ($bodyRaw[$index] ?? false) {
-                if (!IndentationHelper::isBlankLine($line)) {
-                    $strip = min($strip, IndentationHelper::getLeadingSpaces($line));
-                }
-            } elseif ($line !== '') {
-                $padded++;
-            }
-        }
-        foreach ($subLines as $index => $line) {
-            $rawLine = $subRaw[$index] ?? null;
-            if ($rawLine !== null) {
-                if (!IndentationHelper::isBlankLine($rawLine)) {
-                    $strip = min($strip, IndentationHelper::getLeadingSpaces($rawLine));
-                }
-            } elseif ($line !== '') {
-                $padded++;
-            }
-        }
-        $cost = ($contentIndent - $strip) * $padded + self::lineCopyCost([...$bodyLines, ...$subLines]);
-        if ($cost <= $charged) {
-            return true;
-        }
-        $spend = $cost - $charged;
-        $charged = $cost;
-
-        return $this->spendLazyProbeBytes($spend);
     }
 
     /**
@@ -2888,15 +2809,6 @@ class BlockParser
             if ($raw[$index] && !IndentationHelper::isBlankLine($line)) {
                 $strip = min($strip, IndentationHelper::getLeadingSpaces($line));
             }
-        }
-        // Padding lazy lines to a wide marker's content column can cost memory quadratic in the
-        // input; it comes out of the probe byte budget.
-        $padded = 0;
-        foreach ($lines as $index => $line) {
-            $padded += $raw[$index] || $line === '' ? 0 : 1;
-        }
-        if (!$this->spendLazyProbeBytes(($contentIndent - $strip) * $padded)) {
-            return false;
         }
         $shift = str_repeat(' ', $contentIndent - $strip);
         foreach ($lines as $index => $line) {
@@ -2934,8 +2846,8 @@ class BlockParser
         if ($candidates === []) {
             return null;
         }
-        // Once the probe byte budget is spent, no probe overrides the tracker again.
-        if (($this->lazyProbeRoot ?? $this)->lazyProbeByteBudget < 0) {
+        // The outermost list item or definition is too large to probe: the tracker decides.
+        if ($this->lazyProbeOff === true) {
             return false;
         }
         $lines = array_slice(array_values($lines), 0, max($candidates) + 1);
@@ -3021,17 +2933,7 @@ class BlockParser
         $probe->lazyProbeCache = $this->lazyProbeCache;
         $probe->lazyProbeRoot = $this->lazyProbeRoot ?? $this;
         $probe->probeUnsure = false;
-        if (!$this->spendLazyProbeBytes(array_sum(array_map('strlen', $lines)) + count($lines))) {
-            return false;
-        }
-        try {
-            $probe->parseBlocks(new Document(), $lines, 0, array_keys($lines));
-        } catch (UnderflowException) {
-            // The probe stopped mid-parse; a fresh one starts clean.
-            $this->lazyProbe = null;
-
-            return false;
-        }
+        $probe->parseBlocks(new Document(), $lines, 0, array_keys($lines));
         // Block attribute and abbreviation lines bind to blocks or the container around them in
         // ways a lazy line's place does not follow; the lazy-line tracker decides there.
         if ($probe->probeUnsure) {
@@ -3048,6 +2950,23 @@ class BlockParser
      * @param array<int>|null $lineMap
      */
     protected function tryParseList(Node $parent, array $lines, int $start, ?array $lineMap = null): ?int
+    {
+        $outerProbeOff = $this->lazyProbeOff;
+        try {
+            return $this->parseListBlock($parent, $lines, $start, $lineMap, $outerProbeOff);
+        } finally {
+            $this->lazyProbeOff = $outerProbeOff;
+        }
+    }
+
+    /**
+     * @param \Djot\Node\Node $parent
+     * @param array<string> $lines
+     * @param int $start
+     * @param array<int>|null $lineMap
+     * @param bool|null $outerProbeOff Whether an enclosing list item or definition turned probes off.
+     */
+    private function parseListBlock(Node $parent, array $lines, int $start, ?array $lineMap, ?bool $outerProbeOff): ?int
     {
         $line = $lines[$start];
 
@@ -3112,8 +3031,6 @@ class BlockParser
         // Per body line: true when it still carries its source indentation.
         $bodyRaw = [];
         $bodyContentIndent = 0;
-        // Padding bytes of the item body already taken from the probe byte budget.
-        $bodyPaddingCharged = 0;
 
         while ($i < $count) {
             $currentLine = $lines[$i];
@@ -3161,7 +3078,6 @@ class BlockParser
                     // saw no open paragraph for, by index into $subLines, with their index into $lines.
                     $trackerCuts = [];
                     // Lines of $subLines the probe kept past a tracker cut that the budget paid for.
-                    $lazyCharged = 0;
                     $subState = [
                         'inFence' => false,
                         'fenceChar' => '',
@@ -3182,7 +3098,7 @@ class BlockParser
                             && count($subLines) >= 2 * $probedLines
                             && (IndentationHelper::isBlankLine($subLine) || IndentationHelper::getLeadingSpaces($subLine) > $baseIndent)
                         ) {
-                            $lazyCut = $this->itemLazyCut($bodyLines, $bodyRaw, $bodyContentIndent, $subLines, $subRaw, $lazyCandidates, $trackerCuts, $lazyCharged);
+                            $lazyCut = $this->itemLazyCut($bodyLines, $bodyRaw, $bodyContentIndent, $subLines, $subRaw, $lazyCandidates, $trackerCuts);
                             if ($lazyCut !== null) {
                                 break;
                             }
@@ -3228,10 +3144,16 @@ class BlockParser
                             if ($this->opensBlock($trimmedLine) || preg_match('/^:(?: |$)/', $trimmedLine) === 1) {
                                 break;
                             }
-                            // Only an open paragraph takes a lazy line; the item's body parse decides for each.
-                            $lazyCandidates[count($subLines)] = $i;
+                            // Only an open paragraph takes a lazy line; the item's body parse decides for
+                            // each, or the tracker alone where probes are off.
                             if ($this->containersLeaveParagraphOpen($subLines, $subTrackedLines, $subState, $subContainers) === false) {
+                                if ($this->lazyProbeOff === true) {
+                                    break;
+                                }
                                 $trackerCuts[count($subLines)] = $i;
+                            }
+                            if ($this->lazyProbeOff !== true) {
+                                $lazyCandidates[count($subLines)] = $i;
                             }
                             $subLines[] = $trimmedLine;
                             $subLineMap[] = $this->sourceLineFor($lineMap, $i);
@@ -3241,15 +3163,7 @@ class BlockParser
                         }
                     }
                     if ($lazyCut === null && $lazyCandidates !== []) {
-                        $lazyCut = $this->itemLazyCut($bodyLines, $bodyRaw, $bodyContentIndent, $subLines, $subRaw, $lazyCandidates, $trackerCuts, $lazyCharged);
-                    }
-                    // Lines a probe keeps past the tracker's first cut can lower the body's least
-                    // indent, which pads every earlier line again; past the budget the tracker decides.
-                    if ($trackerCuts !== [] && ($lazyCut === null || $lazyCut > min(array_keys($trackerCuts)))) {
-                        $kept = $lazyCut ?? count($subLines);
-                        if (!$this->chargeItemPadding($bodyLines, $bodyRaw, $bodyContentIndent, array_slice($subLines, 0, $kept), array_slice($subRaw, 0, $kept), $bodyPaddingCharged)) {
-                            $lazyCut = min(array_keys($trackerCuts));
-                        }
+                        $lazyCut = $this->itemLazyCut($bodyLines, $bodyRaw, $bodyContentIndent, $subLines, $subRaw, $lazyCandidates, $trackerCuts);
                     }
                     if ($lazyCut !== null) {
                         $i = $lazyCandidates[$lazyCut] ?? $trackerCuts[$lazyCut];
@@ -3317,6 +3231,9 @@ class BlockParser
             if ($lastItemHadBlankAfter && !$heldBlank) {
                 $list->setTight(false);
             }
+            if ($outerProbeOff === null) {
+                $this->lazyProbeOff = $this->continuationLines === null && $this->lazyContainerTooLarge($lines, $i, $baseIndent, false);
+            }
 
             /** @var string|null $taskMarker */
             $taskMarker = $itemInfo['taskMarker'] ?? null;
@@ -3369,7 +3286,6 @@ class BlockParser
             }
             $contentIndent = $baseIndent + $markerWidth;
             $bodyContentIndent = $contentIndent;
-            $bodyPaddingCharged = 0;
             // A sublist opened on the marker line keeps its source column (past a
             // task box or extra spaces), which decides what the lines below continue.
             $contentColumn = $baseIndent + strlen($trimmedLine) - strlen($itemContent);
@@ -4020,13 +3936,6 @@ class BlockParser
                     $strip = min($strip, IndentationHelper::getLeadingSpaces($line));
                 }
             }
-            if ($this->continuationLines !== null && $strip < $contentIndent) {
-                $padded = 0;
-                foreach ($lines as $index => $line) {
-                    $padded += ($raw[$index] ?? false) || $line === '' ? 0 : 1;
-                }
-                $this->chargeLineCopy(($contentIndent - $strip) * $padded + count($lines));
-            }
             $shift = str_repeat(' ', $contentIndent - $strip);
             foreach ($lines as $index => $line) {
                 if ($raw[$index] ?? false) {
@@ -4235,6 +4144,23 @@ class BlockParser
      */
     protected function tryParseDjotDefinitionList(Node $parent, array $lines, int $start, ?array $lineMap = null): ?int
     {
+        $outerProbeOff = $this->lazyProbeOff;
+        try {
+            return $this->parseDefinitionListBlock($parent, $lines, $start, $lineMap, $outerProbeOff);
+        } finally {
+            $this->lazyProbeOff = $outerProbeOff;
+        }
+    }
+
+    /**
+     * @param \Djot\Node\Node $parent
+     * @param array<string> $lines
+     * @param int $start
+     * @param array<int>|null $lineMap
+     * @param bool|null $outerProbeOff Whether an enclosing list item or definition turned probes off.
+     */
+    private function parseDefinitionListBlock(Node $parent, array $lines, int $start, ?array $lineMap, ?bool $outerProbeOff): ?int
+    {
         $defList = new DefinitionList();
 
         // Save pending attributes for the definition list before parsing children
@@ -4261,6 +4187,9 @@ class BlockParser
                 break;
             }
             $iterationStart = $i;
+            if ($outerProbeOff === null) {
+                $this->lazyProbeOff = $this->continuationLines === null && $this->lazyContainerTooLarge($lines, $i, 0, true);
+            }
 
             // Collect all consecutive terms (multiple `: term` lines can share one definition)
             /** @var array<array{lines: array<string>, attributes: array<string, string>, sourceLine: int, map?: list<int>}> $terms */
@@ -4540,7 +4469,7 @@ class BlockParser
                     if ($lazyState['headingOpen'] && $this->startsHeadingBlock($defLine)) {
                         $lazyState['headingOpen'] = false;
                     }
-                    if ($oneSpaceLine && $deeperLine) {
+                    if (($oneSpaceLine && $deeperLine) || $this->lazyProbeOff === true) {
                         // The tracker decides here, and it ends the body at `>` text as it always has.
                         if (!$lazyState['paragraphOpen'] || $defLine[0] === '>') {
                             break;
@@ -4571,16 +4500,6 @@ class BlockParser
                 $lazyEnd = $this->cutDefinitionLazyLines($defLines, $defLineMap, $lazyCandidates, $trackerCuts);
                 if ($lazyEnd !== null) {
                     $i = $lazyEnd;
-                }
-            }
-            // Lines a probe kept past the tracker's first cut are parsed with a copy per indent
-            // width; past the probe byte budget the body ends where the tracker ended it.
-            if ($trackerCuts !== []) {
-                $firstTrackerCut = min(array_keys($trackerCuts));
-                if ($firstTrackerCut < count($defLines) && !$this->spendLazyProbeBytes(self::lineCopyCost($defLines))) {
-                    $i = $trackerCuts[$firstTrackerCut];
-                    array_splice($defLines, $firstTrackerCut);
-                    array_splice($defLineMap, $firstTrackerCut);
                 }
             }
             if ($defLines !== []) {
@@ -6009,8 +5928,6 @@ class BlockParser
      * @param \Djot\Node\Node $parent
      * @param array<string> $lines
      * @param int $start
-     *
-     * @throws \UnderflowException When a lazy-line probe spends its budget.
      */
     protected function tryParseCaption(Node $parent, array $lines, int $start): ?int
     {
@@ -6041,10 +5958,6 @@ class BlockParser
             }
             $captionLines[] = $nextLine;
             $i++;
-        }
-        // A probe rescans the lines after each unattached caption; that comes out of its budget.
-        if ($this->continuationLines !== null && !$this->spendLazyProbeBytes(strlen(implode("\n", $captionLines)) + 1)) {
-            throw new UnderflowException('Lazy-line probe budget spent');
         }
 
         $captionText = implode("\n", $captionLines);
