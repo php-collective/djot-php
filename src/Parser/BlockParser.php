@@ -2026,6 +2026,7 @@ class BlockParser
                     $state['inFence'] = false;
                     $state['inComment'] = false;
                     $state['paragraphOpen'] = false;
+                    $state['headingOpen'] = false;
 
                     return true;
                 }
@@ -2047,6 +2048,7 @@ class BlockParser
             if ($endsContainer) {
                 array_splice($containers, $index);
                 $state['paragraphOpen'] = false;
+                $state['headingOpen'] = false;
 
                 break;
             }
@@ -2072,6 +2074,23 @@ class BlockParser
         }
         if ($this->closeBlockQuoteDiv($rest, $state, $containers, count($containers) - 1)) {
             return true;
+        }
+        if ($state['headingOpen']) {
+            // Plain lines continue the heading; a line the heading parser lets interrupt it,
+            // a fence included, ends the heading and starts over.
+            if (!$this->startsHeadingBlock($rest)) {
+                return true;
+            }
+            $state['headingOpen'] = false;
+            // A brace line that is neither attributes nor a comment goes on as paragraph text.
+            if (
+                str_starts_with($rest, '{')
+                && !$this->isSingleLineBlockAttribute($rest)
+                && !$this->fencedBlockParser->isCommentOpener($rest)
+            ) {
+                return true;
+            }
+            $state['paragraphOpen'] = false;
         }
         if ($state['paragraphOpen']) {
             return !$this->startsNewBlock($rest);
@@ -2123,9 +2142,16 @@ class BlockParser
         }
 
         $rest = substr($line, $pos);
-        // Blocks end a heading where they would not end a paragraph; leave it to the flat tracker.
         if (preg_match('/^#{1,6}(?:[ \t]|$)/', $rest)) {
-            return false;
+            // A heading in a list item ends where only the block parsers can tell; leave it to the flat tracker.
+            if (in_array('item', array_column($containers, 'type'), true)) {
+                return false;
+            }
+            // A heading takes lazy lines like a paragraph, but a fence right after it opens.
+            $state['paragraphOpen'] = true;
+            $state['headingOpen'] = true;
+
+            return true;
         }
         $this->trackBlockQuoteLazyState($rest, $state);
 
@@ -2148,6 +2174,7 @@ class BlockParser
         }
         array_splice($containers, $index);
         $state['paragraphOpen'] = false;
+        $state['headingOpen'] = false;
 
         return true;
     }
