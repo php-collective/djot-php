@@ -7,10 +7,13 @@ namespace Djot\Test\TestCase;
 use Djot\DjotConverter;
 use Djot\Parser\BlockParser;
 use Djot\Parser\Utility\IndentationHelper;
+use PHPUnit\Framework\Attributes\RunInSeparateProcess;
 use PHPUnit\Framework\TestCase;
 
 class NestedListAndCaptionScalingTest extends TestCase
 {
+    // The fixture's line copies need about 20 MB; a separate process keeps them out of the suite's peak.
+    #[RunInSeparateProcess]
     public function testNestedListCostDoesNotGrowWithIndentWidth(): void
     {
         // Same depth, lines and bytes; only where the bytes sit differs, so linear work gives a ratio near 1.
