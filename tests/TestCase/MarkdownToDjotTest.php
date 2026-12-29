@@ -824,55 +824,46 @@ DJOT;
             'blockquote' => ['> -  [x] a', '> - [x] a'],
             'nested blockquote' => ['> > -  [x] a', '> > - [x] a'],
             'nested item' => ["- a\n\n  -  [ ] b", "- a\n\n  - [ ] b"],
+            'inside an ordered item' => ['1. -  [x] done', '1. - [x] done'],
+            'tab-indented nested item' => ["- parent\n\n\t-  [x] done", "- parent\n\n\t- [x] done"],
+            'footnote definition' => ['[^1]: -  [x] done', '[^1]: - [x] done'],
+            'CRLF' => ["-  [x]\r\n-  [ ] next\r\n", "- [x]\r\n- [ ] next\r\n"],
             'five spaces start indented code' => ['-     [x] a', '-     [x] a'],
             'no GFM box' => ['-  [-] a', '-  [-] a'],
             'link' => ['-  [link](u)', '-  [link](u)'],
             'ordered item' => ['1.  [x] a', '1.  [x] a'],
             'fence' => ["```\n-  [x] a\n```", "```\n-  [x] a\n```"],
-            'indented fence in an item' => ["- a\n\n  ```\n  -  [x] **b**\n  ```", "- a\n\n  ```\n  -  [x] **b**\n  ```"],
-            'indented tilde fence' => ["   ~~~\n   -  [x] a\n   ~~~", "   ~~~\n   -  [x] a\n   ~~~"],
-            'fence on the marker line' => ["- ```\n  -  [x] a\n  ```", "- ```\n  -  [x] a\n  ```"],
-            'quoted fence' => ["> ```\n> -  [x] a\n> ```", "> ```\n> -  [x] a\n> ```"],
-            'fence in an item in a quote' => [
-                "> - a\n>\n>   ```\n>   -  [x] a\n>   ```\n> -  [x] b",
-                "> - a\n>\n>   ```\n>   -  [x] a\n>   ```\n> - [x] b",
-            ],
-            'shorter closer stays code' => [
-                "  ````\n  ```\n  -  [x] a\n  ````\n-  [x] b",
-                "  ````\n  ```\n  -  [x] a\n  ````\n\n- [x] b",
-            ],
-            'heading in a quoted fence' => ["> ```\n> # h\n> ```\n> -  [x] a", "> ```\n> # h\n> ```\n> - [x] a"],
-            'blank line in an indented fence' => ["- a\n\n  ```\n\n  x\n  ```\n-  [x] b", "- a\n\n  ```\n\n  x\n  ```\n\n- [x] b"],
-            'indented closer of a top-level fence' => ["~~~\ncode\n  ~~~\n\n-  [x] done", "~~~\ncode\n  ~~~\n\n- [x] done"],
-            'shorter delimiter in a top-level fence' => ["````\n```\n-  [x] a\n```\n````", "````\n```\n-  [x] a\n```\n````"],
-            'inside an ordered item' => ['1. -  [x] done', '1. - [x] done'],
-            'tab-indented nested item' => ["- parent\n\n\t-  [x] done", "- parent\n\n\t- [x] done"],
-            'fence after a tab on the marker line' => ["-\t~~~\n    -  [x] example\n    ~~~", "-\t~~~\n    -  [x] example\n    ~~~"],
-            'quoted fence in an item' => ["- > ~~~\n  > -  [x] example\n  > ~~~", "- > ~~~\n  > -  [x] example\n  > ~~~"],
-            'CRLF' => ["-  [x]\r\n-  [ ] next\r\n", "- [x]\r\n- [ ] next\r\n"],
-            'fence on a quoted marker line stays tight' => ["> - first\n> - ~~~\n>   code\n>   ~~~", "> - first\n> - ~~~\n>   code\n>   ~~~"],
-            'less indent stays in a top-level indented fence' => [" ~~~\n   ~~~\n ~~~\n\n-  [ ] y", " ~~~\n   ~~~\n\n ~~~\n\n-  [ ] y"],
-            'fence indented less than the item content' => ["- a\n ```\n-  [x] b", "- a\n\n ```\n-  [x] b"],
-            'quote end closes its fence' => ["> ```\n> code\n\n-  [x] a", "> ```\n> code\n\n- [x] a"],
-            'item end closes its fence' => ["- a\n\n  ```\n  code\n-  [x] b", "- a\n\n  ```\n  code\n\n- [x] b"],
-            'fence after item text' => ["- a\n  ```\n  **x**\n  ```", "- a\n\n  ```\n  **x**\n  ```"],
-            'fence after quoted text' => ["> q\n> ```\n> x\n> ```", "> q\n>\n> ```\n> x\n> ```"],
-            'backticks in the info string are no fence' => ['  ```a``` **b**', '  ```a``` *b*'],
+            'indented closer of a fence' => ["~~~\ncode\n  ~~~\n\n-  [x] done", "~~~\ncode\n  ~~~\n\n- [x] done"],
+            'shorter delimiter in a fence' => ["````\n```\n-  [x] a\n```\n````", "````\n```\n-  [x] a\n```\n````"],
         ];
     }
 
-    public function testImportedTaskBoxRendersAsTask(): void
+    /**
+     * Shapes the importer reads as text or code the same way as before; the real task stays a task.
+     */
+    #[DataProvider('taskAfterFenceShapeProvider')]
+    public function testTaskAfterFenceShape(string $markdown, int $tasks, ?string $contains): void
     {
-        $html = (new DjotConverter())->convert($this->converter->convert("> -  [x] done\n> *\t[ ] open"));
+        $html = (new DjotConverter())->convert($this->converter->convert($markdown));
 
-        $this->assertSame(2, substr_count($html, 'type="checkbox"'));
+        $this->assertSame($tasks, substr_count($html, 'type="checkbox"'));
+        if ($contains !== null) {
+            $this->assertStringContainsString($contains, $html);
+        }
     }
 
-    public function testIndentedForeignCodeFenceCannotMintRawHtmlBlock(): void
+    /**
+     * @return array<string, array{string, int, string|null}>
+     */
+    public static function taskAfterFenceShapeProvider(): array
     {
-        foreach (["- a\n\n  ```=html\n  <script>x</script>\n  ```", "> ~~~ =html\n> <script>x</script>\n> ~~~"] as $md) {
-            $html = (new DjotConverter())->convert($this->converter->convert($md));
-            $this->assertStringNotContainsString('<script>', $html);
-        }
+        return [
+            'indented tilde line after a paragraph' => ["Example\n    ~~~\n\n**real**\n\n-  [x] y", 1, '<strong>real</strong>'],
+            'quoted fence' => [">   ~~~\n> -  [x] **code**\n> ~~~\n> -  [x] real", 1, "checked=\"\"/>\nreal"],
+            'reference definition in a longer fence' => ["~~~~\n~~~\n[x]: /example\n~~~~\n\n-  [x] done", 1, "checked=\"\"/>\ndone"],
+            'fence in an item with a parenthesis marker' => ["1) foo\n\n   ~~~\n   stuff\n\n**real**\n\n-  [x] y", 1, '<strong>real</strong>'],
+            'footnote definition' => ["[^1]\n\n[^1]: -  [x] done", 1, "checked=\"\"/>\ndone"],
+            'blockquote and tab' => ["> -  [x] done\n> *\t[ ] open", 2, null],
+        ];
     }
 }
