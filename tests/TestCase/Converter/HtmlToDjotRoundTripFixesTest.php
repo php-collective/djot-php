@@ -132,6 +132,10 @@ class HtmlToDjotRoundTripFixesTest extends TestCase
                 "<ul>\n<li>\n<p>foo<br>bar</p>\n<dl>\n<dt>d</dt>\n<dd>\n<p>e</p>\n</dd>\n</dl>\n</li>\n</ul>\n<ol>\n<li>\n<p>a</p>\n<dl>\n<dt>d</dt>\n<dd>\n<p>e</p>\n</dd>\n</dl>\n</li>\n<li>\n<p>b</p>\n</li>\n</ol>",
                 null,
             ],
+            'escaped heading text in a section keeps its id' => [
+                "<section id=\"What-s-new\">\n<h1>What's new?</h1>\n<p><a href=\"#What-s-new\">x</a></p>\n</section>",
+                "{#What-s-new}\n# What\\'s new?\n\n[x](#What-s-new)\n",
+            ],
             'two adjacent lists' => [
                 "<ul>\n<li>\na\n</li>\n</ul>\n<ul>\n<li>\nb\n</li>\n</ul>\n<ol>\n<li>\nc\n</li>\n</ol>\n<ol>\n<li>\nd\n</li>\n</ol>",
                 "- a\n\n* b\n\n1. c\n\n1) d\n",
@@ -224,6 +228,16 @@ class HtmlToDjotRoundTripFixesTest extends TestCase
                 "<p><code data-x=\"a\n\nb\"> `x</code></p>",
                 "``<code data-x=\"a&#10;&#10;b\"> `x</code>``{=html}\n",
                 '<p><code data-x="a&#10;&#10;b"> `x</code></p>',
+            ],
+            'inline content before attributed blocks in a div' => [
+                '<div class="o">xyz<ul id="u"><li>h</li></ul>xyz<table id="t"><tr><td>a</td></tr></table>xyz<p id="p">z</p></div>',
+                "::: o\nxyz\n\n{#u}\n- h\n\nxyz\n\n{#t}\n| a |\n\nxyz\n\n{#p}\nz\n:::\n",
+                "<div class=\"o\">\n<p>xyz</p>\n<ul id=\"u\">\n<li>\nh\n</li>\n</ul>\n<p>xyz</p>\n<table id=\"t\">\n<tr>\n<td>a</td>\n</tr>\n</table>\n<p>xyz</p>\n<p id=\"p\">z</p>\n</div>",
+            ],
+            'carriage returns in an attribute value' => [
+                "<p title=\"abc&#13;&#10;&#13;&#10;def\">x</p>\n<p><span title=\"a&#13;&#13;b\">y</span></p>",
+                "{title=\"abc\ndef\"}\nx\n\n[y]{title=\"a\nb\"}\n",
+                "<p title=\"abc def\">x</p>\n<p><span title=\"a\nb\">y</span></p>",
             ],
             'raw code fallback keeps inert attributes only' => [
                 '<p><code data-lang="php" onclick="x" data-x="javascript:y"> `x</code></p>',
