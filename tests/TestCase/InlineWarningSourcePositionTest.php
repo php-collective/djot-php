@@ -835,6 +835,21 @@ final class InlineWarningSourcePositionTest extends TestCase
         $this->assertLessThan(2, $retained[1] / max(1, $retained[0]));
     }
 
+    public function testUnmappedBlockContentRowsKeepTheMarkerSearch(): void
+    {
+        $parser = new BlockParser(collectWarnings: true);
+        $parser->addBlockPattern('/^@pair /', static function (array $lines, int $start, Node $parent, BlockParser $parser): int {
+            foreach (explode(' :: ', substr($lines[$start], 6)) as $row) {
+                $parser->parseBlockContent($parent, [$row]);
+            }
+
+            return 1;
+        });
+        $parser->parse("@pair | [^m] | :: | [^m] |\n");
+
+        $this->assertSame([9, 21], array_map(static fn ($warning): int => $warning->getColumn(), $parser->getWarnings()));
+    }
+
     public function testRepeatedTableCellTextUsesEachCellsColumn(): void
     {
         $converter = new DjotConverter(warnings: true);

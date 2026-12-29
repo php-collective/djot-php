@@ -6013,6 +6013,10 @@ class BlockParser
      */
     private function tableCellColumns(int $localLine, string $row, array $cells, string $whitespace = " \t"): array
     {
+        // Content without document coordinates (parseBlockContent()) keeps the marker search.
+        if ($this->blockLineMap !== null && $this->sourceLineFor($this->blockLineMap, $localLine) < 0) {
+            return array_fill(0, count($cells), null);
+        }
         $sourceLine = $this->blockInlineLineMap([$localLine])[0] ?? $localLine + $this->lineOffset;
         $source = $this->sourceLines[$sourceLine] ?? '';
         $rowStart = strlen($source) - strlen($row);
