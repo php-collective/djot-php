@@ -369,7 +369,7 @@ class InlineParser
     private WeakMap $syntheticOpeners;
 
     /**
-     * The root text before this offset has been searched for `[` and `]`; the last one found is at $lastBracketAt.
+     * The root text before this offset has been searched for `[]_*^~{}<>`; the last one found is at $lastBracketAt.
      */
     private int $bracketScanAt = 0;
 
@@ -543,8 +543,8 @@ class InlineParser
     }
 
     /**
-     * A snapshot of the quote state; the returned closure puts it back. The parse replaces this state, never
-     * changes it in place, so copying the values is enough.
+     * A snapshot of the quote state; the returned closure puts it back. A nested parse replaces this state,
+     * never changes it in place, so copying the values is enough.
      */
     private function quoteStateRestorer(): Closure
     {
@@ -561,21 +561,7 @@ class InlineParser
         $plainCloseBraceText = $this->plainCloseBraceText;
         $lastQuoteEnd = $this->lastQuoteEnd;
         $lastQuoteContext = $this->lastQuoteContext;
-        $quoteOpenerOrder = $this->quoteOpenerOrder;
-        $quoteOpenerCount = $this->quoteOpenerCount;
-        $liveQuoteOpeners = $this->liveQuoteOpeners;
-        $explicitQuoteOpeners = $this->explicitQuoteOpeners;
-        $quoteOpenerOffset = $this->quoteOpenerOffset;
-        $syntheticOpeners = $this->syntheticOpeners;
-        $quoteModel = $this->quoteModel;
-        $bracketScanAt = $this->bracketScanAt;
-        $lastBracketAt = $this->lastBracketAt;
-        $bracketsDiverge = $this->bracketsDiverge;
-        $djotQuoteNodes = $this->djotQuoteNodes;
-        $djotSingleOpeners = $this->djotSingleOpeners;
-        $rootText = $this->rootText;
-        $fragmentPrecededBy = $this->fragmentPrecededBy;
-        $lastQuoteNode = $this->lastQuoteNode;
+        $restoreModel = $this->quoteModelRestorer();
 
         return function () use (
             $singleQuoteOpener,
@@ -591,21 +577,7 @@ class InlineParser
             $plainCloseBraceText,
             $lastQuoteEnd,
             $lastQuoteContext,
-            $quoteOpenerOrder,
-            $quoteOpenerCount,
-            $liveQuoteOpeners,
-            $explicitQuoteOpeners,
-            $quoteOpenerOffset,
-            $syntheticOpeners,
-            $quoteModel,
-            $bracketScanAt,
-            $lastBracketAt,
-            $bracketsDiverge,
-            $djotQuoteNodes,
-            $djotSingleOpeners,
-            $rootText,
-            $fragmentPrecededBy,
-            $lastQuoteNode,
+            $restoreModel,
         ): void {
             $this->singleQuoteOpener = $singleQuoteOpener;
             $this->singleQuoteOpen = $singleQuoteOpen;
@@ -620,6 +592,52 @@ class InlineParser
             $this->plainCloseBraceText = $plainCloseBraceText;
             $this->lastQuoteEnd = $lastQuoteEnd;
             $this->lastQuoteContext = $lastQuoteContext;
+            $restoreModel();
+        };
+    }
+
+    /**
+     * A snapshot of the djot.js quote model; the returned closure puts it back. Every parse that may be
+     * discarded or that reads its text on its own goes through it, so the model never sees a quote twice.
+     * Map entries a discarded parse adds are keyed by its own nodes, or redone by the parse that replaces it.
+     */
+    private function quoteModelRestorer(): Closure
+    {
+        $quoteOpenerOrder = $this->quoteOpenerOrder;
+        $quoteOpenerCount = $this->quoteOpenerCount;
+        $liveQuoteOpeners = $this->liveQuoteOpeners;
+        $explicitQuoteOpeners = $this->explicitQuoteOpeners;
+        $quoteOpenerOffset = $this->quoteOpenerOffset;
+        $syntheticOpeners = $this->syntheticOpeners;
+        $quoteModel = $this->quoteModel;
+        $quoteRootPending = $this->quoteRootPending;
+        $bracketScanAt = $this->bracketScanAt;
+        $lastBracketAt = $this->lastBracketAt;
+        $bracketsDiverge = $this->bracketsDiverge;
+        $djotQuoteNodes = $this->djotQuoteNodes;
+        $djotSingleOpeners = $this->djotSingleOpeners;
+        $rootText = $this->rootText;
+        $fragmentPrecededBy = $this->fragmentPrecededBy;
+        $lastQuoteNode = $this->lastQuoteNode;
+
+        return function () use (
+            $quoteOpenerOrder,
+            $quoteOpenerCount,
+            $liveQuoteOpeners,
+            $explicitQuoteOpeners,
+            $quoteOpenerOffset,
+            $syntheticOpeners,
+            $quoteModel,
+            $quoteRootPending,
+            $bracketScanAt,
+            $lastBracketAt,
+            $bracketsDiverge,
+            $djotQuoteNodes,
+            $djotSingleOpeners,
+            $rootText,
+            $fragmentPrecededBy,
+            $lastQuoteNode,
+        ): void {
             $this->quoteOpenerOrder = $quoteOpenerOrder;
             $this->quoteOpenerCount = $quoteOpenerCount;
             $this->liveQuoteOpeners = $liveQuoteOpeners;
@@ -627,6 +645,7 @@ class InlineParser
             $this->quoteOpenerOffset = $quoteOpenerOffset;
             $this->syntheticOpeners = $syntheticOpeners;
             $this->quoteModel = $quoteModel;
+            $this->quoteRootPending = $quoteRootPending;
             $this->bracketScanAt = $bracketScanAt;
             $this->lastBracketAt = $lastBracketAt;
             $this->bracketsDiverge = $bracketsDiverge;
@@ -1928,6 +1947,8 @@ class InlineParser
     protected function parseImage(string $text, int $pos): ?array
     {
         // Skip the !
+        // A span is parsed again as `!` and the span, so the quote model forgets this parse.
+        $restoreModel = $this->quoteModelRestorer();
         $result = $this->parseLink($text, $pos + 1);
         if ($result === null) {
             return null;
@@ -1940,6 +1961,8 @@ class InlineParser
 
         $link = $result['node'];
         if (!$link instanceof Link) {
+            $restoreModel();
+
             return null;
         }
 
@@ -2752,7 +2775,7 @@ class InlineParser
                 && ($quote === '"' || $djotSpace($rawPrev) || str_contains("\"'-([", $rawPrev));
         }
         // Right after a colon in the same text, the quote and the opener it closes take djot.js's glyphs, unless
-        // that opener is in a braced run or a bracket lies between them. Only those glyphs change: the heuristics
+        // that opener is in a braced run or markup lies between them. Only those glyphs change: the heuristics
         // keep their own reading of the quote, so everything after it renders as before.
         $djotRule = $forced === null && $this->quoteModel && !$this->bracketsDiverge && $rawPrev === ':' && str_ends_with($buffer, ':')
             && ($djotCloser === null || (!isset($this->syntheticOpeners[$djotCloser]) && !$this->bracketBetween($this->quoteOpenerOffset[$djotCloser], $offset)));
@@ -2903,15 +2926,17 @@ class InlineParser
     }
 
     /**
-     * Whether a `[` or `]` lies between the two root offsets. Quotes come in source order, so the text
-     * is searched once; an offset behind the search counts as having a bracket.
+     * Whether a bracket or another markup character lies between the two root offsets. The parser may read
+     * the markup there differently from djot.js (a link, autolink, emphasis or attribute payload), which then
+     * pairs the quotes differently. Quotes come in source order, so the text is searched once; an offset
+     * behind the search counts as having one.
      */
     private function bracketBetween(int $from, int $to): bool
     {
         if ($to < $this->bracketScanAt) {
             return true;
         }
-        while (($at = $this->bracketScanAt + strcspn($this->rootText, '[]', $this->bracketScanAt, $to - $this->bracketScanAt)) < $to) {
+        while (($at = $this->bracketScanAt + strcspn($this->rootText, '[]_*^~{}<>', $this->bracketScanAt, $to - $this->bracketScanAt)) < $to) {
             $this->lastBracketAt = $at;
             $this->bracketScanAt = $at + 1;
         }

@@ -114,6 +114,15 @@ class SmartQuoteAfterColonTest extends TestCase
             // The colon rule changes only its own pair: the quotes after it keep the heuristics' glyphs.
             'dash quote after a colon apostrophe and a digit quote' => ["'Note:'s '90s tracks—'round here, we're fans.", '<p>‘Note:’s ’90s tracks—’round here, we’re fans.</p>'],
             'dash quote after emphasis that follows a colon pair' => ["key:\"value\" _'round_—'round here, it's fine.", '<p>key:“value” <em>‘round</em>—’round here, it’s fine.</p>'],
+            // Markup between the opener and the colon quote may pair differently in djot.js, so the heuristics keep both.
+            'emphasis left open after a quote in an attribute payload' => ['foo{title="t"} _12"_ key:"value"', '_12“_ key:“value”'],
+            'emphasis left open after a quote in an autolink' => ['<http://x"y> _12"_ key:"value"', '_12“_ key:“value”'],
+            'emphasis left open after a quote in a link destination' => ['[a](u"b) _12"_ key:"value"', '_12“_ key:“value”'],
+            'emphasis left open after a quote in a reference label' => ['[a][b"c] _12"_ key:"value"', '_12“_ key:“value”'],
+            'quote in an email djot.js reads as an autolink' => ['<a"b@x.y> _a"_ key:"value"', '_a”_ key:“value”'],
+            'quote before literal braces' => ['![x"y](u) {_a"_} a:""b "w"', '{_a“_} a:““b “w”'],
+            // The span is parsed once as an image candidate and again as a span.
+            'span after an exclamation mark' => ['!["Note:" and "Tip:"]{.x}', '“Note:” and “Tip:”'],
             'braced run leaving several openers' => ['a "b {""""""} x:"c x:"d x:"e f', '<p>a “b “”“”“” x:“c x:“d x:“e f</p>'],
         ];
     }
@@ -331,6 +340,37 @@ class SmartQuoteAfterColonTest extends TestCase
         $html = (new HtmlRenderer())->render($blockParser->parse(":custom: Example 'word' and `key:\"v\"`"));
 
         $this->assertSame("<p>Example ‘word’ and <code>key:\"v\"</code></p>\n", $html);
+    }
+
+    public function testNestedParseBeforeTheOuterTextKeepsTheQuoteModel(): void
+    {
+        $blockParser = new class extends BlockParser {
+            public function __construct()
+            {
+                parent::__construct();
+                $this->inlineParser = new class ($this) extends InlineParser {
+                    protected function parseInlines(Node $parent, string $text, int $origin = 0): void
+                    {
+                        if (str_starts_with($text, '@literal ')) {
+                            $span = new Span();
+                            $this->parse($span, '_test_');
+                            $parent->appendChild($span);
+                            $text = substr($text, 9);
+                        }
+                        parent::parseInlines($parent, $text, $origin);
+                    }
+                };
+                $this->inlineParser->addInlinePattern('/@outer/', static function (string $match, array $groups, InlineParser $parser): Span {
+                    $span = new Span();
+                    $parser->parse($span, '@literal "Note:"');
+
+                    return $span;
+                });
+            }
+        };
+        $html = (new HtmlRenderer())->render($blockParser->parse('x @outer'));
+
+        $this->assertSame("<p>x <span><span><em>test</em></span>“Note:”</span></p>\n", $html);
     }
 
     public function testParsedDocumentIsNotRetainedByTheParser(): void

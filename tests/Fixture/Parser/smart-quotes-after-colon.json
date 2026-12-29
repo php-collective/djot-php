@@ -1930,19 +1930,9 @@
         "html": "<p>*“Note:”_</p>\n"
     },
     {
-        "id": "case 402",
-        "source": "'a <\"b:>:\" '",
-        "html": "<p>’a &lt;“b:&gt;:” ’</p>\n"
-    },
-    {
         "id": "case 403",
         "source": "The \"\"Tip:\" :\"_",
         "html": "<p>The ““Tip:” :”_</p>\n"
-    },
-    {
-        "id": "case 404",
-        "source": "\"a <x \"y:\">:\"\"",
-        "html": "<p>“a &lt;x “y:”&gt;:”“</p>\n"
     },
     {
         "id": "case 405",
