@@ -105,6 +105,26 @@ class LazyLineTrackerTest extends TestCase
                 ": t\n\n  - ~~~\n  - - a\n    ---\ntail\n",
                 "<dl>\n<dt>t</dt>\n<dd>\n<ul>\n<li>\n<pre><code></code></pre>\n</li>\n<li>\n<ul>\n<li>\na\n</li>\n</ul>\n<hr>\n</li>\n</ul>\n</dd>\n</dl>\n<p>tail</p>\n",
             ],
+            'definition: sibling marker shaped like a break keeps master output' => [
+                ": t\n\n  - item\n  - --\nlazy\n",
+                "<dl>\n<dt>t</dt>\n<dd>\n<ul>\n<li>\nitem\n</li>\n<li>\n–\nlazy\n</li>\n</ul>\n</dd>\n</dl>\n",
+            ],
+            'definition: dedented reference definition keeps master output' => [
+                ": t\n\n  - item\n  [r]: url\n  [r][]\n  ---\nlazy\n",
+                "<dl>\n<dt>t</dt>\n<dd>\n<ul>\n<li>\nitem\n</li>\n</ul>\n<p><a href=\"url\">r</a>\n—\nlazy</p>\n</dd>\n</dl>\n",
+            ],
+            'definition: heading on a marker line keeps master output' => [
+                ": t\n\n  - ~~~\n  - # Head\n    ---\nlazy\n",
+                "<dl>\n<dt>t</dt>\n<dd>\n<ul>\n<li>\n<pre><code></code></pre>\n</li>\n<li>\n<h1 id=\"Head\">Head</h1>\n<hr>\n</li>\n</ul>\n</dd>\n</dl>\n<p>lazy</p>\n",
+            ],
+            'definition: reference definition on a marker line keeps master output' => [
+                ": t\n\n  - ~~~\n  - [r]: url\n     extra\nlazy\n",
+                "<dl>\n<dt>t</dt>\n<dd>\n<ul>\n<li>\n<pre><code></code></pre>\n</li>\n<li>\n</li>\n</ul>\n</dd>\n</dl>\n<p>lazy</p>\n",
+            ],
+            'definition: quote after a reference definition keeps master output' => [
+                ": t\n\n  [r]: url\n    ~~~\n  > q\n  ---\nlazy\n",
+                "<dl>\n<dt>t</dt>\n<dd>\n<blockquote>\n<p>q</p>\n</blockquote>\n<hr>\n</dd>\n</dl>\n<p>lazy</p>\n",
+            ],
             'definition: heading hands over to the flat tracker' => [
                 ": t\n\n      - a\n  # h\n      - ~~~\n      # h\nlazy\n",
                 "<dl>\n<dt>t</dt>\n<dd>\n<ul>\n<li>\na\n</li>\n</ul>\n<h1 id=\"h\">h</h1>\n<ul>\n<li>\n<pre><code></code></pre>\n</li>\n</ul>\n<h1 id=\"h-lazy\">h\nlazy</h1>\n</dd>\n</dl>\n",

@@ -2435,6 +2435,123 @@ class BlockParser
     }
 
     /**
+     * Whether a definition body holds only shapes the item tracking models: blank lines, plain
+     * text, thematic breaks, fences, reference definitions in a body without list items, and list
+     * markers whose text is plain or opens a fence. Any other line leaves the whole body to the
+     * flat tracker. The scan stops where the body must have ended, so it reads each line once.
+     *
+     * @param array<string> $lines
+     * @param int $start First line after the term.
+     * @param string|null $first Body text on the term's own line.
+     */
+    private function definitionBodyTrackable(array $lines, int $start, ?string $first): bool
+    {
+        $scan = ['fence' => null, 'reference' => null, 'markers' => false, 'references' => false];
+        if ($first !== null && !$this->definitionBodyLineTrackable(substr($first, 2), $scan)) {
+            return false;
+        }
+        $blank = false;
+        for ($i = $start, $count = count($lines); $i < $count; $i++) {
+            $line = $lines[$i];
+            if (IndentationHelper::isBlankLine($line)) {
+                $blank = true;
+                $scan['reference'] = null;
+
+                continue;
+            }
+            if ($line[0] !== ' ' && $line[0] !== "\t") {
+                // An unindented line is a lazy line or ends the body.
+                if ($blank || $scan['fence'] !== null || $this->isBlockElementStart($line) || !$this->isPlainDefinitionText($line)) {
+                    break;
+                }
+
+                continue;
+            }
+            $blank = false;
+            $indent = strspn($line, " \t");
+            if (strspn($line, ' ') < 2 || str_contains(substr($line, 0, $indent), "\t")) {
+                return false;
+            }
+            if (!$this->definitionBodyLineTrackable($this->stripDefinitionIndent($line), $scan)) {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    /**
+     * @param string $content
+     * @param array{fence: array{string, int, int}|null, reference: int|null, markers: bool, references: bool} $scan
+     */
+    private function definitionBodyLineTrackable(string $content, array &$scan): bool
+    {
+        $indent = strspn($content, ' ');
+        $trimmed = rtrim(substr($content, $indent));
+        if ($scan['reference'] !== null) {
+            // More of the reference definition's URL.
+            if ($indent > $scan['reference'] && preg_match('/^\S+$/', $trimmed) === 1 && preg_match('/^\[[^\]]*\]:/', $trimmed) !== 1) {
+                return true;
+            }
+            $scan['reference'] = null;
+        }
+        $parsed = $this->listParser->parseListItemMarker($trimmed);
+        if ($scan['fence'] !== null) {
+            [$char, $length, $column] = $scan['fence'];
+            if ($indent >= $column) {
+                if (preg_match('/^' . preg_quote($char, '/') . '{' . $length . ',}$/', $trimmed) === 1) {
+                    $scan['fence'] = null;
+                }
+
+                return true;
+            }
+            // Left of the fence only a list marker, which ends the item and the fence, is modeled.
+            if ($parsed === null) {
+                return false;
+            }
+            $scan['fence'] = null;
+        }
+        if ($trimmed === '') {
+            return true;
+        }
+        // A marker line that also reads as a break (`- --`, `* * *`) is not modeled.
+        if (preg_match('/^(?:[-*][ \t]*){3,}$/', $trimmed) === 1) {
+            return $parsed === null;
+        }
+        $text = $trimmed;
+        $column = $indent;
+        if ($parsed !== null) {
+            $scan['markers'] = true;
+            $text = ltrim($parsed['content'], " \t");
+            $column = $indent + strlen($trimmed) - strlen($text);
+            if ($text === '') {
+                return !$scan['references'];
+            }
+        } elseif (preg_match('/^\[[^\]^][^\]]*\]:(?:[ \t]+\S*)?$/', $trimmed) === 1) {
+            $scan['references'] = true;
+            $scan['reference'] = $indent;
+
+            return !$scan['markers'];
+        }
+        if ($scan['references'] && $scan['markers']) {
+            return false;
+        }
+        if (preg_match('/^(`{3,}|~{3,})/', $text, $fence) === 1) {
+            $scan['fence'] = [$fence[1][0], strlen($fence[1]), $column];
+
+            return true;
+        }
+
+        return $this->isPlainDefinitionText($text);
+    }
+
+    private function isPlainDefinitionText(string $text): bool
+    {
+        return !$this->isBlockElementStart($text) && $text[0] !== '{' && !str_starts_with($text, '^ ')
+            && preg_match('/^\[[^\]]*\]:/', $text) !== 1;
+    }
+
+    /**
      * @return array{items: list<int>, fence: int|null, reference: int|null, off: bool, flat: array{0: array{inFence:bool,fenceChar:string,fenceLength:int,inComment:bool,commentLength:int,paragraphOpen:bool,headingOpen:bool}, 1: array<int>, 2: int}|null}
      */
     private static function newDefinitionScope(): array
@@ -2490,9 +2607,9 @@ class BlockParser
             }
             $scope['reference'] = null;
         }
-        $break = preg_match('/^(?:[-*][ \t]*){3,}$/', $trimmed) === 1;
+        $break = preg_match('/^(?:[-*][ \t]*){3,}$/', $trimmed) === 1 && $this->listParser->parseListItemMarker($trimmed) === null;
         // A marker opens an item only where no paragraph takes it as text: after a blank line or
-        // a block, or in the column of an item already open. `* * *` is a break, not a marker.
+        // a block, or in the column of an item already open.
         $parsed = $break || $trimmed === '' ? null : $this->listParser->parseListItemMarker($trimmed);
         $marker = $parsed !== null
             && (!$state['paragraphOpen'] || ($scope['items'] !== [] && $indent <= $scope['items'][array_key_last($scope['items'])]));
@@ -3980,6 +4097,7 @@ class BlockParser
                 $this->trackDefinitionLazyState(substr($blockStartLine, 2), $lazyState, $divFences, $quoteDepth);
             }
             $scope = self::newDefinitionScope();
+            $scope['off'] = $codeFenceInfo !== null || !$this->definitionBodyTrackable($lines, $i, $blockStartLine);
 
             while ($i < $count) {
                 $defLine = $lines[$i];
@@ -4017,6 +4135,7 @@ class BlockParser
                     $divFences = [];
                     $quoteDepth = 0;
                     $scope = self::newDefinitionScope();
+                    $scope['off'] = !$this->definitionBodyTrackable($lines, $i + 1, null);
                     $i++;
 
                     continue;
