@@ -4292,8 +4292,12 @@ class BlockParser
             // Extract row attributes (|...|{.class})
             $rowAttributes = $this->tableParser->extractRowAttributes($currentLine);
 
+            // A subclass that splits cells its own way keeps the row search for warning columns.
+            $exactColumns = $this->collectWarnings && $this->tableParser->usesDefaultCellSplitting();
             // Parse cells with their attributes
-            $cellsWithAttrs = $this->tableParser->parseTableCellsWithAttributes($currentLine);
+            $cellsWithAttrs = $exactColumns
+                ? $this->tableParser->parseTableCellsWithPositions($currentLine)
+                : $this->tableParser->parseTableCellsWithAttributes($currentLine);
 
             // Store cell contents and attributes for potential merging
             $mergedCells = array_map(fn ($c) => $c['content'], $cellsWithAttrs);
@@ -4302,8 +4306,6 @@ class BlockParser
             // Per merged cell: the row line, the authored column of each joined segment and the offset of each joining space.
             /** @var array<int, array{lines: list<int>, breaks: list<int>, columns: list<array{int, int}|null>}> $cellSources */
             $cellSources = [];
-            // A subclass that splits cells its own way keeps the row search for warning columns.
-            $exactColumns = $this->collectWarnings && $this->tableParser->usesDefaultCellSplitting();
             $cellColumns = $exactColumns
                 ? $this->tableCellColumns($baseLineForRow, $currentLine, $cellsWithAttrs)
                 : [];
@@ -4521,16 +4523,19 @@ class BlockParser
                                 $this->tableCellStarts[$cellLineMap[$segment] ?? $cellLines[0] + $this->lineOffset + $segment] = [$column[0] - 1, $column[1]];
                             }
                         }
-                        $this->inlineParser->parse(
-                            $cell,
-                            $trimmedContent,
-                            $cellLineMap[0] ?? $cellLines[0],
-                            $cellLineMap,
-                            endsLine: false,
-                            segmentBreaks: $source['breaks'] ?? null,
-                        );
-                        $this->tableCellStarts = [];
-                        $this->tableEscapeWalk = [];
+                        try {
+                            $this->inlineParser->parse(
+                                $cell,
+                                $trimmedContent,
+                                $cellLineMap[0] ?? $cellLines[0],
+                                $cellLineMap,
+                                endsLine: false,
+                                segmentBreaks: $source['breaks'] ?? null,
+                            );
+                        } finally {
+                            $this->tableCellStarts = [];
+                            $this->tableEscapeWalk = [];
+                        }
                     }
                     if (!$indexedSpans) {
                         $row->appendChild($cell);

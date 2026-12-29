@@ -34,7 +34,8 @@ class TableParser
     {
         if ($this->defaultCellSplitting === null) {
             $this->defaultCellSplitting = true;
-            foreach (['parseTableCells', 'parseTableCellsWithAttributes', 'parseContinuationCells', 'mergeCellContents', 'trimCellContent'] as $method) {
+            $methods = ['stripRowAttributes', 'parseTableCells', 'parseTableCellsWithAttributes', 'parseContinuationCells', 'mergeCellContents', 'trimCellContent'];
+            foreach ($methods as $method) {
                 if ((new ReflectionMethod($this, $method))->getDeclaringClass()->getName() !== self::class) {
                     $this->defaultCellSplitting = false;
                 }
@@ -201,7 +202,7 @@ class TableParser
      */
     public function parseTableCells(string $line): array
     {
-        return $this->splitTableCells($line)['cells'];
+        return $this->splitTableCells($line, false)['cells'];
     }
 
     /**
@@ -209,10 +210,11 @@ class TableParser
      * and the number of escaped pipes each cell shortened to `|`.
      *
      * @param string $line The table row line
+     * @param bool $positions Whether to record offsets and escapes; without them both lists stay empty
      *
      * @return array{cells: list<string>, offsets: list<int>, escapes: list<int>}
      */
-    public function splitTableCells(string $line): array
+    public function splitTableCells(string $line, bool $positions = true): array
     {
         // Strip row attributes first
         $line = $this->stripRowAttributes($line);
@@ -225,6 +227,9 @@ class TableParser
 
         if (!str_contains($line, '`') && !str_contains($line, '\\')) {
             $cells = explode('|', $line);
+            if (!$positions) {
+                return ['cells' => $cells, 'offsets' => [], 'escapes' => []];
+            }
             $offsets = [];
             $offset = 1;
             foreach ($cells as $cell) {
@@ -237,7 +242,7 @@ class TableParser
 
         // Split by | but not \| and not | inside code spans
         $cells = [];
-        $offsets = [1];
+        $offsets = $positions ? [1] : [];
         $escapes = [];
         $cellEscapes = 0;
         $currentCell = '';
@@ -290,9 +295,11 @@ class TableParser
             // Cell delimiter (unescaped | outside code span)
             if ($char === '|' && !$inCode) {
                 $cells[] = $currentCell;
-                $offsets[] = $i + 2;
-                $escapes[] = $cellEscapes;
-                $cellEscapes = 0;
+                if ($positions) {
+                    $offsets[] = $i + 2;
+                    $escapes[] = $cellEscapes;
+                    $cellEscapes = 0;
+                }
                 $currentCell = '';
 
                 continue;
@@ -304,7 +311,9 @@ class TableParser
         // Add the last cell
         $cells[] = $currentCell;
 
-        $escapes[] = $cellEscapes;
+        if ($positions) {
+            $escapes[] = $cellEscapes;
+        }
 
         return ['cells' => $cells, 'offsets' => $offsets, 'escapes' => $escapes];
     }
@@ -315,13 +324,38 @@ class TableParser
      *
      * @param string $line The table row line
      *
-     * @return array<array{content: string, attributes: array<string, string>, offset?: int, escapes?: int}> Array of cell data;
-     *     offset is the byte offset in the row where the content after the attributes starts,
-     *     escapes the number of escaped pipes in that content; both are left out when a subclass splits the cells
+     * @return array<array{content: string, attributes: array<string, string>}> Array of cell data
      */
     public function parseTableCellsWithAttributes(string $line): array
     {
-        $split = $this->usesDefaultCellSplitting()
+        return $this->cellsWithAttributes($line, false);
+    }
+
+    /**
+     * Like parseTableCellsWithAttributes(), with where each cell's content starts in the row.
+     *
+     * @internal Only for the default cell splitting, see usesDefaultCellSplitting().
+     *
+     * @param string $line The table row line
+     *
+     * @return array<array{content: string, attributes: array<string, string>, offset?: int, escapes?: int}> Array of cell data;
+     *     offset is the byte offset in the row where the content after the attributes starts,
+     *     escapes the number of escaped pipes in that content
+     */
+    public function parseTableCellsWithPositions(string $line): array
+    {
+        return $this->cellsWithAttributes($line, true);
+    }
+
+    /**
+     * @param string $line The table row line
+     * @param bool $positions Whether to add each cell's offset and escaped pipes
+     *
+     * @return array<array{content: string, attributes: array<string, string>, offset?: int, escapes?: int}>
+     */
+    private function cellsWithAttributes(string $line, bool $positions): array
+    {
+        $split = $positions
             ? $this->splitTableCells($line)
             : ['cells' => $this->parseTableCells($line), 'offsets' => [], 'escapes' => []];
         $result = [];

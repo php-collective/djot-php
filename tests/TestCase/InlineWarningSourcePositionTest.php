@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Djot\Test\TestCase;
 
 use Djot\DjotConverter;
+use Djot\Node\Document;
 use Djot\Node\Node;
 use Djot\Parser\Block\TableParser;
 use Djot\Parser\BlockParser;
@@ -12,6 +13,7 @@ use Djot\Parser\InlineParser;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use ReflectionProperty;
+use RuntimeException;
 
 final class InlineWarningSourcePositionTest extends TestCase
 {
@@ -471,6 +473,59 @@ final class InlineWarningSourcePositionTest extends TestCase
 
         // 8 times the cells; a quadratic walk would take about 64 times as long.
         $this->assertLessThan(24, $times[1] / $times[0]);
+    }
+
+    public function testRowAttributeStrippingOverrideKeepsTheRowSearch(): void
+    {
+        $tables = new class extends TableParser {
+            public function stripRowAttributes(string $line): string
+            {
+                return (string)preg_replace('/^\|\{[^}]*\}/', '|', parent::stripRowAttributes($line));
+            }
+        };
+        $parser = new BlockParser(collectWarnings: true);
+        (new ReflectionProperty(BlockParser::class, 'tableParser'))->setValue($parser, $tables);
+        $parser->parse("|{row} a | [^m] |\n");
+
+        $this->assertSame([12], array_map(static fn ($warning): int => $warning->getColumn(), $parser->getWarnings()));
+    }
+
+    public function testThrowingInlineCallbackDoesNotLeaveTheCellColumn(): void
+    {
+        $parser = new BlockParser(collectWarnings: true);
+        $parser->getInlineParser()->addInlinePattern('/@boom/', static function (): never {
+            throw new RuntimeException('boom');
+        });
+        try {
+            $parser->parse("| foo | @boom |\n");
+            $this->fail('The inline callback should throw.');
+        } catch (RuntimeException) {
+        }
+        $parser->parseBlockContent(new Document(), ['| [^x] |']);
+
+        $warnings = $parser->getWarnings();
+        $this->assertCount(1, $warnings);
+        $this->assertSame([1, 1], [$warnings[0]->getLine(), $warnings[0]->getColumn()]);
+    }
+
+    public function testSplittingCellsWithoutPositionsAllocatesOnlyTheCells(): void
+    {
+        $row = '|' . str_repeat(' a |', 100000);
+        $tables = new TableParser();
+
+        memory_reset_peak_usage();
+        $base = memory_get_usage();
+        $cells = explode('|', substr($row, 1, -1));
+        $explode = memory_get_peak_usage() - $base;
+        unset($cells);
+
+        memory_reset_peak_usage();
+        $base = memory_get_usage();
+        $cells = $tables->parseTableCells($row);
+        $split = memory_get_peak_usage() - $base;
+
+        $this->assertCount(100000, $cells);
+        $this->assertLessThan(1.5, $split / $explode);
     }
 
     public function testRepeatedTableCellTextUsesEachCellsColumn(): void
