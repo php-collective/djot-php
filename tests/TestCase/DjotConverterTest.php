@@ -1850,12 +1850,12 @@ DJOT;
         );
     }
 
-    public function testTabAfterHashInDefinitionOpensNoHeadingBeforeFence(): void
+    public function testTabAfterHashInDefinitionOpensHeadingBeforeFence(): void
     {
         $converter = new DjotConverter();
 
         $this->assertSame(
-            "<dl>\n<dt>t</dt>\n<dd>\n<p>#\th\n~~~\nplain</p>\n</dd>\n</dl>\n",
+            "<dl>\n<dt>t</dt>\n<dd>\n<h1 id=\"h\">h</h1>\n<pre><code></code></pre>\n</dd>\n</dl>\n<p>plain</p>\n",
             $converter->convert(": t\n\n  #\th\n  ~~~\nplain\n"),
         );
     }

@@ -44,6 +44,28 @@ class BlocksInterruptParagraphsOptionTest extends TestCase
         $this->assertInstanceOf(ListBlock::class, $children[1]);
     }
 
+    public function testTabSeparatedBulletInterruptsParagraph(): void
+    {
+        $parser = new BlockParser(blocksInterruptParagraphs: true);
+        $doc = $parser->parse("Here:\n-\tone\n-\ttwo");
+
+        $children = $doc->getChildren();
+        $this->assertCount(2, $children);
+        $this->assertInstanceOf(Paragraph::class, $children[0]);
+        $this->assertInstanceOf(ListBlock::class, $children[1]);
+    }
+
+    public function testInvalidMarkerAttributesDoNotInterruptParagraph(): void
+    {
+        $parser = new BlockParser(blocksInterruptParagraphs: true);
+
+        foreach (["Here:\n-{1} one", "Here:\n-{1}\tone"] as $input) {
+            $children = $parser->parse($input)->getChildren();
+            $this->assertCount(1, $children, $input);
+            $this->assertInstanceOf(Paragraph::class, $children[0]);
+        }
+    }
+
     public function testParagraphNotInterruptedWhenDisabled(): void
     {
         // Default: blocksInterruptParagraphs is off, so a list after prose

@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Djot\Test\TestCase;
 
 use Djot\DjotConverter;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 
 /**
@@ -263,33 +264,54 @@ class TabIndentationTest extends TestCase
     }
 
     /**
-     * Heading requires space after # marker, not tab.
-     *
-     * The space after # is a syntax delimiter, not indentation.
+     * @return array<string, array{string, string}>
      */
-    public function testHeadingWithTabAfterMarker(): void
+    public static function tabAfterMarkerProvider(): array
     {
-        $input = "#\tNot a heading";
-        $result = $this->converter->convert($input);
-
-        // Tab after # is not valid - must be space per spec
-        $this->assertStringNotContainsString('<h1>', $result);
-        $this->assertStringContainsString('<p>', $result);
+        return [
+            'bullet -' => ["-\tfoo\n", "<ul>\n<li>\nfoo\n</li>\n</ul>\n"],
+            'bullet *' => ["*\tfoo\n", "<ul>\n<li>\nfoo\n</li>\n</ul>\n"],
+            'alpha a)' => ["a)\tfoo\n", "<ol type=\"a\">\n<li>\nfoo\n</li>\n</ol>\n"],
+            'decimal 1.' => ["1.\tfoo\n", "<ol>\n<li>\nfoo\n</li>\n</ol>\n"],
+            'several tabs' => ["-\t\tfoo\n", "<ul>\n<li>\nfoo\n</li>\n</ul>\n"],
+            'bare marker with a tab' => ["-\t\n", "<ul>\n<li>\n</li>\n</ul>\n"],
+            'task item' => [
+                "- [ ]\tx\n",
+                "<ul class=\"task-list\">\n<li>\n<input disabled=\"\" type=\"checkbox\"/>\nx\n</li>\n</ul>\n",
+            ],
+            'tab before a task box is no task' => ["-\t[x] y\n", "<ul>\n<li>\n[x] y\n</li>\n</ul>\n"],
+            'sibling item' => ["- a\n-\tb\n", "<ul>\n<li>\na\n</li>\n<li>\nb\n</li>\n</ul>\n"],
+            'definition term' => [
+                ":\tterm\n\n  def\n",
+                "<dl>\n<dt>term</dt>\n<dd>\n<p>def</p>\n</dd>\n</dl>\n",
+            ],
+            'second definition term' => [
+                ": a\n\n  x\n:\tb\n\n  y\n",
+                "<dl>\n<dt>a</dt>\n<dd>\n<p>x</p>\n</dd>\n<dt>b</dt>\n<dd>\n<p>y</p>\n</dd>\n</dl>\n",
+            ],
+            'definition continuation' => [
+                ": a\n\n  x\n:\t+\n\n  y\n",
+                "<dl>\n<dt>a</dt>\n<dd>\n<p>x</p>\n</dd>\n<dd>\n<p>y</p>\n</dd>\n</dl>\n",
+            ],
+            'heading' => ["#\tNot a heading\n", "<section id=\"Not-a-heading\">\n<h1>Not a heading</h1>\n</section>\n"],
+            'empty heading' => ["##\t\n", "<section id=\"s-1\">\n<h2></h2>\n</section>\n"],
+            'heading continuation' => ["# a\n#\tb\n", "<section id=\"a-b\">\n<h1>a\nb</h1>\n</section>\n"],
+            'heading ends a list' => ["- a\n#\th\n", "<ul>\n<li>\na\n</li>\n</ul>\n<section id=\"h\">\n<h1>h</h1>\n</section>\n"],
+            'heading in a definition' => [": t\n\n  #\th\n", "<dl>\n<dt>t</dt>\n<dd>\n<h1 id=\"h\">h</h1>\n</dd>\n</dl>\n"],
+            'definition term after a table' => [
+                "| a |\n:\tterm\n\n  def\n",
+                "<table>\n<tr>\n<td>a</td>\n</tr>\n</table>\n<dl>\n<dt>term</dt>\n<dd>\n<p>def</p>\n</dd>\n</dl>\n",
+            ],
+        ];
     }
 
     /**
-     * List marker requires space after - marker, not tab.
-     *
-     * The space after - is a syntax delimiter, not indentation.
+     * A tab after a list or definition marker separates like a space (matches djot.js).
      */
-    public function testListWithTabAfterMarker(): void
+    #[DataProvider('tabAfterMarkerProvider')]
+    public function testTabAfterMarker(string $input, string $expected): void
     {
-        $input = "-\tNot a list item";
-        $result = $this->converter->convert($input);
-
-        // Tab after - is not valid - must be space per spec
-        $this->assertStringNotContainsString('<li>', $result);
-        $this->assertStringContainsString('<p>', $result);
+        $this->assertSame($expected, $this->converter->convert($input));
     }
 
     /**

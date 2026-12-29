@@ -94,7 +94,7 @@ class ListParser
         // Extended markers: '-' (cancelled), '/' (partial), '>' (deferred), etc.
         $matches = [];
         $content = ($line[strspn($line, ' ', 1) + 1] ?? '') === '['
-            ? $this->matchMarker('/^(?<marker>[-*+]) +\[(?<task>.)\](?:\{(?<attrs>[^{}]+)\})?(?: +|$)/', $line, $matches)
+            ? $this->matchMarker('/^(?<marker>[-*+]) +\[(?<task>.)\](?:\{(?<attrs>[^{}]+)\})?(?:[ \t]+|$)/', $line, $matches)
             : null;
         if ($content !== null) {
             $taskMarker = $matches['task'];
@@ -111,7 +111,7 @@ class ListParser
         // Bullet list: -, +, or *
         // A marker followed by a space (or end of line) is a valid item; a bare
         // marker alone on its line is an empty item (djot allows marker + newline).
-        $content = $this->matchMarker('/^([-*+])(?:\{([^{}]+)\})?(?: +|$)/', $line, $matches);
+        $content = $this->matchMarker('/^([-*+])(?:\{([^{}]+)\})?(?:[ \t]+|$)/', $line, $matches);
         if ($content !== null) {
             $marker = $matches[1];
 
@@ -123,7 +123,7 @@ class ListParser
         }
 
         // Ordered list: 1. or 1) or (1) - bare marker (no content) is an empty item.
-        $content = $this->matchMarker('/^(\d+)([.)])(?:\{([^{}]+)\})?(?: +|$)/', $line, $matches);
+        $content = $this->matchMarker('/^(\d+)([.)])(?:\{([^{}]+)\})?(?:[ \t]+|$)/', $line, $matches);
         if ($content !== null) {
             return $this->withMarkerAttrs([
                 'type' => ListBlock::TYPE_ORDERED,
@@ -133,7 +133,7 @@ class ListParser
             ], $matches[3] ?? '');
         }
 
-        $content = $this->matchMarker('/^\((\d+)\)(?:\{([^{}]+)\})?(?: +|$)/', $line, $matches);
+        $content = $this->matchMarker('/^\((\d+)\)(?:\{([^{}]+)\})?(?:[ \t]+|$)/', $line, $matches);
         if ($content !== null) {
             return $this->withMarkerAttrs([
                 'type' => ListBlock::TYPE_ORDERED,
@@ -144,7 +144,7 @@ class ListParser
         }
 
         // Roman numeral ordered list, all lowercase or all uppercase (`Md.` is an abbreviation)
-        $content = $this->matchMarker('/^([ivxlcdm]+|[IVXLCDM]+)([.)])(?:\{([^{}]+)\})?(?: +|$)/', $line, $matches);
+        $content = $this->matchMarker('/^([ivxlcdm]+|[IVXLCDM]+)([.)])(?:\{([^{}]+)\})?(?:[ \t]+|$)/', $line, $matches);
         if ($content !== null) {
             $roman = $matches[1];
             $isLower = ctype_lower($roman[0]);
@@ -168,7 +168,7 @@ class ListParser
             }
         }
 
-        $content = $this->matchMarker('/^\(([ivxlcdm]+|[IVXLCDM]+)\)(?:\{([^{}]+)\})?(?: +|$)/', $line, $matches);
+        $content = $this->matchMarker('/^\(([ivxlcdm]+|[IVXLCDM]+)\)(?:\{([^{}]+)\})?(?:[ \t]+|$)/', $line, $matches);
         if ($content !== null) {
             $roman = $matches[1];
             $isLower = ctype_lower($roman[0]);
@@ -193,7 +193,7 @@ class ListParser
         }
 
         // Alpha ordered list: a. or A. or a) or A) or (a) or (A)
-        $content = $this->matchMarker('/^([a-zA-Z])([.)])(?:\{([^{}]+)\})?(?: +|$)/', $line, $matches);
+        $content = $this->matchMarker('/^([a-zA-Z])([.)])(?:\{([^{}]+)\})?(?:[ \t]+|$)/', $line, $matches);
         if ($content !== null) {
             $letter = $matches[1];
             $isLower = ctype_lower($letter);
@@ -208,7 +208,7 @@ class ListParser
             ], $matches[3] ?? '');
         }
 
-        $content = $this->matchMarker('/^\(([a-zA-Z])\)(?:\{([^{}]+)\})?(?: +|$)/', $line, $matches);
+        $content = $this->matchMarker('/^\(([a-zA-Z])\)(?:\{([^{}]+)\})?(?:[ \t]+|$)/', $line, $matches);
         if ($content !== null) {
             $letter = $matches[1];
             $isLower = ctype_lower($letter);
@@ -224,7 +224,7 @@ class ListParser
         }
 
         // Definition list: `: term`, or a bare `:` (empty term and definition)
-        $content = $this->matchMarker('/^:(?: +|$)/', $line, $matches);
+        $content = $this->matchMarker('/^:(?:[ \t]+|$)/', $line, $matches);
         if ($content !== null) {
             return [
                 'type' => ListBlock::TYPE_DEFINITION,
