@@ -98,6 +98,14 @@ class DefinitionBodyIndentTest extends TestCase
                 ": t\n\n  [link]: /a\n   {.foo\n  .bar}\nlazy\n",
                 "<dl>\n<dt>t</dt>\n<dd>\n<p>.bar}\nlazy</p>\n</dd>\n</dl>\n",
             ],
+            'brace lines continuing an indented reference definition keep a lazy line' => [
+                ": t\n\n   [link]: /a\n    {.foo\n   .bar}\nlazy\n",
+                "<dl>\n<dt>t</dt>\n<dd>\n<p>.bar}\nlazy</p>\n</dd>\n</dl>\n",
+            ],
+            'whitespace-only line ends a multi-line attribute lookahead' => [
+                ": t\n\n  {.foo\n   \n  .bar}\n  paragraph\n",
+                "<dl>\n<dt>t</dt>\n<dd>\n<p>{.foo</p>\n<p>.bar}\nparagraph</p>\n</dd>\n</dl>\n",
+            ],
             'apostrophe in an id keeps the dd attribute' => [
                 ": t\n\n  body\n  {#O'Brien}\n",
                 "<dl>\n<dt>t</dt>\n<dd id=\"O'Brien\">\n<p>body</p>\n</dd>\n</dl>\n",
