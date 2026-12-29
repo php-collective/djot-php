@@ -98,6 +98,13 @@ class MarkdownToDjot
 
     protected bool $inlineLiteral = true;
 
+    /**
+     * Unmatched `[` up to the end of line $bracketLine.
+     */
+    protected int $openBrackets = 0;
+
+    protected int $bracketLine = -2;
+
     public function __construct(protected bool $trustedRawHtml = false)
     {
     }
@@ -113,6 +120,7 @@ class MarkdownToDjot
         $this->codeParagraphs = [];
         $this->openCodeSpan = null;
         $this->unclosedFences = [];
+        $this->bracketLine = -2;
         do {
             $this->rawHtmlKey = "\x00RAWHTML" . bin2hex(random_bytes(6)) . 'x';
         } while (str_contains($markdown, $this->rawHtmlKey));
@@ -384,7 +392,10 @@ class MarkdownToDjot
                 array_pop($itemColumns);
             }
         } elseif ($afterBlank) {
-            $itemColumns = [];
+            $quoteColumn = strspn($line, ' ');
+            while ($itemColumns !== [] && end($itemColumns) > $quoteColumn) {
+                array_pop($itemColumns);
+            }
         }
         $parent = $quotes === '' && $itemColumns !== [] ? end($itemColumns) : 0;
         if ($markers !== '' && $column - $parent < 4) {
@@ -964,7 +975,30 @@ class MarkdownToDjot
             $this->collectCodeRuns($lines, $index);
         }
 
-        return $this->convertInlineFormatting($text);
+        if ($index !== $this->bracketLine + 1) {
+            $this->openBrackets = 0;
+        }
+        $converted = $this->convertInlineFormatting($text);
+        $this->openBrackets = $this->countOpenBrackets($text, $this->openBrackets);
+        $this->bracketLine = $index;
+
+        return $converted;
+    }
+
+    /**
+     * Unmatched `[` after $text, with $open of them before it.
+     */
+    protected function countOpenBrackets(string $text, int $open): int
+    {
+        if (strpbrk($text, '[]') === false) {
+            return $open;
+        }
+        preg_match_all('/[\[\]]/', $text, $brackets);
+        foreach ($brackets[0] as $bracket) {
+            $open = $bracket === '[' ? $open + 1 : max(0, $open - 1);
+        }
+
+        return $open;
     }
 
     /**
@@ -1065,14 +1099,19 @@ class MarkdownToDjot
             $runs[strlen($run)][] = $at;
         }
         $next = [];
-        $openBrackets = 0;
+        if ($offset === 0 && preg_match('/^( {0,3}\[)(?!\^)([^\]`]*`[^\]]*)\]:/', $line, $match) === 1) {
+            // The label of a definition stays as written, like the label of its references.
+            $offset = strlen($match[0]) - 2;
+            $result = $match[1] . $protect('PROTECTED', $match[2], $match[2]);
+        }
+        $openBrackets = $this->openBrackets;
 
         $linkEnd = '\]\[[^\]]*\]|\]\((?:<[^<>]*>|[^\s()<>]*)(?:[ \t]+(?:"(?:\\\\.|[^"\\\\])*"|\'(?:\\\\.|[^\'\\\\])*\'))?[ \t]*\)';
         while (preg_match('/\\\\[!-\/:-@\[-`{-~]|`+|' . $linkEnd . '/', $line, $match, PREG_OFFSET_CAPTURE, $offset) === 1) {
             [$token, $at] = $match[0];
             $text = substr($line, $offset, $at - $offset);
             $result .= $text;
-            $openBrackets = max(0, $openBrackets + substr_count($text, '[') - substr_count($text, ']'));
+            $openBrackets = $this->countOpenBrackets($text, $openBrackets);
             if ($token[0] === ']') {
                 // A backtick in a reference label, destination or title opens no code span.
                 if ($openBrackets === 0 || !str_contains($token, '`')) {
@@ -1080,7 +1119,7 @@ class MarkdownToDjot
                     $offset = $at + 1;
                 } else {
                     $offset = $at + strlen($token);
-                    $result .= $token[2] === '<'
+                    $result .= $token[1] === '('
                         ? preg_replace_callback('/`+/', fn (array $run): string => $protect('PROTECTED', $run[0], $run[0]), $token)
                         : substr($token, 0, 2) . $protect('PROTECTED', substr($token, 2, -1), substr($token, 2, -1)) . substr($token, -1);
                 }

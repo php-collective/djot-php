@@ -1103,6 +1103,10 @@ DJOT;
             'run in a reference label' => ["[x][a`b]\n\n[a`b]: /u", "[x][a`b]\n\n[a`b]: /u"],
             'code with emphasis in a reference label' => ["[x][`*r*`]\n\n[`*r*`]: /u", "[x][`*r*`]\n\n[`*r*`]: /u"],
             'link end without an opener' => ['Use ](`foo)bar`) *e*', 'Use ](`foo)bar`) _e_'],
+            'code and emphasis in a reference label' => ["[x][*f*`b`]\n\n[*f*`b`]: /u", "[x][*f*`b`]\n\n[*f*`b`]: /u"],
+            'reference after a stray bracket' => ["] [x][a`b]\n\n[a`b]: /u", "] [x][a`b]\n\n[a`b]: /u"],
+            'entity in a destination with a backtick' => ['[x](/?q=`a`&amp;l=en)', '[x](/?q=`a`&l=en)'],
+            'link over two lines' => ["[x\ny](a`b) *em* `code`", "[x\ny](a`b) _em_ `code`"],
             'run in a link title' => ["[x](/u \"a`b\")\n`z` *e*", "[x](/u \"a`b\")\n`z` _e_"],
             'link in a code span' => ['`[x](/u "a` *b*', '`[x](/u "a` _b_'],
             'runs in two table rows' => ["|h|\n|-|\n|a ` b|\n|*c* ` d|", "|h|\n|-|\n|a ` b|\n|_c_ ` d|"],
@@ -1214,6 +1218,13 @@ DJOT;
         $djot = $this->converter->convert("  ~~~html\n<div>\n  ~~~\nTitle\n---\n");
 
         $this->assertStringContainsString("\n## Title\n", $djot);
+    }
+
+    public function testQuoteInAFencedItemKeepsTheList(): void
+    {
+        $markdown = "- ~~~\n  x\n  ~~~\n\n  > quote\n\n  Title\n  ===";
+
+        $this->assertSame($markdown, $this->converter->convert($markdown));
     }
 
     public function testHeadingBelowAFencedItemEndsTheList(): void
