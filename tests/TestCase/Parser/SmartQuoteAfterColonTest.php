@@ -358,18 +358,25 @@ class SmartQuoteAfterColonTest extends TestCase
             'de digit run' => ['de', "key:''123'", "<p>key:’‚123‘</p>\n"],
             'fr elision run' => ['fr', "key:''tis x'", "<p>key:’‹\u{00A0}tis x\u{00A0}›</p>\n"],
             'de elision run' => ['de', "key:''tis x'", "<p>key:’‚tis x‘</p>\n"],
-            // Colons in verbatim, math, autolinks and destinations are no smart punctuation, so the quotes stay as on master.
+            // Colons in verbatim, math, autolinks, destinations and attributes are no smart punctuation: quotes stay as on master.
             'en code span next to emphasis quotes' => ['en', "_'quoted'_ and `{\"a\":\"b\"}`", "<p><em>‘quoted’</em> and <code>{\"a\":\"b\"}</code></p>\n"],
             'fr code span next to emphasis quotes' => ['fr', "_'quoted'_ and `{\"a\":\"b\"}`", "<p><em>‹\u{00A0}quoted\u{00A0}›</em> and <code>{\"a\":\"b\"}</code></p>\n"],
             'en autolink next to emphasis quotes' => ['en', "_'quoted'_ and <http://x.y/a:\"b>", "<p><em>‘quoted’</em> and <a href=\"http://x.y/a:&quot;b\">http://x.y/a:\"b</a></p>\n"],
             'en link destination next to emphasis quotes' => ['en', "_'quoted'_ and [l](http://x.y/a:'b)", "<p><em>‘quoted’</em> and <a href=\"http://x.y/a:'b\">l</a></p>\n"],
+            'en balanced destination next to emphasis quotes' => ['en', "_'quoted'_ and [l](http://x.y/a(b)/a:'b)", "<p><em>‘quoted’</em> and <a href=\"http://x.y/a(b)/a:'b\">l</a></p>\n"],
+            'en attribute value next to emphasis quotes' => ['en', "_'quoted'_ and foo{title=\"about:'me'\"}", "<p><em>‘quoted’</em> and <span title=\"about:'me'\">foo</span></p>\n"],
+            'fr attribute value next to emphasis quotes' => ['fr', "_'quoted'_ and foo{title=\"about:'me'\"}", "<p><em>‹\u{00A0}quoted\u{00A0}›</em> and <span title=\"about:'me'\">foo</span></p>\n"],
             'en math next to emphasis quotes' => ['en', "_'quoted'_ and \$`a:'b`", "<p><em>‘quoted’</em> and <span class=\"math inline\">\\(a:'b\\)</span></p>\n"],
             // A quote the heuristics pair with one that is no opener in djot.js has nothing to close either.
             'de contraction after a colon apostrophe' => ['de', "key:'can't'", "<p>key:’can’t’</p>\n"],
             'fr contraction after a colon apostrophe' => ['fr', "key:'can't'", "<p>key:’can’t’</p>\n"],
-            'de emphasis quotes before a colon quote' => ['de', "_'quoted'_ and key:'v'", "<p><em>’quoted’</em> and key:’v’</p>\n"],
+            // Quotes before the first colon quote keep the heuristics' glyphs.
+            'de emphasis quotes before a colon quote' => ['de', "_'quoted'_ and key:'v'", "<p><em>‚quoted‘</em> and key:’v’</p>\n"],
             'fr colon quote closing an elision opener' => ['fr', "'tis k:'v' 'z'", "<p>‹\u{00A0}tis k:\u{00A0}›v’ ‹\u{00A0}z\u{00A0}›</p>\n"],
-            'de contraction after an enclosed opener' => ['de', "_a 'b_ k:'can't'", "<p><em>a ’b</em> k:’can’t’</p>\n"],
+            'fr contraction after a colon closer' => ['fr', "'Note:' et 'l'été'", "<p>‹\u{00A0}Note:\u{00A0}› et ‹\u{00A0}l’été\u{00A0}›</p>\n"],
+            'de contraction after a colon closer' => ['de', "'Note:' et 'l'été'", "<p>‚Note:‘ et ‚l’été‘</p>\n"],
+            'de contraction after an enclosed opener' => ['de', "_a 'b_ k:'can't'", "<p><em>a ‚b</em> k:’can’t‘</p>\n"],
+            'de contraction after a colon quote and an enclosed opener' => ['de', "k:'v' _a 'b_ x:'can't'", "<p>k:’v’ <em>a ’b</em> x:’can’t’</p>\n"],
             'de closer of an opener the heuristics made an apostrophe' => ['de', "a:'' and 'quoted' can't", "<p>a:’’ and ’quoted’ can’t</p>\n"],
         ];
     }
