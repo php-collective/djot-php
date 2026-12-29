@@ -3712,7 +3712,18 @@ class BlockParser
                     }
 
                     if ($block !== []) {
-                        $this->parseBlocks($def, $block, 0, $blockLineMap);
+                        // Block warnings use the index inside the reparsed body,
+                        // so shift them to the body's first source line.
+                        $previousOffset = $this->lineOffset;
+                        $firstSourceLine = $blockLineMap[0] ?? -1;
+                        if ($firstSourceLine >= 0) {
+                            $this->lineOffset = $firstSourceLine;
+                        }
+                        try {
+                            $this->parseBlocks($def, $block, 0, $blockLineMap);
+                        } finally {
+                            $this->lineOffset = $previousOffset;
+                        }
                     }
 
                     // Apply definition attributes

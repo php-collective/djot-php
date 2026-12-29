@@ -1787,6 +1787,32 @@ DJOT;
         $this->assertSame(1, $warnings[0]->getLine());
     }
 
+    /**
+     * @return array<string, array{string, int}>
+     */
+    public static function unclosedFenceInDefinitionBodyProvider(): array
+    {
+        return [
+            'definition body' => [": t\n\n  ~~~\n  x\n", 3],
+            'later in definition body' => [": t\n\n  para\n\n  ~~~\n  x\n", 5],
+            'definition body in div' => ["::: {.x}\n: t\n\n  ~~~\n  x\n:::\n", 4],
+            'list in definition body' => [": t\n\n  - a\n\n    ~~~\n    x\n", 5],
+        ];
+    }
+
+    #[DataProvider('unclosedFenceInDefinitionBodyProvider')]
+    public function testBlockWarningInDefinitionBodyReportsTheDocumentLine(string $source, int $line): void
+    {
+        $converter = new DjotConverter(warnings: true);
+        $converter->convert($source);
+
+        $warnings = $converter->getWarnings();
+        $this->assertCount(1, $warnings);
+        $this->assertStringContainsString('Unclosed code fence', $warnings[0]->getMessage());
+        $this->assertSame($line, $warnings[0]->getLine());
+        $this->assertSame(1, $warnings[0]->getColumn());
+    }
+
     public function testWarningForUnattachedAttributeAtStartOfParagraph(): void
     {
         $converter = new DjotConverter(warnings: true);
