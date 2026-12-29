@@ -3651,15 +3651,19 @@ class BlockParser
     private function scanDefinitionAttribute(array $lines, int $start): ?array
     {
         $candidate = [$this->stripDefinitionIndent($lines[$start])];
+        $lead = strspn($candidate[0], ' ');
         $count = count($lines);
+        // Collect only what scanMultiLineBlockAttribute() can take: indented lines up to the closing one.
         for ($i = $start + 1; $i < $count && $lines[$i] !== '' && ($lines[$i][0] === ' ' || $lines[$i][0] === "\t"); $i++) {
-            $candidate[] = $this->stripDefinitionIndent($lines[$i]);
-            if (str_ends_with(rtrim($lines[$i]), '}')) {
+            $line = $this->stripDefinitionIndent($lines[$i]);
+            $candidate[] = $line;
+            $next = substr($line, min($lead, strspn($line, ' ')));
+            if (preg_match('/^.*\}\s*$/', $next) === 1 || preg_match('/^\s/', $next) !== 1) {
                 break;
             }
         }
 
-        return $this->scanMultiLineBlockAttribute($candidate, 0, strspn($candidate[0], ' '));
+        return $this->scanMultiLineBlockAttribute($candidate, 0, $lead);
     }
 
     /**
@@ -3797,7 +3801,11 @@ class BlockParser
                 // Check for term attributes on the next line (standalone attribute block)
                 if ($i < $count) {
                     $potentialAttrLine = $lines[$i];
-                    if (preg_match('/^\{([^{}]+)\}\s*$/', $potentialAttrLine, $attrMatch)) {
+                    // A line the enclosing description takes as its attributes is no term attribute.
+                    if (
+                        preg_match('/^\{([^{}]+)\}\s*$/', $potentialAttrLine, $attrMatch)
+                        && !$this->isDefinitionAttributeLine($lines, $i)
+                    ) {
                         $termAttributes = AttributeParser::parse($attrMatch[1]);
                         $i++;
                     }
@@ -3925,7 +3933,7 @@ class BlockParser
                     // A multi-line attribute opens no paragraph, so a fence after it opens.
                     $attribute = !$lazyState['paragraphOpen'] && !$lazyState['inFence'] && !$lazyState['inComment']
                         && str_starts_with(ltrim($defLine, ' '), '{')
-                        && !$this->isSingleLineBlockAttribute(ltrim($defLine, ' '))
+                        && AttributeParser::findEnd(ltrim($defLine, ' ')) === null
                         ? $this->scanDefinitionAttribute($lines, $i)
                         : null;
                     if ($attribute !== null) {
@@ -4008,6 +4016,7 @@ class BlockParser
                         'trailing' => false,
                     ];
 
+                    $trailing = false;
                     if ($block !== []) {
                         // Block warnings use the index inside the reparsed body,
                         // so shift them to the body's first source line.
@@ -4020,12 +4029,14 @@ class BlockParser
                             $this->parseBlocks($def, $block, 0, $blockLineMap);
                         } finally {
                             $this->lineOffset = $previousOffset;
+                            $trailing = ($this->definitionBody['trailing'] ?? false) === true;
+                            $this->definitionBody = $outerBody;
                         }
                     }
-                    if (($this->definitionBody['trailing'] ?? false) === true) {
+                    $this->definitionBody = $outerBody;
+                    if ($trailing) {
                         $defAttributes = $lineAttributes;
                     }
-                    $this->definitionBody = $outerBody;
 
                     // Apply definition attributes
                     if ($defAttributes !== []) {

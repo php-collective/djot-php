@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Djot\Test\TestCase;
 
 use Djot\DjotConverter;
+use Djot\Exception\ParseException;
 use Djot\Extension\FrontmatterExtension;
 use Djot\Node\Block\Paragraph;
 use Djot\Node\Inline\Text;
@@ -200,6 +201,14 @@ class DefinitionBodyIndentTest extends TestCase
             'multi-line attribute read with the body indent keeps a lazy line' => [
                 ": t\n\n {.a\n  .b\n  .c}\n  ---\nlazy\n",
                 "<dl>\n<dt>t</dt>\n<dd>\n<p>\n—\nlazy</p>\n</dd>\n</dl>\n",
+            ],
+            'attribute line after a nested term belongs to the outer description' => [
+                ": outer\n\n  : inner\n  {#desc}\n",
+                "<dl>\n<dt>outer</dt>\n<dd id=\"desc\">\n<dl>\n<dt>inner</dt>\n<dd>\n</dd>\n</dl>\n</dd>\n</dl>\n",
+            ],
+            'closed brace with trailing text keeps a lazy line' => [
+                ": t\n\n  {#one % note} hello\n  world{.foo}\nlazy\n",
+                "<dl>\n<dt>t</dt>\n<dd>\n<p> hello\n<span class=\"foo\">world</span>\nlazy</p>\n</dd>\n</dl>\n",
             ],
             'one-space body' => [
                 ": t\n\n x",
@@ -493,6 +502,28 @@ class DefinitionBodyIndentTest extends TestCase
         $this->assertSame(2, $calls);
         $this->assertStringContainsString("<dd id=\"d\">\n<p>n1</p>", $html);
         $this->assertStringContainsString("<dd id=\"e\">\n<p>n2</p>", $html);
+    }
+
+    public function testStrictErrorLeavesNoDefinitionStateBehind(): void
+    {
+        $converter = new DjotConverter(strict: true);
+        try {
+            $converter->convert(": t\n\n ~~~\n  old\n ~~~\n  ~~~");
+            $this->fail('Expected a parse error');
+        } catch (ParseException) {
+        }
+
+        $this->assertSame(
+            "<blockquote>\n<pre><code>new\n</code></pre>\n</blockquote>\n",
+            $converter->convert("> ~~~\n> new\n> ~~~\n"),
+        );
+    }
+
+    public function testUnclosedAttributeLinesScaleLinearly(): void
+    {
+        $source = static fn (int $count): string => ": t\n\n" . str_repeat("  {foo\n  \n", $count);
+        // Linear is four times; copying every remaining line per opener was sixteen.
+        $this->assertLessThan(8.0, $this->bestTime($source(8000)) / $this->bestTime($source(2000)));
     }
 
     public function testMultiLineAttributesScaleLinearly(): void
