@@ -240,6 +240,16 @@ class HtmlToDjotRoundTripFixesTest extends TestCase
                 "[x]{title=\"foo\n\"}\n",
                 "<p><span title=\"foo\n\">x</span></p>",
             ],
+            'code span ending in a newline before a code block' => [
+                '<p><code>a``&#10;</code></p><pre><code>   x&#10;</code></pre>',
+                "```a``\n```\n\n```\n   x\n```\n",
+                "<p><code>a``\n</code></p>\n<pre><code>   x\n</code></pre>",
+            ],
+            'definition list item before a loose item with a hard break' => [
+                '<ul><li><dl><dt>d</dt><dd><p>e</p></dd></dl></li><li><p>a<br>b</p></li></ul>',
+                "- \n\n  : d\n\n    e\n\n- a\\\n  b\n\n  {}\n",
+                "<ul>\n<li>\n<dl>\n<dt>d</dt>\n<dd>\n<p>e</p>\n</dd>\n</dl>\n</li>\n<li>\n<p>a<br>\nb</p>\n</li>\n</ul>",
+            ],
             'raw code fallback keeps inert attributes only' => [
                 '<p><code data-lang="php" onclick="x" data-x="javascript:y"> `x</code></p>',
                 "``<code data-lang=\"php\"> `x</code>``{=html}\n",

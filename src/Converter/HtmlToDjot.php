@@ -43,6 +43,13 @@ class HtmlToDjot
     protected const MAX_HTML_DEPTH = 128;
 
     /**
+     * Marks a line whose text cleanup() must keep as it is (code block content).
+     *
+     * @var string
+     */
+    protected const VERBATIM_LINE = "\u{E000}\u{E001}";
+
+    /**
      * @var array<string>
      */
     protected const VOID_ELEMENTS = ['area', 'base', 'br', 'col', 'embed', 'hr', 'img', 'input', 'link', 'meta', 'param', 'source', 'track', 'wbr'];
@@ -1193,6 +1200,8 @@ class HtmlToDjot
             $content = substr($content, 0, -1);
         }
 
+        $content = self::VERBATIM_LINE . str_replace("\n", "\n" . self::VERBATIM_LINE, $content);
+
         return "\n\n" . $attrs . $backticks . $language . "\n" . $content . "\n" . $backticks . "\n\n";
     }
 
@@ -1216,7 +1225,9 @@ class HtmlToDjot
 
         $source = html_entity_decode($node->getAttribute('data-djot-src'), ENT_QUOTES | ENT_HTML5, 'UTF-8');
 
-        return rtrim($source, "\n") . "\n\n";
+        $source = rtrim($source, "\n");
+
+        return self::VERBATIM_LINE . str_replace("\n", "\n" . self::VERBATIM_LINE, $source) . "\n\n";
     }
 
     protected function processLink(DOMElement $node): string
@@ -1625,7 +1636,9 @@ class HtmlToDjot
         $itemCount = 0;
         // Whether a blank line so far makes the list loose; one after a nested list does not.
         $looseShown = false;
-        $previousNested = false;
+        // Djot counts a blank line toward looseness only between two blocks that are
+        // not lists; a definition or nested list on either side does not count.
+        $lastUnit = 'list';
         foreach ($node->childNodes as $child) {
             if ($child instanceof DOMElement && strtolower($child->tagName) === 'li' && !$child->hasAttribute('data-djot-inline-footnote')) {
                 $itemCount++;
@@ -1640,7 +1653,7 @@ class HtmlToDjot
 
                 if ($isLoose && $renderedItems > 0) {
                     $output .= "\n";
-                    $looseShown = $looseShown || !$previousNested;
+                    $looseShown = $looseShown || $lastUnit === 'block';
                 }
                 $renderedItems++;
 
@@ -1655,7 +1668,6 @@ class HtmlToDjot
                 }
 
                 $prefix = $isOrdered ? $counter . $marker . ' ' : $marker . ' ' . $checkbox;
-                $itemStart = strlen($output);
 
                 // Process list item content, separating nested lists from other content
                 $contentParts = [];
@@ -1663,6 +1675,7 @@ class HtmlToDjot
                 $nestedContent = '';
                 $firstIsInline = null;
                 $definitionLists = 0;
+                $listParts = [];
 
                 foreach ($child->childNodes as $liChild) {
                     if ($liChild instanceof DOMElement) {
@@ -1680,7 +1693,10 @@ class HtmlToDjot
                                 // A plain paragraph can start on the marker line like inline content.
                                 $firstIsInline ??= $childTag === 'p' && $this->formatBlockAttributes($liChild) === '';
                                 $contentParts[] = $content;
-                                $definitionLists += $childTag === 'dl' ? 1 : 0;
+                                if ($childTag === 'dl') {
+                                    $definitionLists++;
+                                    $listParts[count($contentParts) - 1] = true;
+                                }
                             }
                         } else {
                             $inlineBuffer = $this->appendInline($inlineBuffer, $this->processNode($liChild));
@@ -1699,7 +1715,13 @@ class HtmlToDjot
                 $liAttrs = $this->getElementAttributes($child);
                 $continuation = $indent . str_repeat(' ', strlen($prefix));
 
+                $units = [];
+                foreach (array_keys($contentParts) as $index) {
+                    $units[] = isset($listParts[$index]) ? 'list' : 'block';
+                }
+
                 if ($contentParts === []) {
+                    $units = ['block'];
                     $output .= $indent . $prefix . "\n";
                     if ($liAttrs !== '') {
                         $output .= $continuation . '{' . $liAttrs . "}\n";
@@ -1713,6 +1735,10 @@ class HtmlToDjot
                     $offMarker = $offMarker || preg_grep('/^\s*\{[^{}]+\}\s*$/', $firstPartLines) !== [];
 
                     // Inline content with hard breaks stays a paragraph on the marker line.
+                    if ($offMarker || (!$firstIsInline && $this->isListItemBlockPart($firstPart))) {
+                        // The bare marker line is a block of its own.
+                        array_unshift($units, 'block');
+                    }
                     if ($offMarker && $liAttrs !== '') {
                         // Right under the bare marker the attributes still belong to the item.
                         $output .= $indent . $prefix . "\n" . $continuation . '{' . $liAttrs . "}\n\n";
@@ -1746,15 +1772,17 @@ class HtmlToDjot
                     }
                 }
 
-                // An item is loose only with a blank line between two of its blocks, and a
-                // nested list does not count; an empty attribute block supplies the second one.
-                if (str_contains(trim(substr($output, $itemStart)), "\n\n")) {
-                    $looseShown = true;
-                } elseif ($isLoose && !$looseShown && ($itemCount === 1 || $nestedContent !== '')) {
+                for ($i = 1, $count = count($units); $i < $count; $i++) {
+                    $looseShown = $looseShown || ($units[$i - 1] === 'block' && $units[$i] === 'block');
+                }
+                // Nothing else shows the list is loose: an empty attribute block after a
+                // block supplies the second block.
+                $isLast = $renderedItems === $itemCount;
+                if ($isLoose && !$looseShown && end($units) === 'block' && ($isLast || $nestedContent !== '')) {
                     $output .= "\n" . $continuation . "{}\n";
                     $looseShown = true;
                 }
-                $previousNested = $nestedContent !== '';
+                $lastUnit = $nestedContent !== '' ? 'list' : (string)end($units);
 
                 // Add nested list content with blank line before it (required by Djot)
                 if ($nestedContent !== '') {
@@ -2085,6 +2113,7 @@ class HtmlToDjot
      */
     protected function formatTableCellLine(string $content): string
     {
+        $content = str_replace(self::VERBATIM_LINE, '', $content);
         $out = '';
         $length = strlen($content);
         $i = 0;
@@ -3004,32 +3033,15 @@ class HtmlToDjot
     {
         // Remove leading whitespace from lines (except in code blocks and indented content)
         $lines = explode("\n", $djot);
-        $inCodeBlock = false;
-        $fence = '';
         $inDefinitionList = false;
         $inList = false;
         $inFootnote = false;
         $result = [];
 
         foreach ($lines as $line) {
-            // Track code blocks: an opening fence has no backtick after its info
-            // string (else it is a code span), a closing one is at least as long.
-            if (!$inCodeBlock && preg_match('/^\s*(`{3,})[^`]*$/', $line, $m) === 1) {
-                $inCodeBlock = true;
-                $fence = $m[1];
-                $result[] = $line;
-
-                continue;
-            }
-            if ($inCodeBlock && preg_match('/^\s*(`{3,})\s*$/', $line, $m) === 1 && strlen($m[1]) >= strlen($fence)) {
-                $inCodeBlock = false;
-                $result[] = $line;
-
-                continue;
-            }
-
-            if ($inCodeBlock) {
-                $result[] = $line;
+            // Code block content, marked where it is emitted, keeps its whitespace.
+            if (preg_match('/^[ \t>]*' . self::VERBATIM_LINE . '/', $line) === 1) {
+                $result[] = str_replace(self::VERBATIM_LINE, '', $line);
 
                 continue;
             }
@@ -3115,7 +3127,7 @@ class HtmlToDjot
             $inFootnote = false;
         }
 
-        $djot = implode("\n", $result);
+        $djot = str_replace(self::VERBATIM_LINE, '', implode("\n", $result));
 
         // Remove leading/trailing whitespace
         $djot = trim($djot);
