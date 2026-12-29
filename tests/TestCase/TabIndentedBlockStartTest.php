@@ -43,6 +43,26 @@ class TabIndentedBlockStartTest extends TestCase
                 " \t: a\n\n   b\n",
                 "<dl>\n<dt>a</dt>\n<dd>\n<p>b</p>\n</dd>\n</dl>\n",
             ],
+            'multi-line block attribute' => [
+                "\t{.a\n\t .b}\npara\n",
+                "<p class=\"a b\">para</p>\n",
+            ],
+            'caption with a lazy line' => [
+                "| a |\n\n\t^ cap\n\tmore\n",
+                "<table>\n<caption>cap\nmore</caption>\n<tr>\n<td>a</td>\n</tr>\n</table>\n",
+            ],
+            'caption with a quote marker line' => [
+                "| a |\n\n\t^ cap\n> q\n",
+                "<table>\n<caption>cap\n&gt; q</caption>\n<tr>\n<td>a</td>\n</tr>\n</table>\n",
+            ],
+            'definition ends at a heading' => [
+                "\t: a\n\t# h\n",
+                "<dl>\n<dt>a</dt>\n<dd>\n</dd>\n</dl>\n<section id=\"h\">\n<h1>h</h1>\n</section>\n",
+            ],
+            'definition in a list item' => [
+                "- x\n\n  \t: a\n",
+                "<ul>\n<li>\nx\n<dl>\n<dt>a</dt>\n<dd>\n</dd>\n</dl>\n</li>\n</ul>\n",
+            ],
         ];
     }
 
@@ -261,5 +281,80 @@ class TabIndentedBlockStartTest extends TestCase
         $flatPeak = $peak($flat);
 
         $this->assertLessThan(5 * max($flatPeak, 1 << 16), $peak($indented));
+    }
+
+    /**
+     * @return array<string, array{string}>
+     */
+    public static function tabIndentedOpenerProvider(): array
+    {
+        return [
+            'definition list then table' => ["\t: a\n\t| a |\n"],
+            'table then definition list' => ["\t| a |\n\t: a\n"],
+            'attribute line then table' => ["\t{.c}\n\t| a |\n"],
+            'caption then table' => ["\t^ cap\n\t| a |\n"],
+        ];
+    }
+
+    /**
+     * A tab-indented opener copies only the lines its block can take, so a run of them stays linear.
+     */
+    #[DataProvider('tabIndentedOpenerProvider')]
+    public function testTabIndentedOpenersScaleLinearly(string $block): void
+    {
+        $seconds = static function (int $blocks) use ($block): float {
+            $djot = str_repeat($block, $blocks);
+            $best = INF;
+            for ($run = 0; $run < 3; $run++) {
+                $start = hrtime(true);
+                (new DjotConverter())->convert($djot);
+                $best = min($best, (hrtime(true) - $start) / 1e9);
+            }
+
+            return $best;
+        };
+        $seconds(200);
+
+        $this->assertLessThan(9 * $seconds(500), $seconds(2000));
+    }
+
+    /**
+     * @return array<string, array{string}>
+     */
+    public static function tabWidthBlockProvider(): array
+    {
+        return [
+            'tables' => ["| a |\n\n"],
+            'definition lists' => [": a\n\n"],
+            'attribute lines' => ["{.c}\npara\n\n"],
+        ];
+    }
+
+    /**
+     * Blocks at many distinct tab widths take no copy of the document per width.
+     */
+    #[DataProvider('tabWidthBlockProvider')]
+    public function testTabIndentedBlocksTakeNoCopyPerWidth(string $block): void
+    {
+        // Widths fall, so no block nests in the one before it; paragraphs at the same widths are the baseline.
+        $indented = '';
+        $paragraphs = '';
+        for ($width = 400; $width >= 1; $width--) {
+            $indented .= str_repeat("\t", $width) . $block;
+            $paragraphs .= str_repeat("\t", $width) . "x\n\n";
+        }
+        $converter = new DjotConverter();
+        $converter->convert($block);
+
+        $peak = static function (string $djot) use ($converter): int {
+            memory_reset_peak_usage();
+            $before = memory_get_usage();
+            $converter->convert($djot);
+
+            return memory_get_peak_usage() - $before;
+        };
+        $paragraphPeak = $peak($paragraphs);
+
+        $this->assertLessThan(3 * max($paragraphPeak, 1 << 16), $peak($indented));
     }
 }

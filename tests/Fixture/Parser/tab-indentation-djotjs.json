@@ -1,1052 +1,1127 @@
 [
   {
-    "id": "a0-fixed",
-    "source": "  >     {#i}\n>\t  >   \t# h\n## h2\n \t: t2\n\n  > more text",
-    "html": "<blockquote>\n<blockquote id=\"i\">\n<h1 id=\"h\">h</h1>\n</blockquote>\n</blockquote>\n<section id=\"h2\">\n<h2>h2</h2>\n<dl>\n<dt>t2</dt>\n<dd>\n</dd>\n</dl>\n<blockquote>\n<p>more text</p>\n</blockquote>\n</section>\n"
+    "id": "a67-fixed",
+    "source": ">   >  \t## h2\n\n: term",
+    "html": "<blockquote>\n<blockquote>\n<h2 id=\"h2\">h2</h2>\n</blockquote>\n</blockquote>\n<dl>\n<dt>term</dt>\n<dd>\n</dd>\n</dl>\n"
   },
   {
-    "id": "a79-fixed",
-    "source": "\t>  \t#nohead\n  > \t   ```\n\t>   : t2\n> \t\t~~~\n> > \t\t# h\\\n>\t\t[r]: /u",
-    "html": "<blockquote>\n<p>#nohead\n<code>\n: t2\n~~~\n&gt; \t\t# h\\\n[r]: /u</code></p>\n</blockquote>\n"
+    "id": "a104-fixed",
+    "source": "\t - a\n    - b\n\n\t\tc\n",
+    "html": "<ul>\n<li>\na\n- b\n</li>\n</ul>\n<p>c</p>\n"
   },
   {
-    "id": "a174-fixed",
-    "source": "\t > \t># h\n>\t\n> p\nlazy",
-    "html": "<blockquote>\n<p>&gt;# h</p>\n<p>p\nlazy</p>\n</blockquote>\n"
+    "id": "a124-fixed",
+    "source": " \tsee[^1]\n- a\n>\t  [r]: /u\n \n>   #nohead\n \t: term",
+    "html": "<p>see<a id=\"fnref1\" href=\"#fn1\" role=\"doc-noteref\"><sup>1</sup></a>\n- a\n&gt;\t  [r]: /u</p>\n<blockquote>\n<p>#nohead</p>\n</blockquote>\n<dl>\n<dt>term</dt>\n<dd>\n</dd>\n</dl>\n<section role=\"doc-endnotes\">\n<hr>\n<ol>\n<li id=\"fn1\">\n<p><a href=\"#fnref1\" role=\"doc-backlink\">↩︎</a></p>\n</li>\n</ol>\n</section>\n"
   },
   {
-    "id": "a285-fixed",
-    "source": "\t> \t # h\n>  \t ~~~",
-    "html": "<blockquote>\n<h1 id=\"h\">h</h1>\n<pre><code></code></pre>\n</blockquote>\n"
+    "id": "a222-fixed",
+    "source": "\t> - a\n>\n> [r]: url\n  >   more\n",
+    "html": "<blockquote>\n<ul>\n<li>\na\n</li>\n</ul>\n</blockquote>\n"
   },
   {
-    "id": "a388-fixed",
-    "source": " >    [r]: /u\n\t\t|--|--|\n\t code\n> \t\t <b>raw</b>\n+ d\n\t + d",
-    "html": "<blockquote>\n</blockquote>\n<table>\n</table>\n<p>code\n&gt; \t\t &lt;b&gt;raw&lt;/b&gt;\n+ d\n+ d</p>\n"
+    "id": "a245-fixed",
+    "source": "   * c\n\t\t[r]: /u\n\t>       \t- b\n   * c\n> >   \t:::\n\t: term",
+    "html": "<ul>\n<li>\nc\n</li>\n</ul>\n<blockquote>\n<ul>\n<li>\nb\n</li>\n</ul>\n</blockquote>\n<ul>\n<li>\nc\n</li>\n</ul>\n<blockquote>\n<blockquote>\n<div>\n</div>\n</blockquote>\n</blockquote>\n<dl>\n<dt>term</dt>\n<dd>\n</dd>\n</dl>\n"
   },
   {
-    "id": "a479-fixed",
-    "source": " + d\n\t\n  - a\n>   \t#\n  <b>raw</b>",
-    "html": "<ul>\n<li>\nd\n<ul>\n<li>\na\n</li>\n</ul>\n</li>\n</ul>\n<blockquote>\n<h1 id=\"b-raw-b\">&lt;b&gt;raw&lt;/b&gt;</h1>\n</blockquote>\n"
+    "id": "a253-fixed",
+    "source": "\t\t\t- a\n   \t- b\n",
+    "html": "<ul>\n<li>\na\n- b\n</li>\n</ul>\n"
   },
   {
-    "id": "a608-fixed",
-    "source": "\t: t2\n\t - b\n  \t## h2\ntext\n   #nohead",
-    "html": "<dl>\n<dt>t2\n- b\n## h2\ntext\n#nohead</dt>\n<dd>\n</dd>\n</dl>\n"
+    "id": "a273-fixed",
+    "source": "  \t>\t\t- [ ] task\n \t<b>raw</b>\n\t>\t  {.c}",
+    "html": "<blockquote>\n<ul class=\"task-list\">\n<li>\n<input disabled=\"\" type=\"checkbox\"/>\ntask\n&lt;b&gt;raw&lt;/b&gt;\n</li>\n</ul>\n</blockquote>\n"
   },
   {
-    "id": "a728-fixed",
-    "source": "    > hi\n\t # h\nx",
-    "html": "<blockquote>\n<p>hi</p>\n</blockquote>\n<section id=\"h-x\">\n<h1>h\nx</h1>\n</section>\n"
+    "id": "a440-fixed",
+    "source": ">    >  \t~~~\n>      see[^1]\n  [r]: /u\n>\t >  \t#\n\t\t>  \t ::: warn\n>\t\t> # h",
+    "html": "<blockquote>\n<blockquote>\n<pre><code></code></pre>\n</blockquote>\n<p>see<a id=\"fnref1\" href=\"#fn1\" role=\"doc-noteref\"><sup>1</sup></a></p>\n</blockquote>\n<blockquote>\n<blockquote>\n<h1 id=\"s-1\"></h1>\n</blockquote>\n<div class=\"warn\">\n<blockquote>\n<h1 id=\"h\">h</h1>\n</blockquote>\n</div>\n</blockquote>\n<section role=\"doc-endnotes\">\n<hr>\n<ol>\n<li id=\"fn1\">\n<p><a href=\"#fnref1\" role=\"doc-backlink\">↩︎</a></p>\n</li>\n</ol>\n</section>\n"
   },
   {
-    "id": "a826-fixed",
-    "source": "> \t # h\\\n> \t > #nohead\n",
-    "html": "<blockquote>\n<h1 id=\"h\">h<br>\n</h1>\n<blockquote>\n<p>#nohead</p>\n</blockquote>\n</blockquote>\n"
+    "id": "a490-fixed",
+    "source": "\t : t2\n   more text\n",
+    "html": "<dl>\n<dt>t2\nmore text</dt>\n<dd>\n</dd>\n</dl>\n"
   },
   {
-    "id": "a910-fixed",
-    "source": "    #nohead\nmore text\n\t\n \t|--|--|\n",
-    "html": "<p>#nohead\nmore text</p>\n<table>\n</table>\n"
+    "id": "a496-fixed",
+    "source": "\t: a\n\n\t  b\n\n : b\n\n x\n",
+    "html": "<dl>\n<dt>a</dt>\n<dd>\n<p>b</p>\n</dd>\n<dt>b</dt>\n<dd>\n</dd>\n</dl>\n<p>x</p>\n"
   },
   {
-    "id": "a995-fixed",
-    "source": "\t\t>  \t<b>raw</b>\n\n<b>raw</b>\n> \t>\t    2) y\n# h\\",
-    "html": "<blockquote>\n<p>&lt;b&gt;raw&lt;/b&gt;</p>\n</blockquote>\n<p>&lt;b&gt;raw&lt;/b&gt;\n&gt; \t&gt;\t    2) y\n# h<br>\n</p>\n"
+    "id": "a580-same",
+    "source": " <b>raw</b>\n\t## h2\n>\t  \t* c\n  \t~~~\n",
+    "html": "<p>&lt;b&gt;raw&lt;/b&gt;\n## h2\n&gt;\t  \t* c\n~~~</p>\n"
   },
   {
-    "id": "a1077-fixed",
-    "source": ">\t\t\t#\n: t2\nmore text\n \t:::\n\t\t|a|b|\n >  \t[r]: /u",
-    "html": "<blockquote>\n<h1 id=\"s-1\"></h1>\n</blockquote>\n<dl>\n<dt>t2\nmore text\n:::\n|a|b|\n&gt;  \t[r]: /u</dt>\n<dd>\n</dd>\n</dl>\n"
+    "id": "a611-fixed",
+    "source": ">\t text\n> \t   \t: term\n\t #\n\t* c\n>  - b\n",
+    "html": "<blockquote>\n<p>text\n: term</p>\n</blockquote>\n<section id=\"s-1\">\n<h1></h1>\n<ul>\n<li>\nc\n</li>\n</ul>\n<blockquote>\n<ul>\n<li>\nb\n</li>\n</ul>\n</blockquote>\n</section>\n"
   },
   {
-    "id": "a1197-fixed",
-    "source": " >  # h\n>\t ```\noutside\n```",
-    "html": "<blockquote>\n<h1 id=\"h\">h</h1>\n<pre><code></code></pre>\n</blockquote>\n<p>outside\n<code></code></p>\n"
+    "id": "a672-same",
+    "source": "  : term\n\n    ~~~\n    x\n    \n    y\n\t  ~~~",
+    "html": "<dl>\n<dt>term</dt>\n<dd>\n<pre><code>x\n\ny\n</code></pre>\n</dd>\n</dl>\n"
   },
   {
-    "id": "a1302-fixed",
-    "source": " \t > hi\n\t\t```\n",
-    "html": "<blockquote>\n<p>hi</p>\n</blockquote>\n<pre><code></code></pre>\n"
+    "id": "a883-fixed",
+    "source": "    ## h2\n>\t\t\t: t2\n",
+    "html": "<section id=\"h2\">\n<h2>h2</h2>\n<blockquote>\n<dl>\n<dt>t2</dt>\n<dd>\n</dd>\n</dl>\n</blockquote>\n</section>\n"
   },
   {
-    "id": "a1399-fixed",
-    "source": "> > \t\t# h\n> >     ```\n\ntail",
-    "html": "<blockquote>\n<blockquote>\n<h1 id=\"h\">h</h1>\n<pre><code></code></pre>\n</blockquote>\n</blockquote>\n<p>tail</p>\n"
+    "id": "a923-fixed",
+    "source": "\t  > hi\n\t\t- x\nx",
+    "html": "<blockquote>\n<p>hi</p>\n</blockquote>\n<ul>\n<li>\nx\nx\n</li>\n</ul>\n"
   },
   {
-    "id": "a1505-fixed",
-    "source": "   - a\n\t\t- b\n\nc",
-    "html": "<ul>\n<li>\na\n</li>\n<li>\nb\n</li>\n</ul>\n<p>c</p>\n"
-  },
-  {
-    "id": "a1609-fixed",
-    "source": "\t >  > # h\n > \n>  p\nlazy\n",
-    "html": "<blockquote>\n<blockquote>\n<h1 id=\"h\">h</h1>\n</blockquote>\n<p>p\nlazy</p>\n</blockquote>\n"
-  },
-  {
-    "id": "a1701-fixed",
-    "source": "  \t> \thi\n\t : d\nx",
-    "html": "<blockquote>\n<p>hi</p>\n</blockquote>\n<dl>\n<dt>d\nx</dt>\n<dd>\n</dd>\n</dl>\n"
-  },
-  {
-    "id": "a1798-fixed",
-    "source": "\t : t2\n   1. x\n\t>  \t{#i}",
-    "html": "<dl>\n<dt>t2\n1. x</dt>\n<dd>\n</dd>\n</dl>\n<blockquote>\n</blockquote>\n"
-  },
-  {
-    "id": "a1932-fixed",
-    "source": "\t> \t  > # h\n\t> \n > p\nlazy",
-    "html": "<blockquote>\n<blockquote>\n<h1 id=\"h\">h</h1>\n</blockquote>\n<p>p\nlazy</p>\n</blockquote>\n"
-  },
-  {
-    "id": "a1993-fixed",
-    "source": "> |a|b|\n>\n  \t+ d\n>   \t - [ ] task\n\t : t2\n  \t> \t \t- b",
-    "html": "<blockquote>\n<table>\n<tr>\n<td>a</td>\n<td>b</td>\n</tr>\n</table>\n</blockquote>\n<ul>\n<li>\nd\n</li>\n</ul>\n<blockquote>\n<ul class=\"task-list\">\n<li>\n<input disabled=\"\" type=\"checkbox\"/>\ntask\n</li>\n</ul>\n</blockquote>\n<dl>\n<dt>t2\n&gt; \t \t- b</dt>\n<dd>\n</dd>\n</dl>\n"
-  },
-  {
-    "id": "a2125-fixed",
-    "source": "  \t- a\n\t\t#\n",
-    "html": "<ul>\n<li>\na\n</li>\n</ul>\n<section id=\"s-1\">\n<h1></h1>\n</section>\n"
-  },
-  {
-    "id": "a2201-fixed",
-    "source": "\t\t> hi\n \t: d\ntail",
-    "html": "<blockquote>\n<p>hi</p>\n</blockquote>\n<dl>\n<dt>d\ntail</dt>\n<dd>\n</dd>\n</dl>\n"
-  },
-  {
-    "id": "a2276-fixed",
-    "source": "\t\t- a\n\n    b",
-    "html": "<ul>\n<li>\n<p>a</p>\n<p>b</p>\n</li>\n</ul>\n"
-  },
-  {
-    "id": "a2350-fixed",
-    "source": "\t ## h2\n [^1]: note\n> \n \t:::\n1. x\n",
-    "html": "<section id=\"h2\">\n<h2>h2</h2>\n<blockquote>\n</blockquote>\n<div>\n<ol>\n<li>\nx\n</li>\n</ol>\n</div>\n</section>\n"
-  },
-  {
-    "id": "a2425-fixed",
-    "source": "\t## h2\n \t<b>raw</b>\n>\t    |a|b|\n\n",
-    "html": "<section id=\"h2-b-raw-b\">\n<h2>h2\n&lt;b&gt;raw&lt;/b&gt;</h2>\n<blockquote>\n<table>\n<tr>\n<td>a</td>\n<td>b</td>\n</tr>\n</table>\n</blockquote>\n</section>\n"
-  },
-  {
-    "id": "a2562-fixed",
-    "source": "  \t>\t> \t# h\n  > \n > p\nlazy",
-    "html": "<blockquote>\n<blockquote>\n<h1 id=\"h\">h</h1>\n</blockquote>\n<p>p\nlazy</p>\n</blockquote>\n"
-  },
-  {
-    "id": "a2673-fixed",
-    "source": "\n |a|b|\n\t- [ ] task\n  >  \t   #\n",
-    "html": "<table>\n<tr>\n<td>a</td>\n<td>b</td>\n</tr>\n</table>\n<ul class=\"task-list\">\n<li>\n<input disabled=\"\" type=\"checkbox\"/>\ntask\n&gt;  \t   #\n</li>\n</ul>\n"
-  },
-  {
-    "id": "a2750-fixed",
-    "source": "\t\t\t> hi\n   ~~~\n",
-    "html": "<blockquote>\n<p>hi</p>\n</blockquote>\n<pre><code></code></pre>\n"
-  },
-  {
-    "id": "a2828-fixed",
-    "source": "- a\n\t{_key=value}\n  \t\n  <b>raw</b>",
-    "html": "<ul>\n<li>\n<p>a\n{_key=value}</p>\n<p>&lt;b&gt;raw&lt;/b&gt;</p>\n</li>\n</ul>\n"
-  },
-  {
-    "id": "a2913-fixed",
-    "source": "  \t2) y\n   2) y\n\t> \t code\n   - a\n  >       see[^1]",
-    "html": "<ol start=\"2\">\n<li>\ny\n</li>\n<li>\ny\n</li>\n</ol>\n<blockquote>\n<p>code</p>\n</blockquote>\n<ul>\n<li>\na\n</li>\n</ul>\n<blockquote>\n<p>see<a id=\"fnref1\" href=\"#fn1\" role=\"doc-noteref\"><sup>1</sup></a></p>\n</blockquote>\n<section role=\"doc-endnotes\">\n<hr>\n<ol>\n<li id=\"fn1\">\n<p><a href=\"#fnref1\" role=\"doc-backlink\">↩︎</a></p>\n</li>\n</ol>\n</section>\n"
-  },
-  {
-    "id": "a3021-fixed",
-    "source": "> \t    # h\n >  \t```\n>\n```\n",
-    "html": "<blockquote>\n<h1 id=\"h\">h</h1>\n<pre><code>\n</code></pre>\n</blockquote>\n<pre><code></code></pre>\n"
-  },
-  {
-    "id": "a3122-fixed",
-    "source": "> >\t\t   * c\n    <b>raw</b>\n  >   \t#\n - [ ] task\n",
-    "html": "<blockquote>\n<blockquote>\n<ul>\n<li>\nc\n&lt;b&gt;raw&lt;/b&gt;\n</li>\n</ul>\n</blockquote>\n<h1 id=\"s-1\"></h1>\n</blockquote>\n<ul class=\"task-list\">\n<li>\n<input disabled=\"\" type=\"checkbox\"/>\ntask\n</li>\n</ul>\n"
-  },
-  {
-    "id": "a3226-fixed",
-    "source": ">  \tmore text\n: t2\n\t\t# h\\\n|a|b|\n  \t# h\\",
-    "html": "<blockquote>\n<p>more text</p>\n</blockquote>\n<dl>\n<dt>t2\n# h<br>\n</dt>\n<dd>\n</dd>\n</dl>\n<table>\n<tr>\n<td>a</td>\n<td>b</td>\n</tr>\n</table>\n<section id=\"h\">\n<h1>h<br>\n</h1>\n</section>\n"
-  },
-  {
-    "id": "a3304-fixed",
-    "source": "\t> \t 2) y\n\t\t```\n>  \t\t{.c\n  \t>lazy\n    [r]: /u\n",
-    "html": "<blockquote>\n<ol start=\"2\">\n<li>\ny\n</li>\n</ol>\n</blockquote>\n<pre><code>&gt;  \t\t{.c\n\t&gt;lazy\n  [r]: /u\n</code></pre>\n"
-  },
-  {
-    "id": "a3384-fixed",
-    "source": "\t\t> > hi\n  \t- x\ntail\n",
-    "html": "<blockquote>\n<blockquote>\n<p>hi</p>\n</blockquote>\n</blockquote>\n<ul>\n<li>\nx\ntail\n</li>\n</ul>\n"
-  },
-  {
-    "id": "a3486-fixed",
-    "source": "\t : t2\n  ## h2",
-    "html": "<dl>\n<dt>t2</dt>\n<dd>\n</dd>\n</dl>\n<section id=\"h2\">\n<h2>h2</h2>\n</section>\n"
-  },
-  {
-    "id": "a3593-fixed",
-    "source": "> \ttext\n   * * *\n\t## h2\n",
-    "html": "<blockquote>\n<p>text</p>\n</blockquote>\n<hr>\n<section id=\"h2\">\n<h2>h2</h2>\n</section>\n"
-  },
-  {
-    "id": "a3675-fixed",
-    "source": "\t {.c}\n  \t{#i}\n\t\t>\t:::\n * c\n>more text",
-    "html": "<blockquote class=\"c\" id=\"i\">\n<div>\n</div>\n</blockquote>\n<ul>\n<li>\nc\n&gt;more text\n</li>\n</ul>\n"
-  },
-  {
-    "id": "a3792-fixed",
-    "source": "\t>   \t#nohead\n#\n\t\n    : t2\n",
-    "html": "<blockquote>\n<p>#nohead</p>\n</blockquote>\n<section id=\"s-1\">\n<h1></h1>\n<dl>\n<dt>t2</dt>\n<dd>\n</dd>\n</dl>\n</section>\n"
-  },
-  {
-    "id": "a3873-fixed",
-    "source": " \n> \t#",
-    "html": "<blockquote>\n<h1 id=\"s-1\"></h1>\n</blockquote>\n"
-  },
-  {
-    "id": "a3992-fixed",
-    "source": "\t>\thi\n    %%%\n",
-    "html": "<blockquote>\n<p>hi\n%%%</p>\n</blockquote>\n"
-  },
-  {
-    "id": "a4074-fixed",
-    "source": "\t>\t\t> # h\n  > \n\t> p\nlazy\n",
-    "html": "<blockquote>\n<blockquote>\n<h1 id=\"h\">h</h1>\n</blockquote>\n<p>p\nlazy</p>\n</blockquote>\n"
-  },
-  {
-    "id": "a4175-fixed",
-    "source": "\t#\n\tlazy\n :::",
-    "html": "<section id=\"lazy\">\n<h1>lazy</h1>\n<div>\n</div>\n</section>\n"
-  },
-  {
-    "id": "a4259-fixed",
-    "source": " > \t:::\n\n  + d\n  \t2) y\n\t |a|b|",
-    "html": "<blockquote>\n<div>\n</div>\n</blockquote>\n<ul>\n<li>\nd\n2) y\n</li>\n</ul>\n<table>\n<tr>\n<td>a</td>\n<td>b</td>\n</tr>\n</table>\n"
-  },
-  {
-    "id": "a4355-fixed",
-    "source": "\t> >\t::: warn\n1. x\n  >    ::: warn\n",
-    "html": "<blockquote>\n<blockquote>\n<div class=\"warn\">\n</div>\n</blockquote>\n</blockquote>\n<ol>\n<li>\nx\n&gt;    ::: warn\n</li>\n</ol>\n"
-  },
-  {
-    "id": "a4453-fixed",
-    "source": "> >  |--|--|\n>  [^1]: note\n# h\n \t>   # h\\\n #nohead\n# h\\\n",
-    "html": "<blockquote>\n<blockquote>\n<table>\n</table>\n</blockquote>\n</blockquote>\n<section id=\"h\">\n<h1>h</h1>\n<blockquote>\n<h1 id=\"h-nohead\">h<br>\n#nohead</h1>\n</blockquote>\n</section>\n<section id=\"h-1\">\n<h1>h<br>\n</h1>\n</section>\n"
-  },
-  {
-    "id": "a4601-fixed",
-    "source": "  \t> > |a|b|\n>  #nohead\n>   {.c}\n>    \t```",
-    "html": "<blockquote>\n<blockquote>\n<table>\n<tr>\n<td>a</td>\n<td>b</td>\n</tr>\n</table>\n</blockquote>\n<p>#nohead\n\n<code></code></p>\n</blockquote>\n"
-  },
-  {
-    "id": "a4708-fixed",
-    "source": ">  > >  #\n\t |--|--|",
-    "html": "<blockquote>\n<blockquote>\n<blockquote>\n<h1 id=\"s-1\"></h1>\n</blockquote>\n</blockquote>\n</blockquote>\n<table>\n</table>\n"
-  },
-  {
-    "id": "a4805-fixed",
-    "source": " > > >        ::: warn\n > \t\t|a|b|\n>\t   \t|a|b|\n> \n: t2\n  \t1. x",
-    "html": "<blockquote>\n<blockquote>\n<blockquote>\n<div class=\"warn\">\n</div>\n</blockquote>\n</blockquote>\n<table>\n<tr>\n<td>a</td>\n<td>b</td>\n</tr>\n<tr>\n<td>a</td>\n<td>b</td>\n</tr>\n</table>\n</blockquote>\n<dl>\n<dt>t2\n1. x</dt>\n<dd>\n</dd>\n</dl>\n"
-  },
-  {
-    "id": "a6-kept",
-    "source": ": a\n[r]: /u\n\t{.c\n````",
-    "html": "<dl>\n<dt>a</dt>\n<dd>\n</dd>\n</dl>\n<pre><code></code></pre>\n"
-  },
-  {
-    "id": "a284-kept",
-    "source": "[^1]: a\n\n\t\tb\n  \t  c\n\n```\n    x\n\t\t```\n",
-    "html": "<pre><code>    x\n</code></pre>\n"
-  },
-  {
-    "id": "a522-kept",
-    "source": "[^1]: a\n\n    b\n\t   c\n\n  \t```\n \t  x\n  \t```",
-    "html": ""
-  },
-  {
-    "id": "a749-kept",
-    "source": "[^1]: a\n\n   b\n \t  c\n\n \t```\n   x\n\t\t```",
-    "html": ""
-  },
-  {
-    "id": "a990-kept",
-    "source": ">\t> 2) y\n>>\t  \tsee[^1]\n~~~",
-    "html": "<blockquote>\n<blockquote>\n<ol start=\"2\">\n<li>\ny\n&gt;&gt;\t  \tsee<a id=\"fnref1\" href=\"#fn1\" role=\"doc-noteref\"><sup>1</sup></a>\n</li>\n</ol>\n</blockquote>\n</blockquote>\n<pre><code></code></pre>\n<section role=\"doc-endnotes\">\n<hr>\n<ol>\n<li id=\"fn1\">\n<p><a href=\"#fnref1\" role=\"doc-backlink\">↩︎</a></p>\n</li>\n</ol>\n</section>\n"
-  },
-  {
-    "id": "a1226-kept",
-    "source": "   1. x\n\t\n \t- [ ] task",
-    "html": "<ol>\n<li>\nx\n</li>\n</ol>\n<ul class=\"task-list\">\n<li>\n<input disabled=\"\" type=\"checkbox\"/>\ntask\n</li>\n</ul>\n"
-  },
-  {
-    "id": "a1463-kept",
-    "source": ">\n  \t#nohead",
-    "html": "<blockquote>\n</blockquote>\n<p>#nohead</p>\n"
-  },
-  {
-    "id": "a1677-kept",
-    "source": ">\n<b>raw</b>\n> \tcode\n > {#i}\n    ~~~",
-    "html": "<blockquote>\n</blockquote>\n<p>&lt;b&gt;raw&lt;/b&gt;\n&gt; \tcode\n&gt; \n~~~</p>\n"
-  },
-  {
-    "id": "a1902-kept",
-    "source": "|a|b|\n  > \t\t```\n   * c\n>  >   {.c}\n",
-    "html": "<table>\n<tr>\n<td>a</td>\n<td>b</td>\n</tr>\n</table>\n<blockquote>\n<pre><code></code></pre>\n</blockquote>\n<ul>\n<li>\nc\n</li>\n</ul>\n<blockquote>\n<blockquote>\n</blockquote>\n</blockquote>\n"
-  },
-  {
-    "id": "a2141-kept",
-    "source": "- a\n  \t- b\n\n    c",
-    "html": "<ul>\n<li>\n<p>a\n- b</p>\n<p>c</p>\n</li>\n</ul>\n"
-  },
-  {
-    "id": "a2421-kept",
-    "source": "> > \tmore text\n> ````\n\t ::: warn\n- [ ] task\n>    [^1]: note\n",
-    "html": "<blockquote>\n<blockquote>\n<p>more text</p>\n</blockquote>\n<pre><code></code></pre>\n</blockquote>\n<div class=\"warn\">\n<ul class=\"task-list\">\n<li>\n<input disabled=\"\" type=\"checkbox\"/>\ntask\n</li>\n</ul>\n<blockquote>\n</blockquote>\n</div>\n"
-  },
-  {
-    "id": "a2696-kept",
-    "source": "\t\t[^1]: note\n>  >\t {#i}",
-    "html": "<blockquote>\n<blockquote>\n</blockquote>\n</blockquote>\n"
-  },
-  {
-    "id": "a2975-kept",
-    "source": ">\t   * * *\n> \t \t::: warn\n>> \t%%%",
-    "html": "<blockquote>\n<hr>\n<div class=\"warn\">\n</div>\n</blockquote>\n<p>&gt;&gt; \t%%%</p>\n"
-  },
-  {
-    "id": "a3228-kept",
-    "source": ">>\tlazy\n>\n",
-    "html": "<p>&gt;&gt;\tlazy\n&gt;</p>\n"
-  },
-  {
-    "id": "a3515-kept",
-    "source": "[^1]: a\n\nb\n\t  c\n\n    ```\n  x\n```",
+    "id": "a995-same",
+    "source": "[^1]: a\n\nb\n\t\t  c\n\n   ```\n\t  x\n```\n",
     "html": "<p>b\nc</p>\n<pre><code>x\n</code></pre>\n"
   },
   {
-    "id": "a3756-kept",
-    "source": "> \t    :::\n > \ttext\n\t+ d\n",
-    "html": "<blockquote>\n<div>\n<p>text</p>\n</div>\n</blockquote>\n<ul>\n<li>\nd\n</li>\n</ul>\n"
+    "id": "a1083-fixed",
+    "source": "{.c}\n\t>    lazy\n# h",
+    "html": "<blockquote class=\"c\">\n<p>lazy</p>\n</blockquote>\n<section id=\"h\">\n<h1>h</h1>\n</section>\n"
   },
   {
-    "id": "a3996-kept",
-    "source": "[^1]: a\n\n b\n  c\n\n```\n  x\n  \t```",
-    "html": "<pre><code>  x\n</code></pre>\n"
+    "id": "a1084-fixed",
+    "source": "{.c}\n## h2\n\t> \t <b>raw</b>\n+ d",
+    "html": "<section id=\"h2\">\n<h2 class=\"c\">h2</h2>\n<blockquote>\n<p>&lt;b&gt;raw&lt;/b&gt;</p>\n</blockquote>\n<ul>\n<li>\nd\n</li>\n</ul>\n</section>\n"
   },
   {
-    "id": "a4232-kept",
-    "source": "[^1]: a\n\n  b\n    c\n\n```\n\t   x\n\t```",
-    "html": "<pre><code>\t   x\n</code></pre>\n"
+    "id": "a1128-fixed",
+    "source": " # h\\\nsee[^1]\n\t> >   {.c}",
+    "html": "<section id=\"h-see\">\n<h1>h<br>\nsee<a id=\"fnref1\" href=\"#fn1\" role=\"doc-noteref\"><sup>1</sup></a></h1>\n<blockquote>\n<blockquote>\n</blockquote>\n</blockquote>\n</section>\n<section role=\"doc-endnotes\">\n<hr>\n<ol>\n<li id=\"fn1\">\n<p><a href=\"#fnref1\" role=\"doc-backlink\">↩︎</a></p>\n</li>\n</ol>\n</section>\n"
   },
   {
-    "id": "a4496-kept",
-    "source": "\tlazy\n  ## h2\n  >  \tcode\n- b\n>  : term\n\t> >   \t[^1]: note",
-    "html": "<p>lazy\n## h2\n&gt;  \tcode\n- b\n&gt;  : term\n&gt; &gt;   \t<a id=\"fnref1\" href=\"#fn1\" role=\"doc-noteref\"><sup>1</sup></a>: note</p>\n<section role=\"doc-endnotes\">\n<hr>\n<ol>\n<li id=\"fn1\">\n<p><a href=\"#fnref1\" role=\"doc-backlink\">↩︎</a></p>\n</li>\n</ol>\n</section>\n"
+    "id": "a1175-fixed",
+    "source": " - a\nlazy\n>\n\t\n\t>    {.c\n   {.c}\n",
+    "html": "<ul>\n<li>\na\nlazy\n</li>\n</ul>\n<blockquote>\n</blockquote>\n<blockquote>\n<p>{.c</p>\n</blockquote>\n"
   },
   {
-    "id": "a4743-kept",
-    "source": "[^1]: a\n\n  b\n  c\n\n  ```\n      x\n\t ```",
-    "html": ""
+    "id": "a1357-fixed",
+    "source": " \t- b\n\n\t+ d\n\t \t> ````\n  > \t x {.y}\n",
+    "html": "<ul>\n<li>\nb\n</li>\n</ul>\n<ul>\n<li>\nd\n&gt; <code>\n&gt; \t x {.y}</code>\n</li>\n</ul>\n"
   },
   {
-    "id": "b0-fixed",
-    "source": "\t : term\n\t \t- m\n\t \t1. o\n \t  code\n   [^2]: n\n  \t|a|",
-    "html": "<dl>\n<dt>term\n- m\n1. o\ncode\n<a id=\"fnref1\" href=\"#fn1\" role=\"doc-noteref\"><sup>1</sup></a>: n\n|a|</dt>\n<dd>\n</dd>\n</dl>\n<section role=\"doc-endnotes\">\n<hr>\n<ol>\n<li id=\"fn1\">\n<p><a href=\"#fnref1\" role=\"doc-backlink\">↩︎</a></p>\n</li>\n</ol>\n</section>\n"
-  },
-  {
-    "id": "b84-fixed",
-    "source": "    - item\n\n    \t1. o\n\t# h",
-    "html": "<ul>\n<li>\nitem\n<ol>\n<li>\no\n</li>\n</ol>\n</li>\n</ul>\n<section id=\"h\">\n<h1>h</h1>\n</section>\n"
-  },
-  {
-    "id": "b160-fixed",
-    "source": "\t  : term\n\t        code\n\t    lazy",
-    "html": "<dl>\n<dt>term\ncode\nlazy</dt>\n<dd>\n</dd>\n</dl>\n"
-  },
-  {
-    "id": "b210-fixed",
-    "source": "\t\t: term\n\n\t\t\tlazy",
-    "html": "<dl>\n<dt>term</dt>\n<dd>\n<p>lazy</p>\n</dd>\n</dl>\n"
-  },
-  {
-    "id": "b254-fixed",
-    "source": "  - item\n\n      text\n\n   - l\n |a|\n  \t> q",
-    "html": "<ul>\n<li>\n<p>item</p>\n<p>text</p>\n<ul>\n<li>\nl\n</li>\n</ul>\n</li>\n</ul>\n<table>\n<tr>\n<td>a</td>\n</tr>\n</table>\n<blockquote>\n<p>q</p>\n</blockquote>\n"
-  },
-  {
-    "id": "b312-fixed",
-    "source": "  \t: term\n  \t    1. o\n\n  \t  > q\n\t  > q",
-    "html": "<dl>\n<dt>term\n1. o</dt>\n<dd>\n<blockquote>\n<p>q</p>\n</blockquote>\n</dd>\n</dl>\n<blockquote>\n<p>q</p>\n</blockquote>\n"
-  },
-  {
-    "id": "b378-fixed",
-    "source": "\t : term\n\n\t 1. o\n\n\tcode\n\t       1. o\n  lazy",
-    "html": "<dl>\n<dt>term</dt>\n<dd>\n</dd>\n</dl>\n<ol>\n<li>\no\n</li>\n</ol>\n<p>code\n1. o\nlazy</p>\n"
-  },
-  {
-    "id": "b465-fixed",
-    "source": "  \t: t\n  \t  - m",
-    "html": "<dl>\n<dt>t\n- m</dt>\n<dd>\n</dd>\n</dl>\n"
-  },
-  {
-    "id": "b504-fixed",
-    "source": "  \t: t\n  \t      code\n  \t      lazy\n  \t\t~~~",
-    "html": "<dl>\n<dt>t\ncode\nlazy\n~~~</dt>\n<dd>\n</dd>\n</dl>\n"
-  },
-  {
-    "id": "b552-fixed",
-    "source": " \t: t\n \t      code\n\n \t {.c}\n \t      text\n\n \t      {.c}\n \t\t- l",
-    "html": "<dl>\n<dt>t\ncode</dt>\n<dd>\n<p class=\"c\">text</p>\n<ul class=\"c\">\n<li>\nl\n</li>\n</ul>\n</dd>\n</dl>\n"
-  },
-  {
-    "id": "b613-fixed",
-    "source": " \t: term\n\n \t1. o",
-    "html": "<dl>\n<dt>term</dt>\n<dd>\n</dd>\n</dl>\n<ol>\n<li>\no\n</li>\n</ol>\n"
-  },
-  {
-    "id": "b651-fixed",
-    "source": " \t: term\n \t    lazy\n \t      1. o\n\n \t    text\n \t      - l",
-    "html": "<dl>\n<dt>term\nlazy\n1. o</dt>\n<dd>\n<p>text\n- l</p>\n</dd>\n</dl>\n"
-  },
-  {
-    "id": "b711-fixed",
-    "source": "  \t: t\n  \t[^2]: n\n  \t      [^2]: n",
-    "html": "<dl>\n<dt>t</dt>\n<dd>\n</dd>\n</dl>\n"
-  },
-  {
-    "id": "b770-fixed",
-    "source": "\t  [^1]: note\n\n\t  \t[^2]: n\n \t- l\n\t    - l\n\n    code",
-    "html": "<ul>\n<li>\n<p>l\n- l</p>\n<p>code</p>\n</li>\n</ul>\n"
-  },
-  {
-    "id": "b851-fixed",
-    "source": "\t\t: t\n\n\t\t |a|\n\n\t\tlazy\n\n\t\t~~~\n\t\t      ~~~\n\t\t    > q",
-    "html": "<dl>\n<dt>t</dt>\n<dd>\n<table>\n<tr>\n<td>a</td>\n</tr>\n</table>\n</dd>\n</dl>\n<p>lazy</p>\n<pre><code></code></pre>\n<blockquote>\n<p>q</p>\n</blockquote>\n"
-  },
-  {
-    "id": "b932-fixed",
-    "source": " \t: t\n \t[^2]: n\n\n \t    ~~~",
-    "html": "<dl>\n<dt>t</dt>\n<dd>\n</dd>\n</dl>\n"
-  },
-  {
-    "id": "b976-fixed",
-    "source": "\t : t\n   1. o\n > q\n\n\t \tlazy",
-    "html": "<dl>\n<dt>t\n1. o</dt>\n<dd>\n</dd>\n</dl>\n<blockquote>\n<p>q</p>\n</blockquote>\n<p>lazy</p>\n"
-  },
-  {
-    "id": "b1028-fixed",
-    "source": "\t: t\n\t    1. o\n\t    {.c}\n\t> q",
-    "html": "<dl>\n<dt>t\n1. o\n</dt>\n<dd>\n</dd>\n</dl>\n<blockquote>\n<p>q</p>\n</blockquote>\n"
-  },
-  {
-    "id": "b1079-fixed",
-    "source": "\t: t\n\t    : d\n\n\t\t[^2]: n",
-    "html": "<dl>\n<dt>t\n: d</dt>\n<dd>\n</dd>\n</dl>\n"
-  },
-  {
-    "id": "b1137-fixed",
-    "source": "  \t- item\n\n  \t[^2]: n\n\n  \tcode\n \t# h\n  \t  code",
-    "html": "<ul>\n<li>\nitem\n</li>\n</ul>\n<p>code\n# h\ncode</p>\n"
-  },
-  {
-    "id": "b1191-fixed",
-    "source": "  \t[^1]: note\n\n  \t1. o\n  \t    : d\n\n  \t      # h\n  \t1. o\n  \t\t# h\n\nsee[^1]",
-    "html": "<ol>\n<li>\n<p>o\n: d</p>\n<h1 id=\"h\">h</h1>\n</li>\n<li>\n<p>o\n# h</p>\n</li>\n</ol>\n<p>see<a id=\"fnref1\" href=\"#fn1\" role=\"doc-noteref\"><sup>1</sup></a></p>\n<section role=\"doc-endnotes\">\n<hr>\n<ol>\n<li id=\"fn1\">\n<p>note<a href=\"#fnref1\" role=\"doc-backlink\">↩︎</a></p>\n</li>\n</ol>\n</section>\n"
-  },
-  {
-    "id": "b1276-fixed",
-    "source": "\t\t: t\n\n\t\t      ```\n\n> q\n\n\t\t\tlazy\n\t\t  [^2]: n\n\n\t\tcode",
-    "html": "<dl>\n<dt>t</dt>\n<dd>\n<pre><code>\n</code></pre>\n</dd>\n</dl>\n<blockquote>\n<p>q</p>\n</blockquote>\n<p>lazy\n<a id=\"fnref1\" href=\"#fn1\" role=\"doc-noteref\"><sup>1</sup></a>: n</p>\n<p>code</p>\n<section role=\"doc-endnotes\">\n<hr>\n<ol>\n<li id=\"fn1\">\n<p><a href=\"#fnref1\" role=\"doc-backlink\">↩︎</a></p>\n</li>\n</ol>\n</section>\n"
-  },
-  {
-    "id": "b1369-fixed",
-    "source": " \t: t\n \t    code\n\n \t    text",
-    "html": "<dl>\n<dt>t\ncode</dt>\n<dd>\n<p>text</p>\n</dd>\n</dl>\n"
-  },
-  {
-    "id": "b1420-fixed",
-    "source": " \t: term\n\n \t\t> q",
-    "html": "<dl>\n<dt>term</dt>\n<dd>\n<blockquote>\n<p>q</p>\n</blockquote>\n</dd>\n</dl>\n"
-  },
-  {
-    "id": "b1473-fixed",
-    "source": "\t : term\n\t     # h\n\t text\n\t   ~~~",
-    "html": "<dl>\n<dt>term\n# h\ntext\n~~~</dt>\n<dd>\n</dd>\n</dl>\n"
-  },
-  {
-    "id": "b1532-fixed",
-    "source": "\t: term\n\t      > q\n\n\t      {.c}\n\t  - m",
-    "html": "<dl>\n<dt>term\n&gt; q</dt>\n<dd>\n<ul class=\"c\">\n<li>\nm\n</li>\n</ul>\n</dd>\n</dl>\n"
-  },
-  {
-    "id": "b1584-fixed",
-    "source": "  \t1. item\n  \t      1. o\n  \t code\n  \t: d\n\n  \t      code",
-    "html": "<ol>\n<li>\nitem\n1. o\ncode\n</li>\n</ol>\n<dl>\n<dt>d</dt>\n<dd>\n<p>code</p>\n</dd>\n</dl>\n"
-  },
-  {
-    "id": "b1632-fixed",
-    "source": "\t\t: t\n\t\t    - l\n\n\t\t    - m\n\n\t\ttext\n\t\t text\n\n\t\t  : d",
-    "html": "<dl>\n<dt>t\n- l</dt>\n<dd>\n<ul>\n<li>\nm\n</li>\n</ul>\n</dd>\n</dl>\n<p>text\ntext</p>\n<dl>\n<dt>d</dt>\n<dd>\n</dd>\n</dl>\n"
-  },
-  {
-    "id": "b1681-fixed",
-    "source": "  \t: t\n\n  \t : d",
-    "html": "<dl>\n<dt>t</dt>\n<dd>\n<dl>\n<dt>d</dt>\n<dd>\n</dd>\n</dl>\n</dd>\n</dl>\n"
-  },
-  {
-    "id": "b1736-fixed",
-    "source": "\t  : t\n\tcode\n\t    : d\n\t    lazy\n\t   # h\n\t        {.c}",
-    "html": "<dl>\n<dt>t\ncode\n: d\nlazy\n# h\n</dt>\n<dd>\n</dd>\n</dl>\n"
-  },
-  {
-    "id": "b1798-fixed",
-    "source": "\t  : t\n\t  \t{.c}\n\t  \t|a|\n\n\t  [^2]: n\n\n\t      {.c}\n\n\t      ~~~",
-    "html": "<dl>\n<dt>t\n\n|a|</dt>\n<dd>\n</dd>\n</dl>\n"
-  },
-  {
-    "id": "b1863-fixed",
-    "source": "\t  : t\n\t   1. o\n\t    lazy",
-    "html": "<dl>\n<dt>t\n1. o\nlazy</dt>\n<dd>\n</dd>\n</dl>\n"
-  },
-  {
-    "id": "b1914-fixed",
-    "source": "  \t[^1]: note\n\n  \t\t{.c}\n\n  \t # h\n\nsee[^1]",
-    "html": "<p>see<a id=\"fnref1\" href=\"#fn1\" role=\"doc-noteref\"><sup>1</sup></a></p>\n<section role=\"doc-endnotes\">\n<hr>\n<ol>\n<li id=\"fn1\">\n<p>note</p>\n<h1 id=\"h\">h</h1>\n<p><a href=\"#fnref1\" role=\"doc-backlink\">↩︎</a></p>\n</li>\n</ol>\n</section>\n"
-  },
-  {
-    "id": "b1967-fixed",
-    "source": "\t  [^1]: note\n\n\t      lazy\n\n  \tcode\n\t  - l",
-    "html": "<p>code\n- l</p>\n"
-  },
-  {
-    "id": "b2027-fixed",
-    "source": "\t : t\n\t       1. o\n\t   : d",
-    "html": "<dl>\n<dt>t\n1. o\n: d</dt>\n<dd>\n</dd>\n</dl>\n"
-  },
-  {
-    "id": "b2074-fixed",
-    "source": "\t [^1]: note\n\n\t     text\n\n\t       code\n\n\t \t1. o\n\t       > q\n\n > q",
-    "html": "<blockquote>\n<p>q</p>\n</blockquote>\n"
-  },
-  {
-    "id": "b2136-fixed",
-    "source": "\t\t: t\n\t\t text\n\t\t\tcode\n\t\t {.c}\n\t\t\t[^2]: n\n\t ~~~",
-    "html": "<dl>\n<dt>t\ntext\ncode\n\n<a id=\"fnref1\" href=\"#fn1\" role=\"doc-noteref\"><sup>1</sup></a>: n</dt>\n<dd>\n</dd>\n</dl>\n<pre><code></code></pre>\n<section role=\"doc-endnotes\">\n<hr>\n<ol>\n<li id=\"fn1\">\n<p><a href=\"#fnref1\" role=\"doc-backlink\">↩︎</a></p>\n</li>\n</ol>\n</section>\n"
-  },
-  {
-    "id": "b2188-fixed",
-    "source": "\t - item\n  \t: d\n\t\t- l\n\t lazy",
-    "html": "<ul>\n<li>\nitem\n: d\n</li>\n<li>\nl\nlazy\n</li>\n</ul>\n"
-  },
-  {
-    "id": "b2270-fixed",
-    "source": "\t: t\n\t  |a|\n\n\t\t> q\n\n\t  - l\n\t |a|",
-    "html": "<dl>\n<dt>t\n|a|</dt>\n<dd>\n<blockquote>\n<p>q</p>\n</blockquote>\n<ul>\n<li>\nl\n</li>\n</ul>\n<table>\n<tr>\n<td>a</td>\n</tr>\n</table>\n</dd>\n</dl>\n"
-  },
-  {
-    "id": "b2313-fixed",
-    "source": " \t- item\n\n \t    |a|\n\t |a|\n \t  {.c}\n \t\t|a|\n\n \t    - l",
-    "html": "<ul>\n<li>\n<p>item</p>\n<table>\n<tr>\n<td>a</td>\n</tr>\n</table>\n</li>\n</ul>\n<table>\n<tr>\n<td>a</td>\n</tr>\n</table>\n<table class=\"c\">\n<tr>\n<td>a</td>\n</tr>\n</table>\n<ul>\n<li>\nl\n</li>\n</ul>\n"
-  },
-  {
-    "id": "b2367-fixed",
-    "source": "\t\t: t\n\n\t\t\ttext",
-    "html": "<dl>\n<dt>t</dt>\n<dd>\n<p>text</p>\n</dd>\n</dl>\n"
-  },
-  {
-    "id": "b2427-fixed",
-    "source": " \t: t\n \t  code\n\n\t  text\n \ttext\n \t      > q",
-    "html": "<dl>\n<dt>t\ncode</dt>\n<dd>\n<p>text\ntext\n&gt; q</p>\n</dd>\n</dl>\n"
-  },
-  {
-    "id": "b2472-fixed",
-    "source": " \t: term\n \ttext\n \t      code\n \t\t# h\n\n \t\tlazy",
-    "html": "<dl>\n<dt>term\ntext\ncode\n# h</dt>\n<dd>\n<p>lazy</p>\n</dd>\n</dl>\n"
-  },
-  {
-    "id": "b2522-fixed",
-    "source": "   - item\n\n    : d\n\n  \t- m\n   \t  code\n\t code\n         |a|",
-    "html": "<ul>\n<li>\nitem\n<dl>\n<dt>d</dt>\n<dd>\n</dd>\n</dl>\n</li>\n<li>\nm\ncode\ncode\n|a|\n</li>\n</ul>\n"
-  },
-  {
-    "id": "b2595-fixed",
-    "source": "\t: term\n\n\t    |a|",
-    "html": "<dl>\n<dt>term</dt>\n<dd>\n<table>\n<tr>\n<td>a</td>\n</tr>\n</table>\n</dd>\n</dl>\n"
-  },
-  {
-    "id": "b2649-fixed",
-    "source": "  - item\n  \t~~~\n\n\t [^2]: n",
-    "html": "<ul>\n<li>\nitem\n~~~\n</li>\n</ul>\n"
-  },
-  {
-    "id": "b2709-fixed",
-    "source": "\t\t[^1]: note\n\t\t {.c}\n\n\t\t```",
-    "html": "<pre><code></code></pre>\n"
-  },
-  {
-    "id": "b2768-fixed",
-    "source": "\t : term\n\t     |a|\n\t |a|\n\t \t: d\n    text\n\t~~~",
-    "html": "<dl>\n<dt>term\n|a|</dt>\n<dd>\n</dd>\n</dl>\n<table>\n<tr>\n<td>a</td>\n</tr>\n</table>\n<dl>\n<dt>d\ntext</dt>\n<dd>\n</dd>\n</dl>\n<pre><code></code></pre>\n"
-  },
-  {
-    "id": "b2840-fixed",
-    "source": "\t : t\n\t       code",
-    "html": "<dl>\n<dt>t\ncode</dt>\n<dd>\n</dd>\n</dl>\n"
-  },
-  {
-    "id": "b2883-fixed",
-    "source": "\t  [^1]: note\n\t  1. o\n\t   [^2]: n",
-    "html": "<ol>\n<li>\no\n<a id=\"fnref1\" href=\"#fn1\" role=\"doc-noteref\"><sup>1</sup></a>: n\n</li>\n</ol>\n<section role=\"doc-endnotes\">\n<hr>\n<ol>\n<li id=\"fn1\">\n<p><a href=\"#fnref1\" role=\"doc-backlink\">↩︎</a></p>\n</li>\n</ol>\n</section>\n"
-  },
-  {
-    "id": "b2-kept",
-    "source": "[^1]: note\n\n\ttext\n\t\t[^2]: n\n\t ```\n\nsee[^1]",
-    "html": "<p>see<a id=\"fnref1\" href=\"#fn1\" role=\"doc-noteref\"><sup>1</sup></a></p>\n<section role=\"doc-endnotes\">\n<hr>\n<ol>\n<li id=\"fn1\">\n<p>note</p>\n<p>text\n<a id=\"fnref2\" href=\"#fn2\" role=\"doc-noteref\"><sup>2</sup></a>: n\n<code></code><a href=\"#fnref1\" role=\"doc-backlink\">↩︎</a></p>\n</li>\n<li id=\"fn2\">\n<p><a href=\"#fnref2\" role=\"doc-backlink\">↩︎</a></p>\n</li>\n</ol>\n</section>\n"
-  },
-  {
-    "id": "b130-kept",
-    "source": "\t  [^1]: note\n\n\t      [^2]: n\n\nsee[^1]",
-    "html": "<p>see<a id=\"fnref1\" href=\"#fn1\" role=\"doc-noteref\"><sup>1</sup></a></p>\n<section role=\"doc-endnotes\">\n<hr>\n<ol>\n<li id=\"fn1\">\n<p>note<a href=\"#fnref1\" role=\"doc-backlink\">↩︎</a></p>\n</li>\n</ol>\n</section>\n"
-  },
-  {
-    "id": "b287-kept",
-    "source": "1. item\n\t1. o\n\n    {.c}",
-    "html": "<ol>\n<li>\n<p>item\n1. o</p>\n</li>\n</ol>\n"
-  },
-  {
-    "id": "b405-kept",
-    "source": "\t- item\n\t text\n\n\t      code\n\t  - m\n\tcode",
-    "html": "<ul>\n<li>\n<p>item\ntext</p>\n<p>code\n- m\ncode</p>\n</li>\n</ul>\n"
-  },
-  {
-    "id": "b561-kept",
-    "source": " \t1. item\n\n \ttext\n\n \t    code\n \t    1. o",
-    "html": "<ol>\n<li>\nitem\n</li>\n</ol>\n<p>text</p>\n<p>code\n1. o</p>\n"
-  },
-  {
-    "id": "b709-kept",
-    "source": "1. item\n\t1. o\n\n1. o\n\n  \tlazy\n      lazy\n - m",
-    "html": "<ol>\n<li>\n<p>item\n1. o</p>\n</li>\n<li>\n<p>o</p>\n<p>lazy\nlazy\n- m</p>\n</li>\n</ol>\n"
-  },
-  {
-    "id": "b852-kept",
-    "source": " \t- item\n\n \t      1. o",
-    "html": "<ul>\n<li>\nitem\n<ol>\n<li>\no\n</li>\n</ol>\n</li>\n</ul>\n"
-  },
-  {
-    "id": "b977-kept",
-    "source": "  \t1. item\n  \t    code\n\n  \t    - l",
-    "html": "<ol>\n<li>\nitem\ncode\n<ul>\n<li>\nl\n</li>\n</ul>\n</li>\n</ol>\n"
-  },
-  {
-    "id": "b1128-kept",
-    "source": "  \t1. item\n  \t  # h\n\n : d\n  \t[^2]: n",
-    "html": "<ol>\n<li>\nitem\n# h\n</li>\n</ol>\n<dl>\n<dt>d\n<a id=\"fnref1\" href=\"#fn1\" role=\"doc-noteref\"><sup>1</sup></a>: n</dt>\n<dd>\n</dd>\n</dl>\n<section role=\"doc-endnotes\">\n<hr>\n<ol>\n<li id=\"fn1\">\n<p><a href=\"#fnref1\" role=\"doc-backlink\">↩︎</a></p>\n</li>\n</ol>\n</section>\n"
-  },
-  {
-    "id": "b1263-kept",
-    "source": ": term\ntext\n\t > q",
-    "html": "<dl>\n<dt>term\ntext\n&gt; q</dt>\n<dd>\n</dd>\n</dl>\n"
-  },
-  {
-    "id": "b1419-kept",
-    "source": " - item\n  : d\n \t|a|\n       1. o",
-    "html": "<ul>\n<li>\nitem\n: d\n|a|\n1. o\n</li>\n</ul>\n"
-  },
-  {
-    "id": "b1566-kept",
-    "source": "\t[^1]: note\n\t ~~~\n\n\t code\n\t        code\n\n\t      [^2]: n",
-    "html": ""
-  },
-  {
-    "id": "b1711-kept",
-    "source": "    : term\n    \t: d\n\n    \t# h\n      [^2]: n\n        # h\n\n          > q",
-    "html": "<dl>\n<dt>term\n: d</dt>\n<dd>\n<h1 id=\"h\">h</h1>\n</dd>\n</dl>\n"
-  },
-  {
-    "id": "b1861-kept",
-    "source": "\t[^1]: note\n\t\t~~~\n\t  : d\n\nsee[^1]",
-    "html": "<p>see<a id=\"fnref1\" href=\"#fn1\" role=\"doc-noteref\"><sup>1</sup></a></p>\n<section role=\"doc-endnotes\">\n<hr>\n<ol>\n<li id=\"fn1\">\n<p>note\n~~~\n: d<a href=\"#fnref1\" role=\"doc-backlink\">↩︎</a></p>\n</li>\n</ol>\n</section>\n"
-  },
-  {
-    "id": "b2006-kept",
-    "source": "- item\n  \t1. o\n\ncode\n\n\t  code",
-    "html": "<ul>\n<li>\nitem\n1. o\n</li>\n</ul>\n<p>code</p>\n<p>code</p>\n"
-  },
-  {
-    "id": "b2148-kept",
-    "source": ": term\n\t\t- l\n lazy",
-    "html": "<dl>\n<dt>term\n- l\nlazy</dt>\n<dd>\n</dd>\n</dl>\n"
-  },
-  {
-    "id": "b2294-kept",
-    "source": "  \t- item\n  \t # h\n  code\n  \t\t  code",
-    "html": "<ul>\n<li>\nitem\n# h\ncode\ncode\n</li>\n</ul>\n"
-  },
-  {
-    "id": "b2482-kept",
-    "source": "  \t1. item\n  \t  - l\n  \t    code\n  \t    > q\n  \t    |a|",
-    "html": "<ol>\n<li>\nitem\n- l\ncode\n&gt; q\n|a|\n</li>\n</ol>\n"
-  },
-  {
-    "id": "b2637-kept",
-    "source": " \t- item\n \t    ```\n\n  [^2]: n",
-    "html": "<ul>\n<li>\nitem\n<code></code>\n</li>\n</ul>\n"
-  },
-  {
-    "id": "b2812-kept",
-    "source": " \t[^1]: note\n \t\t1. o\n   1. o\n\n text\n\t\t~~~\n\nsee[^1]",
-    "html": "<p>text\n~~~</p>\n<p>see<a id=\"fnref1\" href=\"#fn1\" role=\"doc-noteref\"><sup>1</sup></a></p>\n<section role=\"doc-endnotes\">\n<hr>\n<ol>\n<li id=\"fn1\">\n<p>note\n1. o\n1. o<a href=\"#fnref1\" role=\"doc-backlink\">↩︎</a></p>\n</li>\n</ol>\n</section>\n"
-  },
-  {
-    "id": "c5-fixed",
-    "source": "> \t\t# h\n > {.c}\n> in\ntail",
-    "html": "<blockquote>\n<h1 id=\"h\">h</h1>\n<p class=\"c\">in\ntail</p>\n</blockquote>\n"
-  },
-  {
-    "id": "c135-fixed",
-    "source": ">  \t# h\n>\t    |a|b|",
-    "html": "<blockquote>\n<h1 id=\"h\">h</h1>\n<table>\n<tr>\n<td>a</td>\n<td>b</td>\n</tr>\n</table>\n</blockquote>\n"
-  },
-  {
-    "id": "c227-fixed",
-    "source": ">\t  + d\n  \t#\n > more text\n",
-    "html": "<blockquote>\n<ul>\n<li>\nd\n</li>\n</ul>\n</blockquote>\n<section id=\"s-1\">\n<h1></h1>\n<blockquote>\n<p>more text</p>\n</blockquote>\n</section>\n"
-  },
-  {
-    "id": "c343-fixed",
-    "source": ">\n  \t- b\n\tmore text\n\t- b\n> \t: term",
-    "html": "<blockquote>\n</blockquote>\n<ul>\n<li>\nb\nmore text\n</li>\n<li>\nb\n</li>\n</ul>\n<blockquote>\n<dl>\n<dt>term</dt>\n<dd>\n</dd>\n</dl>\n</blockquote>\n"
-  },
-  {
-    "id": "c462-fixed",
-    "source": ">\t\t>   \t   [^1]: note\n%%%\n> \tmore text\n",
-    "html": "<blockquote>\n<blockquote>\n</blockquote>\n</blockquote>\n"
-  },
-  {
-    "id": "c589-fixed",
-    "source": "\t - a\n\n\t\tb",
-    "html": "<ul>\n<li>\na\n</li>\n</ul>\n<p>b</p>\n"
-  },
-  {
-    "id": "c725-fixed",
-    "source": "   > > > \t# h\n  > \n > p\nlazy\n",
-    "html": "<blockquote>\n<blockquote>\n<blockquote>\n<h1 id=\"h\">h</h1>\n</blockquote>\n</blockquote>\n<p>p\nlazy</p>\n</blockquote>\n"
-  },
-  {
-    "id": "c878-fixed",
-    "source": "> \t> # h\n  > \n>\tp\nlazy\n",
+    "id": "a1373-fixed",
+    "source": "    > \t  > # h\n > \n\t> p\nlazy",
     "html": "<blockquote>\n<blockquote>\n<h1 id=\"h\">h</h1>\n</blockquote>\n<p>p\nlazy</p>\n</blockquote>\n"
   },
   {
-    "id": "c1007-fixed",
-    "source": "{.foo}\n\t\t: term\n",
-    "html": "<dl class=\"foo\">\n<dt>term</dt>\n<dd>\n</dd>\n</dl>\n"
+    "id": "a1634-same",
+    "source": "1. a\n  x {.y}\n\t\tx {.y}\n \t::: warn",
+    "html": "<ol>\n<li>\na\nx \nx \n::: warn\n</li>\n</ol>\n"
   },
   {
-    "id": "c1123-fixed",
-    "source": ">\t     [r]: /u\n\t## h2\n|a|b|\n",
-    "html": "<blockquote>\n</blockquote>\n<section id=\"h2\">\n<h2>h2</h2>\n<table>\n<tr>\n<td>a</td>\n<td>b</td>\n</tr>\n</table>\n</section>\n"
+    "id": "a1688-fixed",
+    "source": " {.c}\n\n  \t| b |\n\n   \t| b |\n\n    | a |\n\n     ^ cap\n\n \t| b |\n\n  | a |\n\n   \t| b |\n\n  : t",
+    "html": "<table>\n<tr>\n<td>b</td>\n</tr>\n</table>\n<table>\n<tr>\n<td>b</td>\n</tr>\n</table>\n<table>\n<caption>cap</caption>\n<tr>\n<td>a</td>\n</tr>\n</table>\n<table>\n<tr>\n<td>b</td>\n</tr>\n</table>\n<table>\n<tr>\n<td>a</td>\n</tr>\n</table>\n<table>\n<tr>\n<td>b</td>\n</tr>\n</table>\n<dl>\n<dt>t</dt>\n<dd>\n</dd>\n</dl>\n"
   },
   {
-    "id": "c1263-fixed",
-    "source": " > >\t    : t2\n \tmore text\n> \t  \t# h\\\n",
-    "html": "<blockquote>\n<blockquote>\n<dl>\n<dt>t2\nmore text</dt>\n<dd>\n</dd>\n</dl>\n</blockquote>\n<h1 id=\"h\">h<br>\n</h1>\n</blockquote>\n"
+    "id": "a1793-fixed",
+    "source": " \t> hi\n~~~\n",
+    "html": "<blockquote>\n<p>hi</p>\n</blockquote>\n<pre><code></code></pre>\n"
   },
   {
-    "id": "c1386-fixed",
-    "source": "  \t>   > # h\n>  \n>p\nlazy\n",
-    "html": "<blockquote>\n<blockquote>\n<h1 id=\"h\">h</h1>\n</blockquote>\n</blockquote>\n<p>&gt;p\nlazy</p>\n"
+    "id": "a1829-fixed",
+    "source": "\n\t\t1. x\n \t: term\n[^1]: note\n\t\t: t2",
+    "html": "<ol>\n<li>\nx\n</li>\n</ol>\n<dl>\n<dt>term</dt>\n<dd>\n</dd>\n</dl>\n"
   },
   {
-    "id": "c1525-fixed",
-    "source": "> hi\n  \t: d\ntail",
-    "html": "<blockquote>\n<p>hi</p>\n</blockquote>\n<dl>\n<dt>d\ntail</dt>\n<dd>\n</dd>\n</dl>\n"
+    "id": "a1964-fixed",
+    "source": "\t: term\n\n\t  ~~~\n    x\n    y\n    ~~~",
+    "html": "<dl>\n<dt>term</dt>\n<dd>\n<pre><code> x\n y\n</code></pre>\n</dd>\n</dl>\n"
   },
   {
-    "id": "c1645-fixed",
-    "source": "> \t\t> : t2\n  > :::\n>\t    ## h2\n\t\t* * *\n\t> > >     1. x",
-    "html": "<blockquote>\n<blockquote>\n<dl>\n<dt>t2</dt>\n<dd>\n</dd>\n</dl>\n</blockquote>\n<div>\n<h2 id=\"h2\">h2</h2>\n</div>\n</blockquote>\n<hr>\n<blockquote>\n<blockquote>\n<blockquote>\n<ol>\n<li>\nx\n</li>\n</ol>\n</blockquote>\n</blockquote>\n</blockquote>\n"
+    "id": "a1973-fixed",
+    "source": "  \t|a|b|\n   1. x\n",
+    "html": "<table>\n<tr>\n<td>a</td>\n<td>b</td>\n</tr>\n</table>\n<ol>\n<li>\nx\n</li>\n</ol>\n"
   },
   {
-    "id": "c1752-fixed",
-    "source": "    ## h2\n> \t> \t code\n > ``` =html\n\t :::",
-    "html": "<section id=\"h2\">\n<h2>h2</h2>\n<blockquote>\n<blockquote>\n<p>code</p>\n</blockquote>\n</blockquote>\n<div>\n</div>\n</section>\n"
+    "id": "a2110-fixed",
+    "source": ">  > \t\t # h\n\t>  ## h2\n> \t# h\\\n  \t- b\n",
+    "html": "<blockquote>\n<blockquote>\n<h1 id=\"h\">h</h1>\n</blockquote>\n<h2 id=\"h2\">h2</h2>\n<h1 id=\"h-1\">h<br>\n</h1>\n</blockquote>\n<ul>\n<li>\nb\n</li>\n</ul>\n"
   },
   {
-    "id": "c1879-fixed",
-    "source": "> \t |a|b|\n* * *\n> > \t 1. x",
-    "html": "<blockquote>\n<table>\n<tr>\n<td>a</td>\n<td>b</td>\n</tr>\n</table>\n</blockquote>\n<hr>\n<blockquote>\n<blockquote>\n<ol>\n<li>\nx\n</li>\n</ol>\n</blockquote>\n</blockquote>\n"
+    "id": "a2121-fixed",
+    "source": "\t> # h\n> > \n> [r]: url\n> \t  more\n> q",
+    "html": "<blockquote>\n<h1 id=\"h\">h</h1>\n<blockquote>\n</blockquote>\n<p>q</p>\n</blockquote>\n"
   },
   {
-    "id": "c1963-fixed",
-    "source": "\t >\t2) y\n> ",
-    "html": "<blockquote>\n<ol start=\"2\">\n<li>\ny\n</li>\n</ol>\n</blockquote>\n"
+    "id": "a2150-fixed",
+    "source": "  \t- a\n\t >\t\t[^1]: note\n\t\t````\n",
+    "html": "<ul>\n<li>\na\n</li>\n</ul>\n<blockquote>\n</blockquote>\n<pre><code></code></pre>\n"
   },
   {
-    "id": "c2058-fixed",
+    "id": "a2182-fixed",
+    "source": "> \t\t# h\n>\t\t\t~~~\n>\ntail",
+    "html": "<blockquote>\n<h1 id=\"h\">h</h1>\n<pre><code>\n</code></pre>\n</blockquote>\n<p>tail</p>\n"
+  },
+  {
+    "id": "a2283-same",
+    "source": ">>      \t# h\\\n  \t1. x\n  >    x {.y}\n\t\t: t2",
+    "html": "<p>&gt;&gt;      \t# h<br>\n1. x\n&gt;    x \n: t2</p>\n"
+  },
+  {
+    "id": "a2291-same",
+    "source": "\t\tsee[^1]\n\tmore text\n    > \t\t````\n<b>raw</b>\n> \tlazy\n",
+    "html": "<p>see<a id=\"fnref1\" href=\"#fn1\" role=\"doc-noteref\"><sup>1</sup></a>\nmore text\n&gt; \t\t<code>\n&lt;b&gt;raw&lt;/b&gt;\n&gt; \tlazy</code></p>\n<section role=\"doc-endnotes\">\n<hr>\n<ol>\n<li id=\"fn1\">\n<p><a href=\"#fnref1\" role=\"doc-backlink\">↩︎</a></p>\n</li>\n</ol>\n</section>\n"
+  },
+  {
+    "id": "a2320-fixed",
+    "source": ">\n   # h\\\n>\t\t  \t# h",
+    "html": "<blockquote>\n</blockquote>\n<section id=\"h\">\n<h1>h<br>\n</h1>\n<blockquote>\n<h1 id=\"h-1\">h</h1>\n</blockquote>\n</section>\n"
+  },
+  {
+    "id": "a2400-fixed",
+    "source": "## h2\n\t> [^1]: note\n   lazy\n>\t\t\t#nohead",
+    "html": "<section id=\"h2\">\n<h2>h2</h2>\n<blockquote>\n</blockquote>\n</section>\n"
+  },
+  {
+    "id": "a2580-same",
+    "source": "> \t \t* * *\n\t<b>raw</b>\n> >\t {.c\n: t2\n",
+    "html": "<blockquote>\n<hr>\n</blockquote>\n<p>&lt;b&gt;raw&lt;/b&gt;\n&gt; &gt;\t {.c\n: t2</p>\n"
+  },
+  {
+    "id": "a2701-fixed",
+    "source": "\t\t>  > > # h\n> \t\n>\tp\nlazy\n",
+    "html": "<blockquote>\n<blockquote>\n<blockquote>\n<h1 id=\"h\">h</h1>\n</blockquote>\n</blockquote>\n<p>p\nlazy</p>\n</blockquote>\n"
+  },
+  {
+    "id": "a2888-fixed",
+    "source": "  \t> hi\n\t%%%\nx\n",
+    "html": "<blockquote>\n<p>hi\n%%%\nx</p>\n</blockquote>\n"
+  },
+  {
+    "id": "a3074-fixed",
+    "source": "\t: term\n\n\t  ~~~\n\t  x\n    \n    y\n    ~~~",
+    "html": "<dl>\n<dt>term</dt>\n<dd>\n<pre><code>x\n \n y\n</code></pre>\n</dd>\n</dl>\n"
+  },
+  {
+    "id": "a3150-fixed",
+    "source": " > \t\t{.c}\n\t\n    - [ ] task\n\t>   |a|b|",
+    "html": "<blockquote>\n</blockquote>\n<ul class=\"task-list\">\n<li>\n<input disabled=\"\" type=\"checkbox\"/>\ntask\n</li>\n</ul>\n<blockquote>\n<table>\n<tr>\n<td>a</td>\n<td>b</td>\n</tr>\n</table>\n</blockquote>\n"
+  },
+  {
+    "id": "a3168-same",
+    "source": "  \t[r]: /u\n> > >|--|--|",
+    "html": "<blockquote>\n<blockquote>\n<p>&gt;|–|–|</p>\n</blockquote>\n</blockquote>\n"
+  },
+  {
+    "id": "a3169-same",
+    "source": "\t x {.y}\n> 2) y\n",
+    "html": "<p>x \n&gt; 2) y</p>\n"
+  },
+  {
+    "id": "a3188-fixed",
+    "source": " >   \t2) y\n> \t  # h\n \t+ d",
+    "html": "<blockquote>\n<ol start=\"2\">\n<li>\ny\n</li>\n</ol>\n<h1 id=\"h\">h</h1>\n</blockquote>\n<ul>\n<li>\nd\n</li>\n</ul>\n"
+  },
+  {
+    "id": "a3330-same",
+    "source": " >   |a|b|\n> \t\t\t+ d",
+    "html": "<blockquote>\n<table>\n<tr>\n<td>a</td>\n<td>b</td>\n</tr>\n</table>\n<ul>\n<li>\nd\n</li>\n</ul>\n</blockquote>\n"
+  },
+  {
+    "id": "a3362-fixed",
+    "source": ">\t \t: term\n > 2) y\n > \t \t   ```\n{.c}\n",
+    "html": "<blockquote>\n<dl>\n<dt>term</dt>\n<dd>\n</dd>\n</dl>\n<ol start=\"2\">\n<li>\ny\n<code></code>\n</li>\n</ol>\n</blockquote>\n"
+  },
+  {
+    "id": "a3440-fixed",
+    "source": ">\t     - a\n   code\n \n> > >#\n>> > \t * c\n\t\t: t2",
+    "html": "<blockquote>\n<ul>\n<li>\na\ncode\n</li>\n</ul>\n</blockquote>\n<blockquote>\n<blockquote>\n<p>&gt;#\n&gt;&gt; &gt; \t * c</p>\n</blockquote>\n</blockquote>\n<dl>\n<dt>t2</dt>\n<dd>\n</dd>\n</dl>\n"
+  },
+  {
+    "id": "a3640-fixed",
+    "source": "\t\t>     # h\n\t````\n~~~\n    1. x\n",
+    "html": "<blockquote>\n<h1 id=\"h\">h</h1>\n</blockquote>\n<pre><code>~~~\n   1. x\n</code></pre>\n"
+  },
+  {
+    "id": "a3709-same",
+    "source": " 2) y\n   [r]: /u\n  >   \t- b\n>\t- b",
+    "html": "<ol start=\"2\">\n<li>\ny\n[r]: /u\n&gt;   \t- b\n</li>\n</ol>\n<blockquote>\n<ul>\n<li>\nb\n</li>\n</ul>\n</blockquote>\n"
+  },
+  {
+    "id": "a3976-same",
+    "source": "\t\n > >   \tmore text\n>\t\t\tx {.y}\n> \t#nohead",
+    "html": "<blockquote>\n<blockquote>\n<p>more text\nx \n#nohead</p>\n</blockquote>\n</blockquote>\n"
+  },
+  {
+    "id": "a4150-fixed",
+    "source": "\t >  \t ::: warn\n    1. x\n> > \t : t2\n>  >    see[^1]\n  > > * * *",
+    "html": "<blockquote>\n<div class=\"warn\">\n</div>\n</blockquote>\n<ol>\n<li>\nx\n</li>\n</ol>\n<blockquote>\n<blockquote>\n<dl>\n<dt>t2\nsee<a id=\"fnref1\" href=\"#fn1\" role=\"doc-noteref\"><sup>1</sup></a></dt>\n<dd>\n</dd>\n</dl>\n<hr>\n</blockquote>\n</blockquote>\n<section role=\"doc-endnotes\">\n<hr>\n<ol>\n<li id=\"fn1\">\n<p><a href=\"#fnref1\" role=\"doc-backlink\">↩︎</a></p>\n</li>\n</ol>\n</section>\n"
+  },
+  {
+    "id": "a4290-same",
+    "source": "\t \t- a\n\t - b",
+    "html": "<ul>\n<li>\na\n</li>\n<li>\nb\n</li>\n</ul>\n"
+  },
+  {
+    "id": "a4389-same",
+    "source": "> > p\n\t> \n> [r]: url\n>  \tchunk\n> q\n",
+    "html": "<blockquote>\n<blockquote>\n<p>p</p>\n</blockquote>\n<p>q</p>\n</blockquote>\n"
+  },
+  {
+    "id": "a4478-fixed",
+    "source": "\t >   see[^1]\n - [ ] task\n\n  \t``` =html\n\t# h",
+    "html": "<blockquote>\n<p>see<a id=\"fnref1\" href=\"#fn1\" role=\"doc-noteref\"><sup>1</sup></a></p>\n</blockquote>\n<ul class=\"task-list\">\n<li>\n<input disabled=\"\" type=\"checkbox\"/>\n<p>task</p>\n</li>\n</ul>\n<section id=\"h\">\n<h1>h</h1>\n</section>\n<section role=\"doc-endnotes\">\n<hr>\n<ol>\n<li id=\"fn1\">\n<p><a href=\"#fnref1\" role=\"doc-backlink\">↩︎</a></p>\n</li>\n</ol>\n</section>\n"
+  },
+  {
+    "id": "a4537-fixed",
+    "source": "   1. x\n\t>       :::\n",
+    "html": "<ol>\n<li>\nx\n</li>\n</ol>\n<blockquote>\n<div>\n</div>\n</blockquote>\n"
+  },
+  {
+    "id": "a4563-same",
+    "source": "  \t1. x\n  > more text\n+ d",
+    "html": "<ol>\n<li>\nx\n</li>\n</ol>\n<blockquote>\n<p>more text</p>\n</blockquote>\n<ul>\n<li>\nd\n</li>\n</ul>\n"
+  },
+  {
+    "id": "a4751-fixed",
+    "source": "\t2) y\n<b>raw</b>\n  >  \t2) y\n",
+    "html": "<ol start=\"2\">\n<li>\ny\n&lt;b&gt;raw&lt;/b&gt;\n&gt;  \t2) y\n</li>\n</ol>\n"
+  },
+  {
+    "id": "a4770-fixed",
+    "source": "\t\t|a|b|\n>\t\t lazy\n  > \t\ttext",
+    "html": "<table>\n<tr>\n<td>a</td>\n<td>b</td>\n</tr>\n</table>\n<blockquote>\n<p>lazy\ntext</p>\n</blockquote>\n"
+  },
+  {
+    "id": "a4786-fixed",
+    "source": " >  \t# h\n> >   \ttext\n> in\n> t",
+    "html": "<blockquote>\n<h1 id=\"h\">h</h1>\n<blockquote>\n<p>text\nin\nt</p>\n</blockquote>\n</blockquote>\n"
+  },
+  {
+    "id": "a4899-fixed",
+    "source": "\t>    text\n  \t: term\n   - a\n- [ ] task",
+    "html": "<blockquote>\n<p>text</p>\n</blockquote>\n<dl>\n<dt>term</dt>\n<dd>\n</dd>\n</dl>\n<ul>\n<li>\na\n</li>\n</ul>\n<ul class=\"task-list\">\n<li>\n<input disabled=\"\" type=\"checkbox\"/>\ntask\n</li>\n</ul>\n"
+  },
+  {
+    "id": "a4927-fixed",
+    "source": "\t\t > \t> # h\n > \n>  p\nlazy",
+    "html": "<blockquote>\n<blockquote>\n<h1 id=\"h\">h</h1>\n</blockquote>\n<p>p\nlazy</p>\n</blockquote>\n"
+  },
+  {
+    "id": "b306-same",
+    "source": "   - item\n    lazy\n     ```",
+    "html": "<ul>\n<li>\nitem\nlazy\n<code></code>\n</li>\n</ul>\n"
+  },
+  {
+    "id": "b372-fixed",
+    "source": "   - item\n\n  \ttext\n \t: d\n       |a|\n   \t1. o",
+    "html": "<ul>\n<li>\nitem\n</li>\n</ul>\n<p>text\n: d\n|a|\n1. o</p>\n"
+  },
+  {
+    "id": "b378-fixed",
+    "source": "\t : term\n\n\t  - b\n\n\t\ttext\n\t       ```\n    code",
+    "html": "<dl>\n<dt>term</dt>\n<dd>\n<ul>\n<li>\nb\n</li>\n</ul>\n</dd>\n</dl>\n<p>text\n<code>\ncode</code></p>\n"
+  },
+  {
+    "id": "b469-fixed",
+    "source": "  \t: term\n  \t|a|\n\n  \t\ttext",
+    "html": "<dl>\n<dt>term</dt>\n<dd>\n</dd>\n</dl>\n<table>\n<tr>\n<td>a</td>\n</tr>\n</table>\n<p>text</p>\n"
+  },
+  {
+    "id": "b644-fixed",
+    "source": " \t: t\n \t  \ttext\n \t         ~~~\n\n\t - m\n \t # h",
+    "html": "<dl>\n<dt>t\ntext\n~~~</dt>\n<dd>\n</dd>\n</dl>\n<ul>\n<li>\nm\n# h\n</li>\n</ul>\n"
+  },
+  {
+    "id": "b703-fixed",
+    "source": " \t: t\n   - b\n \t\t1. o\n\n \t- m\n\n \t- l",
+    "html": "<dl>\n<dt>t\n- b\n1. o</dt>\n<dd>\n</dd>\n</dl>\n<ul>\n<li>\n<p>m</p>\n</li>\n<li>\n<p>l</p>\n</li>\n</ul>\n"
+  },
+  {
+    "id": "b894-fixed",
+    "source": "\t : term\n\t     # h\n - l\n\n\t  x y\n\t   |a|\n\t       code",
+    "html": "<dl>\n<dt>term\n# h</dt>\n<dd>\n</dd>\n</dl>\n<ul>\n<li>\n<p>l</p>\n<p>x y\n|a|\ncode</p>\n</li>\n</ul>\n"
+  },
+  {
+    "id": "b949-fixed",
+    "source": "\t\t: t\n\t\t  lazy\n\t\t  code\n\t\t     \t- c",
+    "html": "<dl>\n<dt>t\nlazy\ncode\n- c</dt>\n<dd>\n</dd>\n</dl>\n"
+  },
+  {
+    "id": "b1056-fixed",
+    "source": "\t\t: term\n\n\t\t  - l\n\t\t\t- m",
+    "html": "<dl>\n<dt>term</dt>\n<dd>\n<ul>\n<li>\nl\n</li>\n<li>\nm\n</li>\n</ul>\n</dd>\n</dl>\n"
+  },
+  {
+    "id": "b1180-fixed",
+    "source": "\t : term\n  \t# h\n\t       code\n   - b\n\t  \ttext\n\t    \t- c",
+    "html": "<dl>\n<dt>term\n# h\ncode\n- b\ntext\n- c</dt>\n<dd>\n</dd>\n</dl>\n"
+  },
+  {
+    "id": "b1516-same",
+    "source": "    - item\n\n    \tlazy\n\n        code",
+    "html": "<ul>\n<li>\n<p>item</p>\n<p>lazy</p>\n<p>code</p>\n</li>\n</ul>\n"
+  },
+  {
+    "id": "b1649-fixed",
+    "source": "\t\t: term\n\t\t   \t- c\n\t\t       \t- c",
+    "html": "<dl>\n<dt>term\n- c\n- c</dt>\n<dd>\n</dd>\n</dl>\n"
+  },
+  {
+    "id": "b2035-fixed",
+    "source": "\t: t\n\t      1. o",
+    "html": "<dl>\n<dt>t\n1. o</dt>\n<dd>\n</dd>\n</dl>\n"
+  },
+  {
+    "id": "b2121-fixed",
+    "source": "  \t1. item\n  \t    ~~~\n  \t   x y\n  \t> q\n  \ttext\n\n  \t     \t- c",
+    "html": "<ol>\n<li>\nitem\n~~~\nx y\n</li>\n</ol>\n<blockquote>\n<p>q\ntext</p>\n</blockquote>\n<ul>\n<li>\nc\n</li>\n</ul>\n"
+  },
+  {
+    "id": "b2159-same",
+    "source": "   : term\n    |a|\n\n         \ttext\n         |a|",
+    "html": "<dl>\n<dt>term\n|a|</dt>\n<dd>\n<p>text\n|a|</p>\n</dd>\n</dl>\n"
+  },
+  {
+    "id": "b2207-fixed",
+    "source": "\t  : term\n\t         - b\n\t      ~~~\n\n\t        ~~~",
+    "html": "<dl>\n<dt>term\n- b\n~~~</dt>\n<dd>\n<pre><code></code></pre>\n</dd>\n</dl>\n"
+  },
+  {
+    "id": "b2460-fixed",
+    "source": "  \t1. item\n\n  \t      code\n\n\t   x y\n  \t # h\n\n \t# h\n  \t      1. o",
+    "html": "<ol>\n<li>\n<p>item</p>\n<p>code</p>\n<p>x y\n# h</p>\n</li>\n</ol>\n<section id=\"h\">\n<h1>h</h1>\n<ol>\n<li>\no\n</li>\n</ol>\n</section>\n"
+  },
+  {
+    "id": "b2798-fixed",
+    "source": "\t : term\n\n    {.c}\n\t     # h\n\n\t \t- m\n\t       ~~~",
+    "html": "<dl>\n<dt>term</dt>\n<dd>\n<h1 id=\"h\" class=\"c\">h</h1>\n<ul>\n<li>\nm\n~~~\n</li>\n</ul>\n</dd>\n</dl>\n"
+  },
+  {
+    "id": "b2829-fixed",
+    "source": "\t - item\n\t   # h\n\t \t- m\n\t     text\n\n\t > q",
+    "html": "<ul>\n<li>\nitem\n# h\n- m\ntext\n</li>\n</ul>\n<blockquote>\n<p>q</p>\n</blockquote>\n"
+  },
+  {
+    "id": "b2922-fixed",
+    "source": "\t  : t\n\t  \t1. o\n\t    lazy",
+    "html": "<dl>\n<dt>t\n1. o\nlazy</dt>\n<dd>\n</dd>\n</dl>\n"
+  },
+  {
+    "id": "c6-same",
+    "source": ">\t# h\n> \n> [r]: /u\n>  more words\n> q\n",
+    "html": "<blockquote>\n<h1 id=\"h\">h</h1>\n<p>more words\nq</p>\n</blockquote>\n"
+  },
+  {
+    "id": "c44-fixed",
+    "source": ">\t#nohead\n [r]: /u\n::: warn\n  \t\t>   \tsee[^1]\n>\n\t# h",
+    "html": "<blockquote>\n<p>#nohead</p>\n</blockquote>\n<div class=\"warn\">\n<blockquote>\n<p>see<a id=\"fnref1\" href=\"#fn1\" role=\"doc-noteref\"><sup>1</sup></a></p>\n</blockquote>\n<h1 id=\"h\">h</h1>\n</div>\n<section role=\"doc-endnotes\">\n<hr>\n<ol>\n<li id=\"fn1\">\n<p><a href=\"#fnref1\" role=\"doc-backlink\">↩︎</a></p>\n</li>\n</ol>\n</section>\n"
+  },
+  {
+    "id": "c134-fixed",
+    "source": "* * *\n \t1. x\n   see[^1]\n \t* c\n> \t>\t  [^1]: note\n  \t[^1]: note",
+    "html": "<hr>\n<ol>\n<li>\nx\nsee<a id=\"fnref1\" href=\"#fn1\" role=\"doc-noteref\"><sup>1</sup></a>\n</li>\n</ol>\n<ul>\n<li>\nc\n</li>\n</ul>\n<blockquote>\n<blockquote>\n</blockquote>\n</blockquote>\n<section role=\"doc-endnotes\">\n<hr>\n<ol>\n<li id=\"fn1\">\n<p>note<a href=\"#fnref1\" role=\"doc-backlink\">↩︎</a></p>\n</li>\n</ol>\n</section>\n"
+  },
+  {
+    "id": "c179-fixed",
+    "source": "\t>    |a|b|\n {.c}\n",
+    "html": "<blockquote>\n<table>\n<tr>\n<td>a</td>\n<td>b</td>\n</tr>\n</table>\n</blockquote>\n"
+  },
+  {
+    "id": "c265-fixed",
+    "source": " | a |\n\n  {.c}\n\n   | a |\n\n    \t| b |\n\n     {.c}\n\n {.c}\n\n  | a |\n\n\t[^1]: n",
+    "html": "<table>\n<tr>\n<td>a</td>\n</tr>\n</table>\n<table>\n<tr>\n<td>a</td>\n</tr>\n</table>\n<table>\n<tr>\n<td>b</td>\n</tr>\n</table>\n<table>\n<tr>\n<td>a</td>\n</tr>\n</table>\n"
+  },
+  {
+    "id": "c268-fixed",
+    "source": "  \t1. x\n    * * *\n",
+    "html": "<ol>\n<li>\nx\n* * *\n</li>\n</ol>\n"
+  },
+  {
+    "id": "c292-same",
+    "source": "> > \t 2) y\n\t\n> \t\t [r]: /u\n> >  text\n> \t\t    lazy\n> >    {_key=value}",
+    "html": "<blockquote>\n<blockquote>\n<ol start=\"2\">\n<li>\ny\n</li>\n</ol>\n</blockquote>\n</blockquote>\n<blockquote>\n<blockquote>\n<p>text\nlazy\n{_key=value}</p>\n</blockquote>\n</blockquote>\n"
+  },
+  {
+    "id": "c343-fixed",
+    "source": "\t> \t text\n- [ ] task\n>\tmore text\n",
+    "html": "<blockquote>\n<p>text</p>\n</blockquote>\n<ul class=\"task-list\">\n<li>\n<input disabled=\"\" type=\"checkbox\"/>\ntask\n</li>\n</ul>\n<blockquote>\n<p>more text</p>\n</blockquote>\n"
+  },
+  {
+    "id": "c495-fixed",
+    "source": "\n>     2) y\n  ## h2\n\tx {.y}\n\t #\n   ````",
+    "html": "<blockquote>\n<ol start=\"2\">\n<li>\ny\n</li>\n</ol>\n</blockquote>\n<section id=\"h2-x\">\n<h2>h2\nx </h2>\n</section>\n<section id=\"s-1\">\n<h1></h1>\n<pre><code></code></pre>\n</section>\n"
+  },
+  {
+    "id": "c596-fixed",
+    "source": " - a\n\n\tb",
+    "html": "<ul>\n<li>\na\n</li>\n</ul>\n<p>b</p>\n"
+  },
+  {
+    "id": "c635-fixed",
+    "source": "\t> \t # h\n>\t\t text\n>\n> t",
+    "html": "<blockquote>\n<h1 id=\"h-text\">h\ntext</h1>\n<p>t</p>\n</blockquote>\n"
+  },
+  {
+    "id": "c710-fixed",
+    "source": "  \t|a|b|\n |a|b|\n [r]: /u\n>\t\tcode",
+    "html": "<table>\n<tr>\n<td>a</td>\n<td>b</td>\n</tr>\n<tr>\n<td>a</td>\n<td>b</td>\n</tr>\n</table>\n<blockquote>\n<p>code</p>\n</blockquote>\n"
+  },
+  {
+    "id": "c999-same",
+    "source": "[^1]: a\n\n   b\n   c\n\n  ```\n\t   x\n \t```",
+    "html": ""
+  },
+  {
+    "id": "c1354-fixed",
+    "source": "> \t   x {.y}\n> \t:::\n: term\n> \t   : t2\n   - [ ] task",
+    "html": "<blockquote>\n<p>x \n:::</p>\n</blockquote>\n<dl>\n<dt>term</dt>\n<dd>\n</dd>\n</dl>\n<blockquote>\n<dl>\n<dt>t2</dt>\n<dd>\n</dd>\n</dl>\n</blockquote>\n<ul class=\"task-list\">\n<li>\n<input disabled=\"\" type=\"checkbox\"/>\ntask\n</li>\n</ul>\n"
+  },
+  {
+    "id": "c1464-fixed",
+    "source": "- b\n>  >\t\t\t|--|--|\n2) y\n> ",
+    "html": "<ul>\n<li>\nb\n</li>\n</ul>\n<blockquote>\n<blockquote>\n<table>\n</table>\n</blockquote>\n</blockquote>\n<ol start=\"2\">\n<li>\ny\n</li>\n</ol>\n<blockquote>\n</blockquote>\n"
+  },
+  {
+    "id": "c1590-fixed",
+    "source": " >    ## h2\n> \t> > \t\t- a\n   - a\n# h\n> >     text\n> > \t * * *",
+    "html": "<blockquote>\n<h2 id=\"h2\">h2</h2>\n<blockquote>\n<blockquote>\n<ul>\n<li>\na\n</li>\n</ul>\n</blockquote>\n</blockquote>\n</blockquote>\n<ul>\n<li>\na\n</li>\n</ul>\n<section id=\"h\">\n<h1>h</h1>\n<blockquote>\n<blockquote>\n<p>text\n* * *</p>\n</blockquote>\n</blockquote>\n</section>\n"
+  },
+  {
+    "id": "c1694-fixed",
+    "source": " > > ::: warn\n    > \t# h\n> \t[r]: /u\n   : term\n\t see[^1]",
+    "html": "<blockquote>\n<blockquote>\n<div class=\"warn\">\n</div>\n</blockquote>\n<h1 id=\"h\">h</h1>\n</blockquote>\n<dl>\n<dt>term\nsee<a id=\"fnref1\" href=\"#fn1\" role=\"doc-noteref\"><sup>1</sup></a></dt>\n<dd>\n</dd>\n</dl>\n<section role=\"doc-endnotes\">\n<hr>\n<ol>\n<li id=\"fn1\">\n<p><a href=\"#fnref1\" role=\"doc-backlink\">↩︎</a></p>\n</li>\n</ol>\n</section>\n"
+  },
+  {
+    "id": "c1758-fixed",
+    "source": "> >\t\t\t  ````\n \t{#i}\n",
+    "html": "<blockquote>\n<blockquote>\n<pre><code></code></pre>\n</blockquote>\n</blockquote>\n"
+  },
+  {
+    "id": "c1811-fixed",
+    "source": " \t  >   #\n\t   > \tsee[^1]\n text\n[r]: /u\n>\t   ::: warn\n    ## h2",
+    "html": "<blockquote>\n<h1 id=\"see-text\">see<a id=\"fnref1\" href=\"#fn1\" role=\"doc-noteref\"><sup>1</sup></a>\ntext</h1>\n</blockquote>\n<blockquote>\n<div class=\"warn\">\n</div>\n</blockquote>\n<section id=\"h2\">\n<h2>h2</h2>\n</section>\n<section role=\"doc-endnotes\">\n<hr>\n<ol>\n<li id=\"fn1\">\n<p><a href=\"#fnref1\" role=\"doc-backlink\">↩︎</a></p>\n</li>\n</ol>\n</section>\n"
+  },
+  {
+    "id": "c2000-fixed",
     "source": "   |--|--|\n> \t#\n\t> \t\tcode\n   |--|--|",
     "html": "<table>\n</table>\n<blockquote>\n<h1 id=\"code\">code</h1>\n</blockquote>\n<table>\n</table>\n"
   },
   {
-    "id": "c2174-fixed",
-    "source": "  \t>\thi\n  # h\n\n",
-    "html": "<blockquote>\n<p>hi</p>\n</blockquote>\n<section id=\"h\">\n<h1>h</h1>\n</section>\n"
+    "id": "c2166-fixed",
+    "source": "  > >  \t\tsee[^1]\n>  >\t## h2\n>   \t# h\\\n [r]: /u\n \n>    \t```",
+    "html": "<blockquote>\n<blockquote>\n<p>see<a id=\"fnref1\" href=\"#fn1\" role=\"doc-noteref\"><sup>1</sup></a>\n## h2</p>\n</blockquote>\n<h1 id=\"h\">h<br>\n</h1>\n</blockquote>\n<blockquote>\n<pre><code></code></pre>\n</blockquote>\n<section role=\"doc-endnotes\">\n<hr>\n<ol>\n<li id=\"fn1\">\n<p><a href=\"#fnref1\" role=\"doc-backlink\">↩︎</a></p>\n</li>\n</ol>\n</section>\n"
   },
   {
-    "id": "c2308-fixed",
-    "source": "\t>    - [ ] task\n \t: t2\n >\t  \t ```\n \t## h2",
-    "html": "<blockquote>\n<ul class=\"task-list\">\n<li>\n<input disabled=\"\" type=\"checkbox\"/>\ntask\n</li>\n</ul>\n</blockquote>\n<dl>\n<dt>t2</dt>\n<dd>\n</dd>\n</dl>\n<blockquote>\n<pre><code></code></pre>\n</blockquote>\n<section id=\"h2\">\n<h2>h2</h2>\n</section>\n"
+    "id": "c2171-fixed",
+    "source": "\n\t> > >   [r]: /u\n \n>  \t [r]: /u\n",
+    "html": "<blockquote>\n<blockquote>\n<blockquote>\n</blockquote>\n</blockquote>\n</blockquote>\n<blockquote>\n</blockquote>\n"
   },
   {
-    "id": "c2416-fixed",
-    "source": "    > \t\t |a|b|\n>\t+ d\n>\t>  code",
-    "html": "<blockquote>\n<table>\n<tr>\n<td>a</td>\n<td>b</td>\n</tr>\n</table>\n<ul>\n<li>\nd\n</li>\n</ul>\n<blockquote>\n<p>code</p>\n</blockquote>\n</blockquote>\n"
+    "id": "c2255-same",
+    "source": ">   code\n\t- a\n",
+    "html": "<blockquote>\n<p>code</p>\n</blockquote>\n<ul>\n<li>\na\n</li>\n</ul>\n"
   },
   {
-    "id": "c2530-fixed",
-    "source": "> \t  >   see[^1]\n \t|a|b|",
-    "html": "<blockquote>\n<blockquote>\n<p>see<a id=\"fnref1\" href=\"#fn1\" role=\"doc-noteref\"><sup>1</sup></a></p>\n</blockquote>\n</blockquote>\n<table>\n<tr>\n<td>a</td>\n<td>b</td>\n</tr>\n</table>\n<section role=\"doc-endnotes\">\n<hr>\n<ol>\n<li id=\"fn1\">\n<p><a href=\"#fnref1\" role=\"doc-backlink\">↩︎</a></p>\n</li>\n</ol>\n</section>\n"
+    "id": "c2318-fixed",
+    "source": "\t#\n   # h",
+    "html": "<section id=\"h\">\n<h1>h</h1>\n</section>\n"
   },
   {
-    "id": "c2647-fixed",
-    "source": "\t  >  \t\t# h\n \t> \t\t |a|b|\n \tx {.y}\n  >  \t~~~\n   x {.y}\n>  >\t\t\tmore text\n",
-    "html": "<blockquote>\n<h1 id=\"h\">h</h1>\n<table>\n<tr>\n<td>a</td>\n<td>b</td>\n</tr>\n</table>\n</blockquote>\n<p>x \n&gt;  \t~~~\nx \n&gt;  &gt;\t\t\tmore text</p>\n"
+    "id": "c2319-fixed",
+    "source": "2) y\n\t> \t \tsee[^1]\n>    code\n  \t{.c}",
+    "html": "<ol start=\"2\">\n<li>\ny\n&gt; \t \tsee<a id=\"fnref1\" href=\"#fn1\" role=\"doc-noteref\"><sup>1</sup></a>\n</li>\n</ol>\n<blockquote>\n<p>code</p>\n</blockquote>\n<section role=\"doc-endnotes\">\n<hr>\n<ol>\n<li id=\"fn1\">\n<p><a href=\"#fnref1\" role=\"doc-backlink\">↩︎</a></p>\n</li>\n</ol>\n</section>\n"
   },
   {
-    "id": "c2772-fixed",
-    "source": ">\t\t>   \t[r]: /u\n>\t\t # h\n> >  \t+ d",
-    "html": "<blockquote>\n<blockquote>\n</blockquote>\n<h1 id=\"h\">h</h1>\n<blockquote>\n<ul>\n<li>\nd\n</li>\n</ul>\n</blockquote>\n</blockquote>\n"
+    "id": "c2382-fixed",
+    "source": "  \t- [ ] task\n    * c\n   [^1]: note\n>\t>   \t2) y\n  more text\n",
+    "html": "<ul class=\"task-list\">\n<li>\n<input disabled=\"\" type=\"checkbox\"/>\ntask\n* c\n</li>\n</ul>\n<blockquote>\n<blockquote>\n<ol start=\"2\">\n<li>\ny\nmore text\n</li>\n</ol>\n</blockquote>\n</blockquote>\n"
   },
   {
-    "id": "c2863-fixed",
-    "source": " >\t\t> # h\n>  \n> > p\nlazy",
-    "html": "<blockquote>\n<blockquote>\n<h1 id=\"h\">h</h1>\n</blockquote>\n<blockquote>\n<p>p\nlazy</p>\n</blockquote>\n</blockquote>\n"
+    "id": "c2425-fixed",
+    "source": "  \t# h\n\t\n>   \t{#i}\n\t  >   \t |--|--|\n    ````\n",
+    "html": "<section id=\"h\">\n<h1>h</h1>\n<blockquote>\n<table id=\"i\">\n</table>\n</blockquote>\n<pre><code></code></pre>\n</section>\n"
   },
   {
-    "id": "c2955-fixed",
-    "source": " \t> > > \t# h\n>\n  > p\nlazy",
-    "html": "<blockquote>\n<blockquote>\n<blockquote>\n<h1 id=\"h\">h</h1>\n</blockquote>\n</blockquote>\n<p>p\nlazy</p>\n</blockquote>\n"
+    "id": "c2426-fixed",
+    "source": " \t>\thi\n: d\n> y",
+    "html": "<blockquote>\n<p>hi</p>\n</blockquote>\n<dl>\n<dt>d</dt>\n<dd>\n</dd>\n</dl>\n<blockquote>\n<p>y</p>\n</blockquote>\n"
   },
   {
-    "id": "c3059-fixed",
-    "source": "\t\t > hi\n \t- x\n> y",
-    "html": "<blockquote>\n<p>hi</p>\n</blockquote>\n<ul>\n<li>\nx\n</li>\n</ul>\n<blockquote>\n<p>y</p>\n</blockquote>\n"
+    "id": "c2440-fixed",
+    "source": " * c\n#nohead\n\t> 2) y\n  >  \t  \t+ d\n>    more text",
+    "html": "<ul>\n<li>\nc\n#nohead\n</li>\n</ul>\n<blockquote>\n<ol start=\"2\">\n<li>\ny\n+ d\nmore text\n</li>\n</ol>\n</blockquote>\n"
   },
   {
-    "id": "c3142-fixed",
-    "source": " >    * c\n> > \t  |--|--|\n>\n",
-    "html": "<blockquote>\n<ul>\n<li>\nc\n</li>\n</ul>\n<blockquote>\n<table>\n</table>\n</blockquote>\n</blockquote>\n"
-  },
-  {
-    "id": "c3275-fixed",
-    "source": "> \t #\n  ````\n \n  + d\nsee[^1]\n",
-    "html": "<blockquote>\n<h1 id=\"s-1\"></h1>\n</blockquote>\n<pre><code>\n+ d\nsee[^1]\n</code></pre>\n"
-  },
-  {
-    "id": "c3379-fixed",
-    "source": "> \t|a|b|\n |--|--|\n \n",
-    "html": "<blockquote>\n<table>\n<tr>\n<td>a</td>\n<td>b</td>\n</tr>\n</table>\n</blockquote>\n<table>\n</table>\n"
-  },
-  {
-    "id": "c3502-fixed",
-    "source": " > > >       ## h2\n \n\t >     - a\n>\t1. x\n   \t>    - a",
-    "html": "<blockquote>\n<blockquote>\n<blockquote>\n<h2 id=\"h2\">h2</h2>\n</blockquote>\n</blockquote>\n</blockquote>\n<blockquote>\n<ul>\n<li>\na\n</li>\n</ul>\n<ol>\n<li>\nx\n- a\n</li>\n</ol>\n</blockquote>\n"
-  },
-  {
-    "id": "c3644-fixed",
-    "source": "  \t> \t># h\n>  \n> p\nlazy",
-    "html": "<blockquote>\n<p>&gt;# h</p>\n<p>p\nlazy</p>\n</blockquote>\n"
-  },
-  {
-    "id": "c3773-fixed",
-    "source": "\t   > hi\n~~~\n",
-    "html": "<blockquote>\n<p>hi</p>\n</blockquote>\n<pre><code></code></pre>\n"
-  },
-  {
-    "id": "c3897-fixed",
-    "source": " \t- a\n\t\t- b\n\nc",
-    "html": "<ul>\n<li>\na\n</li>\n<li>\nb\n</li>\n</ul>\n<p>c</p>\n"
-  },
-  {
-    "id": "c3994-fixed",
-    "source": "> \t\t# h\\\n [^1]: note\n>\t: term\n\t>   \t1. x\n",
-    "html": "<blockquote>\n<h1 id=\"h\">h<br>\n</h1>\n</blockquote>\n<blockquote>\n<dl>\n<dt>term\n1. x</dt>\n<dd>\n</dd>\n</dl>\n</blockquote>\n"
-  },
-  {
-    "id": "c4118-fixed",
-    "source": " > more text\n[r]: /u\n\t  >    1. x",
-    "html": "<blockquote>\n<p>more text</p>\n</blockquote>\n<blockquote>\n<ol>\n<li>\nx\n</li>\n</ol>\n</blockquote>\n"
-  },
-  {
-    "id": "c4236-fixed",
-    "source": " > >\t [r]: /u\n\t> \t  \t    # h\\\n   ## h2\n",
-    "html": "<blockquote>\n<blockquote>\n</blockquote>\n<h1 id=\"h\">h<br>\n</h1>\n</blockquote>\n<section id=\"h2\">\n<h2>h2</h2>\n</section>\n"
-  },
-  {
-    "id": "c4344-fixed",
-    "source": "  \t>\thi\n\t - x\n",
-    "html": "<blockquote>\n<p>hi</p>\n</blockquote>\n<ul>\n<li>\nx\n</li>\n</ul>\n"
-  },
-  {
-    "id": "c4447-fixed",
-    "source": " \t# h\n  \t+ d",
-    "html": "<section id=\"h\">\n<h1>h</h1>\n<ul>\n<li>\nd\n</li>\n</ul>\n</section>\n"
-  },
-  {
-    "id": "c4560-fixed",
-    "source": " \t> > # h\n>\n>\tp\nlazy",
+    "id": "c2442-fixed",
+    "source": " \t\t>  > # h\n>\t\n>  p\nlazy",
     "html": "<blockquote>\n<blockquote>\n<h1 id=\"h\">h</h1>\n</blockquote>\n<p>p\nlazy</p>\n</blockquote>\n"
   },
   {
-    "id": "c4696-fixed",
-    "source": "\t> > \t\tlazy\n\t\t# h\n>   \t 1. x\n\t\t: term\n>   #\n  > \t\t- [ ] task",
-    "html": "<blockquote>\n<blockquote>\n<p>lazy</p>\n</blockquote>\n</blockquote>\n<section id=\"h\">\n<h1>h</h1>\n<blockquote>\n<ol>\n<li>\nx\n</li>\n</ol>\n</blockquote>\n<dl>\n<dt>term</dt>\n<dd>\n</dd>\n</dl>\n<blockquote>\n<h1 id=\"s-1\"></h1>\n<ul class=\"task-list\">\n<li>\n<input disabled=\"\" type=\"checkbox\"/>\ntask\n</li>\n</ul>\n</blockquote>\n</section>\n"
+    "id": "c2588-fixed",
+    "source": "{.foo}\n\t # h\n",
+    "html": "<section id=\"h\">\n<h1 class=\"foo\">h</h1>\n</section>\n"
   },
   {
-    "id": "c4804-fixed",
-    "source": ">   \t#\n````\n  >  %%%\n >   \t- a\n>[^1]: note\n",
-    "html": "<blockquote>\n<h1 id=\"s-1\"></h1>\n</blockquote>\n<pre><code>  &gt;  %%%\n &gt;   \t- a\n&gt;[^1]: note\n</code></pre>\n"
+    "id": "c2604-fixed",
+    "source": "> >  \t# h\n> \t```\n\ntail\n",
+    "html": "<blockquote>\n<blockquote>\n<h1 id=\"h\">h</h1>\n</blockquote>\n<pre><code></code></pre>\n</blockquote>\n<p>tail</p>\n"
   },
   {
-    "id": "c4942-fixed",
-    "source": "> >     |--|--|\n   :::\n\t\t#\n>\t- a",
-    "html": "<blockquote>\n<blockquote>\n<table>\n</table>\n</blockquote>\n</blockquote>\n<div>\n<h1 id=\"s-1\"></h1>\n<blockquote>\n<ul>\n<li>\na\n</li>\n</ul>\n</blockquote>\n</div>\n"
+    "id": "c2665-fixed",
+    "source": ">    |a|b|\n\t> >    1. x\n> more text\n > * * *\n> \t>  2) y",
+    "html": "<blockquote>\n<table>\n<tr>\n<td>a</td>\n<td>b</td>\n</tr>\n</table>\n<blockquote>\n<ol>\n<li>\nx\nmore text\n</li>\n</ol>\n</blockquote>\n<hr>\n<blockquote>\n<ol start=\"2\">\n<li>\ny\n</li>\n</ol>\n</blockquote>\n</blockquote>\n"
   },
   {
-    "id": "c5116-fixed",
-    "source": "\t\t- a\n \t- b\n\n\t\tc",
-    "html": "<ul>\n<li>\na\n</li>\n<li>\nb\n</li>\n</ul>\n<p>c</p>\n"
+    "id": "c2752-fixed",
+    "source": "\t\t>\t>\t# h\n>\t\n>\tp\nlazy\n",
+    "html": "<blockquote>\n<blockquote>\n<h1 id=\"h\">h</h1>\n</blockquote>\n<p>p\nlazy</p>\n</blockquote>\n"
   },
   {
-    "id": "c5231-fixed",
-    "source": " \t: t2\n\n>\t> \t~~~\n \t1. x\n  \t >  \t+ d",
-    "html": "<dl>\n<dt>t2</dt>\n<dd>\n</dd>\n</dl>\n<blockquote>\n<blockquote>\n<pre><code></code></pre>\n</blockquote>\n</blockquote>\n<ol>\n<li>\nx\n&gt;  \t+ d\n</li>\n</ol>\n"
+    "id": "c2817-fixed",
+    "source": "> \t  \t\t <b>raw</b>\n \t >   ```\n\t\t::: warn\n> \t> \t    * c\n# h\\\n",
+    "html": "<blockquote>\n<p>&lt;b&gt;raw&lt;/b&gt;\n<code></code></p>\n</blockquote>\n<div class=\"warn\">\n<blockquote>\n<blockquote>\n<ul>\n<li>\nc\n</li>\n</ul>\n</blockquote>\n</blockquote>\n<h1 id=\"h\">h<br>\n</h1>\n</div>\n"
   },
   {
-    "id": "c5347-fixed",
-    "source": "* c\n> \n> \t: t2\n    1. x\n> \t>\t  more text\n  >   ## h2\n",
-    "html": "<ul>\n<li>\nc\n</li>\n</ul>\n<blockquote>\n<dl>\n<dt>t2</dt>\n<dd>\n</dd>\n</dl>\n</blockquote>\n<ol>\n<li>\nx\n</li>\n</ol>\n<blockquote>\n<blockquote>\n<p>more text</p>\n</blockquote>\n<h2 id=\"h2\">h2</h2>\n</blockquote>\n"
+    "id": "c3034-same",
+    "source": "   1. x\n>  \t[^1]: note\n  : term\n  >    more text",
+    "html": "<ol>\n<li>\nx\n</li>\n</ol>\n<blockquote>\n</blockquote>\n<dl>\n<dt>term</dt>\n<dd>\n</dd>\n</dl>\n<blockquote>\n<p>more text</p>\n</blockquote>\n"
   },
   {
-    "id": "c5452-fixed",
-    "source": ">   \t# h\n>\t {.c}\n\n```",
+    "id": "c3135-fixed",
+    "source": " | a |\n\n  {.c}\n\n   {.c}\n\n    \t| b |\n\n     ^ cap\n\n ^ cap\n\n  {.c}\n\n   {.c}\n\npara",
+    "html": "<table>\n<tr>\n<td>a</td>\n</tr>\n</table>\n<table>\n<caption>cap</caption>\n<tr>\n<td>b</td>\n</tr>\n</table>\n<p>para</p>\n"
+  },
+  {
+    "id": "c3404-fixed",
+    "source": ">\t\t# h\n> \t{.c}\n>\n```",
     "html": "<blockquote>\n<h1 id=\"h\">h</h1>\n</blockquote>\n<pre><code></code></pre>\n"
   },
   {
-    "id": "c5586-fixed",
-    "source": " > > > \t: t2\n  1. x",
-    "html": "<blockquote>\n<blockquote>\n<blockquote>\n<dl>\n<dt>t2</dt>\n<dd>\n</dd>\n</dl>\n</blockquote>\n</blockquote>\n</blockquote>\n<ol>\n<li>\nx\n</li>\n</ol>\n"
+    "id": "c3561-same",
+    "source": "    > >   > # h\n>\n>p\nlazy\n",
+    "html": "<blockquote>\n<blockquote>\n<blockquote>\n<h1 id=\"h\">h</h1>\n</blockquote>\n</blockquote>\n</blockquote>\n<p>&gt;p\nlazy</p>\n"
   },
   {
-    "id": "c5704-fixed",
-    "source": "\t 2) y\n> \t1. x\n  \t|a|b|\n\t2) y",
-    "html": "<ol start=\"2\">\n<li>\ny\n</li>\n</ol>\n<blockquote>\n<ol>\n<li>\nx\n</li>\n</ol>\n</blockquote>\n<table>\n<tr>\n<td>a</td>\n<td>b</td>\n</tr>\n</table>\n<ol start=\"2\">\n<li>\ny\n</li>\n</ol>\n"
+    "id": "c3590-fixed",
+    "source": ">\t \t<b>raw</b>\n\t |--|--|",
+    "html": "<blockquote>\n<p>&lt;b&gt;raw&lt;/b&gt;</p>\n</blockquote>\n<table>\n</table>\n"
   },
   {
-    "id": "c5841-fixed",
-    "source": "  \t>  hi\n %%%\ntail",
-    "html": "<blockquote>\n<p>hi\n%%%\ntail</p>\n</blockquote>\n"
+    "id": "c3699-fixed",
+    "source": "\t\t\t- a\n   \t- b",
+    "html": "<ul>\n<li>\na\n- b\n</li>\n</ul>\n"
   },
   {
-    "id": "c0-kept",
-    "source": "> > * c\n  \t1. x",
-    "html": "<blockquote>\n<blockquote>\n<ul>\n<li>\nc\n</li>\n</ul>\n</blockquote>\n</blockquote>\n<ol>\n<li>\nx\n</li>\n</ol>\n"
+    "id": "c3715-fixed",
+    "source": " \n\t> \t :::\n\t # h",
+    "html": "<blockquote>\n<div>\n</div>\n</blockquote>\n<section id=\"h\">\n<h1>h</h1>\n</section>\n"
   },
   {
-    "id": "c292-kept",
-    "source": "   >\thi\n\t %%%\nx\n",
-    "html": "<blockquote>\n<p>hi\n%%%\nx</p>\n</blockquote>\n"
+    "id": "c3758-fixed",
+    "source": "  \t>\t    {.c\n  + d",
+    "html": "<blockquote>\n<p>{.c</p>\n</blockquote>\n<ul>\n<li>\nd\n</li>\n</ul>\n"
   },
   {
-    "id": "c549-kept",
-    "source": "[^1]: a\n\nb\n\t   c\n\n   ```\n  x\n ```",
-    "html": "<p>b\nc</p>\n<pre><code>x\n</code></pre>\n"
+    "id": "c4016-fixed",
+    "source": " > >  - a\n> \t> >   \t# h\n>  \t  #\n  >     ~~~",
+    "html": "<blockquote>\n<blockquote>\n<ul>\n<li>\na\n</li>\n</ul>\n<blockquote>\n<h1 id=\"h\">h</h1>\n</blockquote>\n</blockquote>\n<h1 id=\"s-1\"></h1>\n<pre><code></code></pre>\n</blockquote>\n"
   },
   {
-    "id": "c846-kept",
-    "source": "> \t\t\tmore text\n\t\t#nohead\n",
-    "html": "<blockquote>\n<p>more text\n#nohead</p>\n</blockquote>\n"
+    "id": "c4040-same",
+    "source": "[^1]: a\n\t\t[r]: /u\n\t\t# h\n\t # h",
+    "html": ""
   },
   {
-    "id": "c1157-kept",
-    "source": "see[^1]\n  >    # h\\\n \tcode\n>   - [ ] task\n> \t\t     1. x\n   \t>   |a|b|",
-    "html": "<p>see<a id=\"fnref1\" href=\"#fn1\" role=\"doc-noteref\"><sup>1</sup></a>\n&gt;    # h<br>\ncode\n&gt;   - [ ] task\n&gt; \t\t     1. x\n&gt;   |a|b|</p>\n<section role=\"doc-endnotes\">\n<hr>\n<ol>\n<li id=\"fn1\">\n<p><a href=\"#fnref1\" role=\"doc-backlink\">↩︎</a></p>\n</li>\n</ol>\n</section>\n"
+    "id": "c4052-fixed",
+    "source": "{.foo}\n\t > q",
+    "html": "<blockquote class=\"foo\">\n<p>q</p>\n</blockquote>\n"
   },
   {
-    "id": "c1442-kept",
-    "source": ">\t# h\n>%%%\n>\n> t",
-    "html": "<blockquote>\n<h1 id=\"h\">h\n&gt;%%%</h1>\n<p>t</p>\n</blockquote>\n"
+    "id": "c4195-fixed",
+    "source": "  2) y\n\t\tmore text\n\t> >\t## h2\n  \t## h2\n: t2\n",
+    "html": "<ol start=\"2\">\n<li>\ny\nmore text\n</li>\n</ol>\n<blockquote>\n<blockquote>\n<h2 id=\"h2\">h2</h2>\n</blockquote>\n</blockquote>\n<section id=\"h2-1\">\n<h2>h2</h2>\n<dl>\n<dt>t2</dt>\n<dd>\n</dd>\n</dl>\n</section>\n"
   },
   {
-    "id": "c1739-kept",
-    "source": "> > >\t``` =html\n> \t#nohead\n %%%\n\t>\t\t#\n > \t\t- a\n>  > \t\t# h\\",
-    "html": "<blockquote>\n<blockquote>\n<blockquote>\n</blockquote>\n</blockquote>\n<p>#nohead\n%%%\n#\n- a\n&gt; \t\t# h<br>\n</p>\n</blockquote>\n"
+    "id": "c4389-fixed",
+    "source": "   > \t   #\n   [r]: /u\n\t> |a|b|",
+    "html": "<blockquote>\n<h1 id=\"s-1\"></h1>\n</blockquote>\n<blockquote>\n<table>\n<tr>\n<td>a</td>\n<td>b</td>\n</tr>\n</table>\n</blockquote>\n"
   },
   {
-    "id": "c2060-kept",
-    "source": "[^1]: a\n\n\t\tb\n\t   c\n\n```\n\t   x\n\t\t```\n",
-    "html": "<pre><code>\t   x\n</code></pre>\n"
+    "id": "c4404-fixed",
+    "source": ">\t# h\n>\t    ~~~\noutside\n> t\n",
+    "html": "<blockquote>\n<h1 id=\"h\">h</h1>\n<pre><code></code></pre>\n</blockquote>\n<p>outside\n&gt; t</p>\n"
   },
   {
-    "id": "c2347-kept",
-    "source": "  ```\n\t\t>  \t{_key=value}\n \t# h\\\n>  \t\t# h\\\n   - b\n>\t   ````\n",
-    "html": "<pre><code>&gt;  \t{_key=value}\n# h\\\n&gt;  \t\t# h\\\n - b\n&gt;\t   ````\n</code></pre>\n"
+    "id": "c4521-fixed",
+    "source": "\t\t{#i}\n> \t* * *\n* * *\n> ",
+    "html": "<blockquote id=\"i\">\n<hr>\n</blockquote>\n<hr>\n<blockquote>\n</blockquote>\n"
   },
   {
-    "id": "c2646-kept",
-    "source": " \tcode\n   #nohead\n\tlazy\n> \t```\n>     :::\n> \t \t````",
-    "html": "<p>code\n#nohead\nlazy\n&gt; \t<code>\n&gt;     :::\n&gt; \t \t````</code></p>\n"
+    "id": "c4608-same",
+    "source": ": term\n\n\tdef\n- l\n  - m\n\nafter\n",
+    "html": "<dl>\n<dt>term</dt>\n<dd>\n<p>def</p>\n</dd>\n</dl>\n<ul>\n<li>\nl\n- m\n</li>\n</ul>\n<p>after</p>\n"
   },
   {
-    "id": "c2948-kept",
-    "source": "\t+ d\n> \t\t   - a\n  \t+ d\n : term\n  ````\n>    1. x",
-    "html": "<ul>\n<li>\nd\n</li>\n</ul>\n<blockquote>\n<ul>\n<li>\na\n</li>\n</ul>\n</blockquote>\n<ul>\n<li>\nd\n</li>\n</ul>\n<dl>\n<dt>term\n<code></code></dt>\n<dd>\n</dd>\n</dl>\n<blockquote>\n<ol>\n<li>\nx\n</li>\n</ol>\n</blockquote>\n"
+    "id": "c4616-same",
+    "source": "[^1]: a\n\n\t\tb\n  c\n\n  \t```\n  x\n  \t```\n",
+    "html": ""
   },
   {
-    "id": "c3292-kept",
-    "source": "\t- a\n\n\t\tb",
-    "html": "<ul>\n<li>\n<p>a</p>\n<p>b</p>\n</li>\n</ul>\n"
+    "id": "c4692-fixed",
+    "source": " \t  > hi\n# h\n> y\n",
+    "html": "<blockquote>\n<p>hi</p>\n</blockquote>\n<section id=\"h\">\n<h1>h</h1>\n<blockquote>\n<p>y</p>\n</blockquote>\n</section>\n"
   },
   {
-    "id": "c3603-kept",
-    "source": "  \t- a\n\n   b",
-    "html": "<ul>\n<li>\na\n</li>\n</ul>\n<p>b</p>\n"
+    "id": "c4707-fixed",
+    "source": "\t> # h\n>\t {.c}\n\n```",
+    "html": "<blockquote>\n<h1 id=\"h\">h</h1>\n</blockquote>\n<pre><code></code></pre>\n"
   },
   {
-    "id": "c3912-kept",
-    "source": "[^1]: a\n\nb\n  \t  c\n\n  \t```\n  x\n```",
-    "html": "<p>b\nc</p>\n<pre><code>x\n</code></pre>\n"
+    "id": "c4743-fixed",
+    "source": " \t| b |\n\n  {.c}\n\n   | a |\n\n    {.c}\n\npara",
+    "html": "<table>\n<tr>\n<td>b</td>\n</tr>\n</table>\n<table>\n<tr>\n<td>a</td>\n</tr>\n</table>\n<p>para</p>\n"
   },
   {
-    "id": "c4201-kept",
-    "source": "[^1]: a\n\n\tb\n  c\n\n```\n  \t  x\n \t```",
-    "html": "<pre><code>  \t  x\n</code></pre>\n"
+    "id": "c4817-fixed",
+    "source": "\t>  text\n> \t    : term\n",
+    "html": "<blockquote>\n<p>text\n: term</p>\n</blockquote>\n"
   },
   {
-    "id": "c4503-kept",
-    "source": "\t\ttext\n   > \t~~~\n+ d",
-    "html": "<p>text\n&gt; \t~~~\n+ d</p>\n"
+    "id": "c4830-fixed",
+    "source": " \t> > hi\n   # h\nx",
+    "html": "<blockquote>\n<blockquote>\n<p>hi</p>\n</blockquote>\n</blockquote>\n<section id=\"h-x\">\n<h1>h\nx</h1>\n</section>\n"
   },
   {
-    "id": "c4808-kept",
-    "source": "- a\n\t\t[r]: /u\ntext\n ",
-    "html": "<ul>\n<li>\na\n[r]: /u\ntext\n</li>\n</ul>\n"
+    "id": "c4861-fixed",
+    "source": " \t- a\n   - b\n\n c",
+    "html": "<ul>\n<li>\na\n- b\n</li>\n</ul>\n<p>c</p>\n"
   },
   {
-    "id": "c5058-kept",
-    "source": "    > >  # h\n>\t\n> p\nlazy",
-    "html": "<blockquote>\n<blockquote>\n<h1 id=\"h\">h</h1>\n</blockquote>\n<p>p\nlazy</p>\n</blockquote>\n"
+    "id": "c4943-fixed",
+    "source": "\t\t\t- a\n    \t- b",
+    "html": "<ul>\n<li>\na\n- b\n</li>\n</ul>\n"
   },
   {
-    "id": "c5337-kept",
-    "source": ": a\n- [ ] task\n\t\t````\n  \t* * *",
-    "html": "<dl>\n<dt>a</dt>\n<dd>\n</dd>\n</dl>\n<ul class=\"task-list\">\n<li>\n<input disabled=\"\" type=\"checkbox\"/>\ntask\n<code>\n* * *</code>\n</li>\n</ul>\n"
+    "id": "c5039-same",
+    "source": "> - a\n  > \n> [r]: /u\n>    more\nlazy",
+    "html": "<blockquote>\n<ul>\n<li>\na\n</li>\n</ul>\n</blockquote>\n<p>lazy</p>\n"
   },
   {
-    "id": "c5642-kept",
-    "source": "- a\n\t#\n* c\n \tsee[^1]",
-    "html": "<ul>\n<li>\na\n#\n</li>\n</ul>\n<ul>\n<li>\nc\nsee<a id=\"fnref1\" href=\"#fn1\" role=\"doc-noteref\"><sup>1</sup></a>\n</li>\n</ul>\n<section role=\"doc-endnotes\">\n<hr>\n<ol>\n<li id=\"fn1\">\n<p><a href=\"#fnref1\" role=\"doc-backlink\">↩︎</a></p>\n</li>\n</ol>\n</section>\n"
+    "id": "c5070-same",
+    "source": ": term\n\ndef\n  - l\n      - m\n\nafter\n",
+    "html": "<dl>\n<dt>term</dt>\n<dd>\n</dd>\n</dl>\n<p>def\n- l\n- m</p>\n<p>after</p>\n"
+  },
+  {
+    "id": "c5171-fixed",
+    "source": " |--|--|\n\t>    + d\n    text\n    |--|--|\n\t |--|--|",
+    "html": "<table>\n</table>\n<blockquote>\n<ul>\n<li>\nd\ntext\n</li>\n</ul>\n</blockquote>\n<table>\n</table>\n"
+  },
+  {
+    "id": "c5200-fixed",
+    "source": "[r]: /u\n\t## h2",
+    "html": "<section id=\"h2\">\n<h2>h2</h2>\n</section>\n"
+  },
+  {
+    "id": "c5224-fixed",
+    "source": " {.c}\n\n  \t| b |\n\n   | a |\n\n    {.c}\n\n\t[^1]: n",
+    "html": "<table>\n<tr>\n<td>b</td>\n</tr>\n</table>\n<table>\n<tr>\n<td>a</td>\n</tr>\n</table>\n"
+  },
+  {
+    "id": "c5248-same",
+    "source": "     > ``` =html\n> > \t lazy\n",
+    "html": "<blockquote>\n> \t lazy\n</blockquote>\n"
+  },
+  {
+    "id": "c5355-fixed",
+    "source": "\t\t\t> ># h\n> \t\n> > p\nlazy",
+    "html": "<blockquote>\n<p>&gt;# h</p>\n<blockquote>\n<p>p\nlazy</p>\n</blockquote>\n</blockquote>\n"
+  },
+  {
+    "id": "c5595-fixed",
+    "source": " \t> >   * c\n  \t- a\n  > #\n\t\t: term\n",
+    "html": "<blockquote>\n<blockquote>\n<ul>\n<li>\nc\n</li>\n</ul>\n</blockquote>\n</blockquote>\n<ul>\n<li>\na\n</li>\n</ul>\n<blockquote>\n<h1 id=\"s-1\"></h1>\n</blockquote>\n<dl>\n<dt>term</dt>\n<dd>\n</dd>\n</dl>\n"
+  },
+  {
+    "id": "c5644-fixed",
+    "source": "\t #\n\t>    * c\n text\n  \t```\n\t > \t\t``` =html\n\t\t: t2\n",
+    "html": "<section id=\"s-1\">\n<h1></h1>\n<blockquote>\n<ul>\n<li>\nc\ntext\n</li>\n</ul>\n</blockquote>\n<pre><code>&gt; \t\t``` =html\n: t2\n</code></pre>\n</section>\n"
+  },
+  {
+    "id": "c5761-fixed",
+    "source": "  \t- b\n>  \t ::: warn\n\t|a|b|\n> > > \t  \tcode\n >    <b>raw</b>\n>     %%%",
+    "html": "<ul>\n<li>\nb\n</li>\n</ul>\n<blockquote>\n<div class=\"warn\">\n</div>\n</blockquote>\n<table>\n<tr>\n<td>a</td>\n<td>b</td>\n</tr>\n</table>\n<blockquote>\n<blockquote>\n<blockquote>\n<p>code\n&lt;b&gt;raw&lt;/b&gt;\n%%%</p>\n</blockquote>\n</blockquote>\n</blockquote>\n"
+  },
+  {
+    "id": "e117-fixed",
+    "source": "{.foo}\n- x\n\t\t  y\n\n\t\t: t\nafter\n",
+    "html": "<ul class=\"foo\">\n<li>\nx\ny\n<dl>\n<dt>t\nafter</dt>\n<dd>\n</dd>\n</dl>\n</li>\n</ul>\n"
+  },
+  {
+    "id": "e118-fixed",
+    "source": "-\n{.c}\n\t\t{.c}\nz\n",
+    "html": "<ul>\n<li>\n</li>\n</ul>\n<p class=\"c c\">z</p>\n"
+  },
+  {
+    "id": "e284-fixed",
+    "source": "-\n # h\n\t\t# h\n z\n",
+    "html": "<ul>\n<li>\n<h1 id=\"h-h-z\">h\nh\nz</h1>\n</li>\n</ul>\n"
+  },
+  {
+    "id": "e464-same",
+    "source": "-\n  # h\n   # h\n  z\n",
+    "html": "<ul>\n<li>\n<h1 id=\"h-h-z\">h\nh\nz</h1>\n</li>\n</ul>\n"
+  },
+  {
+    "id": "e495-fixed",
+    "source": "{.foo}\n\t- x\n  y\n\n\t: t\nafter\n",
+    "html": "<ul class=\"foo\">\n<li>\nx\ny\n</li>\n</ul>\n<dl>\n<dt>t\nafter</dt>\n<dd>\n</dd>\n</dl>\n"
+  },
+  {
+    "id": "e501-fixed",
+    "source": "{.foo}\n\t- x\n  y\n\n\t# h\nafter\n",
+    "html": "<ul class=\"foo\">\n<li>\nx\ny\n</li>\n</ul>\n<section id=\"h-after\">\n<h1>h\nafter</h1>\n</section>\n"
+  },
+  {
+    "id": "e661-fixed",
+    "source": "{.foo}\n \t- x\n  y\n\n \t| a |\nafter\n",
+    "html": "<ul class=\"foo\">\n<li>\nx\ny\n</li>\n</ul>\n<table>\n<tr>\n<td>a</td>\n</tr>\n</table>\n<p>after</p>\n"
+  },
+  {
+    "id": "e722-same",
+    "source": "-\n \t~~~\n \t x\n \t~~~\n",
+    "html": "<ul>\n<li>\n<pre><code> x\n</code></pre>\n</li>\n</ul>\n"
+  },
+  {
+    "id": "e788-same",
+    "source": "-\n \t# h\n   # h\n \tz\n",
+    "html": "<ul>\n<li>\n<h1 id=\"h-h-z\">h\nh\nz</h1>\n</li>\n</ul>\n"
+  },
+  {
+    "id": "e985-fixed",
+    "source": "{.foo}\n\t\t- x\n  y\n\n\t\t| a |\nafter\n",
+    "html": "<ul class=\"foo\">\n<li>\nx\ny\n</li>\n</ul>\n<table>\n<tr>\n<td>a</td>\n</tr>\n</table>\n<p>after</p>\n"
+  },
+  {
+    "id": "e992-fixed",
+    "source": "-\n\t\t~~~\n  x\n\t\t~~~\n",
+    "html": "<ul>\n<li>\n<pre><code>x\n</code></pre>\n</li>\n</ul>\n"
+  },
+  {
+    "id": "e1046-fixed",
+    "source": "-\n\t\t~~~\n \t x\n\t\t~~~\n",
+    "html": "<ul>\n<li>\n<pre><code> x\n</code></pre>\n</li>\n</ul>\n"
+  },
+  {
+    "id": "e1050-fixed",
+    "source": "-\n\t\t``` \n \t``` \n\t\tz\n",
+    "html": "<ul>\n<li>\n<pre><code></code></pre>\nz\n</li>\n</ul>\n"
+  },
+  {
+    "id": "e1080-fixed",
+    "source": "-\n\t\t- a\n\t\t- a\n\t\tz\n",
+    "html": "<ul>\n<li>\n<ul>\n<li>\na\n</li>\n<li>\na\nz\n</li>\n</ul>\n</li>\n</ul>\n"
+  },
+  {
+    "id": "e1085-fixed",
+    "source": "{.foo}\n\t\t- x\n\t\t  y\n\n\t\t\t\t> q\nafter\n",
+    "html": "<ul class=\"foo\">\n<li>\n<p>x\ny</p>\n<blockquote>\n<p>q\nafter</p>\n</blockquote>\n</li>\n</ul>\n"
+  },
+  {
+    "id": "e1093-fixed",
+    "source": "{.foo}\n\t\t- x\n\t\t  y\n\n\t\t\t\t| a |\nafter\n",
+    "html": "<ul class=\"foo\">\n<li>\n<p>x\ny</p>\n<table>\n<tr>\n<td>a</td>\n</tr>\n</table>\n</li>\n</ul>\n<p>after</p>\n"
+  },
+  {
+    "id": "e1110-fixed",
+    "source": "-\n\t\t| a |\n   | a |\n\t\tz\n",
+    "html": "<ul>\n<li>\n<table>\n<tr>\n<td>a</td>\n</tr>\n<tr>\n<td>a</td>\n</tr>\n</table>\nz\n</li>\n</ul>\n"
+  },
+  {
+    "id": "e1118-fixed",
+    "source": "-\n\t\t~~~\n\t   x\n\t\t~~~\n",
+    "html": "<ul>\n<li>\n<pre><code>  x\n</code></pre>\n</li>\n</ul>\n"
+  },
+  {
+    "id": "e1276-same",
+    "source": "-\n   text\n   text\n   z\n",
+    "html": "<ul>\n<li>\ntext\ntext\nz\n</li>\n</ul>\n"
+  },
+  {
+    "id": "e1389-same",
+    "source": "{.foo}\n\t  - x\n\t   y\n\n\t  \t ~~~\nafter\n",
+    "html": "<ul class=\"foo\">\n<li>\n<p>x\ny</p>\n<pre><code></code></pre>\n</li>\n</ul>\n<p>after</p>\n"
+  },
+  {
+    "id": "e1890-fixed",
+    "source": "1.\n  - a\n\t\t- a\n  z\n",
+    "html": "<ol>\n<li>\n<ul>\n<li>\na\n</li>\n<li>\na\nz\n</li>\n</ul>\n</li>\n</ol>\n"
+  },
+  {
+    "id": "e1955-fixed",
+    "source": "{.foo}\n\t1. x\n  y\n\n\t{.c}\nafter\n",
+    "html": "<ol class=\"foo\">\n<li>\nx\ny\n</li>\n</ol>\n<p class=\"c\">after</p>\n"
+  },
+  {
+    "id": "e2003-same",
+    "source": "{.foo}\n\t1. x\n\t  y\n\n\t\t> q\nafter\n",
+    "html": "<ol class=\"foo\">\n<li>\n<p>x\ny</p>\n<blockquote>\n<p>q\nafter</p>\n</blockquote>\n</li>\n</ol>\n"
+  },
+  {
+    "id": "e2316-same",
+    "source": "1.\n\t | a |\n  | a |\n\t z\n",
+    "html": "<ol>\n<li>\n<table>\n<tr>\n<td>a</td>\n</tr>\n<tr>\n<td>a</td>\n</tr>\n</table>\nz\n</li>\n</ol>\n"
+  },
+  {
+    "id": "e2352-same",
+    "source": "1.\n\t | a |\n \t| a |\n\t z\n",
+    "html": "<ol>\n<li>\n<table>\n<tr>\n<td>a</td>\n</tr>\n<tr>\n<td>a</td>\n</tr>\n</table>\nz\n</li>\n</ol>\n"
+  },
+  {
+    "id": "e2430-fixed",
+    "source": "1.\n\t\t- a\n- a\n\t\tz\n",
+    "html": "<ol>\n<li>\n<ul>\n<li>\na\n</li>\n</ul>\n</li>\n</ol>\n<ul>\n<li>\na\nz\n</li>\n</ul>\n"
+  },
+  {
+    "id": "e2434-fixed",
+    "source": "1.\n\t\t> q\n> q\n\t\tz\n",
+    "html": "<ol>\n<li>\n<blockquote>\n<p>q</p>\n</blockquote>\n</li>\n</ol>\n<blockquote>\n<p>q\nz</p>\n</blockquote>\n"
+  },
+  {
+    "id": "e2520-fixed",
+    "source": "1.\n\t\t- a\n\t - a\n\t\tz\n",
+    "html": "<ol>\n<li>\n<ul>\n<li>\na\n</li>\n<li>\na\nz\n</li>\n</ul>\n</li>\n</ol>\n"
+  },
+  {
+    "id": "e2558-fixed",
+    "source": "1.\n\t\t~~~\n    x\n\t\t~~~\n",
+    "html": "<ol>\n<li>\n<pre><code>  x\n</code></pre>\n</li>\n</ol>\n"
+  },
+  {
+    "id": "e2738-fixed",
+    "source": "1.\n   ~~~\n\t   x\n   ~~~\n",
+    "html": "<ol>\n<li>\n<pre><code> x\n</code></pre>\n</li>\n</ol>\n"
+  },
+  {
+    "id": "e2740-same",
+    "source": "1.\n   > q\n\t  > q\n   z\n",
+    "html": "<ol>\n<li>\n<blockquote>\n<p>q\nq\nz</p>\n</blockquote>\n</li>\n</ol>\n"
+  },
+  {
+    "id": "e2984-fixed",
+    "source": ":\n# h\n\t# h\nz\n",
+    "html": "<dl>\n<dt></dt>\n<dd>\n</dd>\n</dl>\n<section id=\"h-h-z\">\n<h1>h\nh\nz</h1>\n</section>\n"
+  },
+  {
+    "id": "e2990-same",
+    "source": ":\n~~~\n \t x\n~~~\n",
+    "html": "<dl>\n<dt></dt>\n<dd>\n</dd>\n</dl>\n<pre><code> \t x\n</code></pre>\n"
+  },
+  {
+    "id": "e2997-fixed",
+    "source": "{.foo}\n: x\n \t  y\n\n \t: t\nafter\n",
+    "html": "<dl class=\"foo\">\n<dt>x\ny</dt>\n<dd>\n<dl>\n<dt>t\nafter</dt>\n<dd>\n</dd>\n</dl>\n</dd>\n</dl>\n"
+  },
+  {
+    "id": "e3363-fixed",
+    "source": "{.foo}\n  : x\n\t\t  y\n\n  \t\t# h\nafter\n",
+    "html": "<dl class=\"foo\">\n<dt>x\ny</dt>\n<dd>\n<h1 id=\"h-after\">h\nafter</h1>\n</dd>\n</dl>\n"
+  },
+  {
+    "id": "e3371-same",
+    "source": "{.foo}\n  : x\n     y\n\n     > q\nafter\n",
+    "html": "<dl class=\"foo\">\n<dt>x\ny</dt>\n<dd>\n<blockquote>\n<p>q\nafter</p>\n</blockquote>\n</dd>\n</dl>\n"
+  },
+  {
+    "id": "e3409-fixed",
+    "source": "{.foo}\n\t: x\n  y\n\n\t``` \nafter\n",
+    "html": "<dl class=\"foo\">\n<dt>x\ny</dt>\n<dd>\n</dd>\n</dl>\n<pre><code>after\n</code></pre>\n"
+  },
+  {
+    "id": "e3413-fixed",
+    "source": "{.foo}\n\t: x\n  y\n\n\t{.c}\nafter\n",
+    "html": "<dl class=\"foo\">\n<dt>x\ny</dt>\n<dd>\n</dd>\n</dl>\n<p class=\"c\">after</p>\n"
+  },
+  {
+    "id": "e3459-fixed",
+    "source": "{.foo}\n\t: x\n\t  y\n\n\t\t~~~\nafter\n",
+    "html": "<dl class=\"foo\">\n<dt>x\ny</dt>\n<dd>\n<pre><code></code></pre>\n</dd>\n</dl>\n<p>after</p>\n"
+  },
+  {
+    "id": "e3505-fixed",
+    "source": "{.foo}\n\t: x\n\t   y\n\n\t\t | a |\nafter\n",
+    "html": "<dl class=\"foo\">\n<dt>x\ny</dt>\n<dd>\n<table>\n<tr>\n<td>a</td>\n</tr>\n</table>\n</dd>\n</dl>\n<p>after</p>\n"
+  },
+  {
+    "id": "e3545-fixed",
+    "source": "{.foo}\n\t: x\n     y\n\n\t   text\nafter\n",
+    "html": "<dl class=\"foo\">\n<dt>x\ny</dt>\n<dd>\n<p>text\nafter</p>\n</dd>\n</dl>\n"
+  },
+  {
+    "id": "e3589-fixed",
+    "source": "{.foo}\n \t: x\n   y\n\n \t ``` \nafter\n",
+    "html": "<dl class=\"foo\">\n<dt>x\ny</dt>\n<dd>\n<pre><code></code></pre>\n</dd>\n</dl>\n<p>after</p>\n"
+  },
+  {
+    "id": "e3605-fixed",
+    "source": "{.foo}\n \t: x\n    y\n\n \t  > q\nafter\n",
+    "html": "<dl class=\"foo\">\n<dt>x\ny</dt>\n<dd>\n<blockquote>\n<p>q\nafter</p>\n</blockquote>\n</dd>\n</dl>\n"
+  },
+  {
+    "id": "e3641-fixed",
+    "source": "{.foo}\n \t: x\n \t  y\n\n \t \t> q\nafter\n",
+    "html": "<dl class=\"foo\">\n<dt>x\ny</dt>\n<dd>\n<blockquote>\n<p>q\nafter</p>\n</blockquote>\n</dd>\n</dl>\n"
+  },
+  {
+    "id": "e3661-fixed",
+    "source": "{.foo}\n \t: x\n\t   y\n\n \t\t ``` \nafter\n",
+    "html": "<dl class=\"foo\">\n<dt>x\ny</dt>\n<dd>\n<pre><code></code></pre>\n</dd>\n</dl>\n<p>after</p>\n"
+  },
+  {
+    "id": "e3679-fixed",
+    "source": "{.foo}\n \t: x\n\t\t  y\n\n \t\t\t``` \nafter\n",
+    "html": "<dl class=\"foo\">\n<dt>x\ny</dt>\n<dd>\n<pre><code></code></pre>\n</dd>\n</dl>\n<p>after</p>\n"
+  },
+  {
+    "id": "e3688-same",
+    "source": ":\n \ttext\n\t\ttext\n \tz\n",
+    "html": "<dl>\n<dt>text\ntext\nz</dt>\n<dd>\n</dd>\n</dl>\n"
+  },
+  {
+    "id": "e3711-fixed",
+    "source": "{.foo}\n \t: x\n\t    y\n\n \t\t  ~~~\nafter\n",
+    "html": "<dl class=\"foo\">\n<dt>x\ny</dt>\n<dd>\n<pre><code></code></pre>\n</dd>\n</dl>\n<p>after</p>\n"
+  },
+  {
+    "id": "e3727-fixed",
+    "source": "{.foo}\n\t : x\n  y\n\n\t - a\nafter\n",
+    "html": "<dl class=\"foo\">\n<dt>x\ny</dt>\n<dd>\n</dd>\n</dl>\n<ul>\n<li>\na\nafter\n</li>\n</ul>\n"
+  },
+  {
+    "id": "e3769-fixed",
+    "source": "{.foo}\n\t : x\n    y\n\n\t   ``` \nafter\n",
+    "html": "<dl class=\"foo\">\n<dt>x\ny</dt>\n<dd>\n<pre><code></code></pre>\n</dd>\n</dl>\n<p>after</p>\n"
+  },
+  {
+    "id": "e3781-fixed",
+    "source": "{.foo}\n\t : x\n\t  y\n\n\t \t- a\nafter\n",
+    "html": "<dl class=\"foo\">\n<dt>x\ny</dt>\n<dd>\n<ul>\n<li>\na\nafter\n</li>\n</ul>\n</dd>\n</dl>\n"
+  },
+  {
+    "id": "e3877-fixed",
+    "source": "{.foo}\n\t : x\n\t    y\n\n\t \t  ``` \nafter\n",
+    "html": "<dl class=\"foo\">\n<dt>x\ny</dt>\n<dd>\n<pre><code></code></pre>\n</dd>\n</dl>\n<p>after</p>\n"
+  },
+  {
+    "id": "e3879-fixed",
+    "source": "{.foo}\n\t : x\n\t    y\n\n\t \t  : t\nafter\n",
+    "html": "<dl class=\"foo\">\n<dt>x\ny</dt>\n<dd>\n<dl>\n<dt>t\nafter</dt>\n<dd>\n</dd>\n</dl>\n</dd>\n</dl>\n"
+  },
+  {
+    "id": "e3887-fixed",
+    "source": "{.foo}\n\t : x\n\t    y\n\n\t \t  text\nafter\n",
+    "html": "<dl class=\"foo\">\n<dt>x\ny</dt>\n<dd>\n<p>text\nafter</p>\n</dd>\n</dl>\n"
+  },
+  {
+    "id": "e3955-fixed",
+    "source": "{.foo}\n\t\t: x\n\t  y\n\n\t\t\t| a |\nafter\n",
+    "html": "<dl class=\"foo\">\n<dt>x\ny</dt>\n<dd>\n<table>\n<tr>\n<td>a</td>\n</tr>\n</table>\n</dd>\n</dl>\n<p>after</p>\n"
+  },
+  {
+    "id": "e3959-fixed",
+    "source": "{.foo}\n\t\t: x\n\t  y\n\n\t\t\ttext\nafter\n",
+    "html": "<dl class=\"foo\">\n<dt>x\ny</dt>\n<dd>\n<p>text\nafter</p>\n</dd>\n</dl>\n"
+  },
+  {
+    "id": "e3961-fixed",
+    "source": "{.foo}\n\t\t: x\n \t  y\n\n\t\t \t- a\nafter\n",
+    "html": "<dl class=\"foo\">\n<dt>x\ny</dt>\n<dd>\n<ul>\n<li>\na\nafter\n</li>\n</ul>\n</dd>\n</dl>\n"
+  },
+  {
+    "id": "e3979-fixed",
+    "source": "{.foo}\n\t\t: x\n\t   y\n\n\t\t\t - a\nafter\n",
+    "html": "<dl class=\"foo\">\n<dt>x\ny</dt>\n<dd>\n<ul>\n<li>\na\nafter\n</li>\n</ul>\n</dd>\n</dl>\n"
+  },
+  {
+    "id": "e3981-fixed",
+    "source": "{.foo}\n\t\t: x\n\t   y\n\n\t\t\t ~~~\nafter\n",
+    "html": "<dl class=\"foo\">\n<dt>x\ny</dt>\n<dd>\n<pre><code></code></pre>\n</dd>\n</dl>\n<p>after</p>\n"
+  },
+  {
+    "id": "e4003-fixed",
+    "source": "{.foo}\n\t\t: x\n\t\t  y\n\n\t\t\t\t``` \nafter\n",
+    "html": "<dl class=\"foo\">\n<dt>x\ny</dt>\n<dd>\n<pre><code></code></pre>\n</dd>\n</dl>\n<p>after</p>\n"
+  },
+  {
+    "id": "e4021-fixed",
+    "source": "{.foo}\n\t\t: x\n     y\n\n\t\t   ``` \nafter\n",
+    "html": "<dl class=\"foo\">\n<dt>x\ny</dt>\n<dd>\n<pre><code></code></pre>\n</dd>\n</dl>\n<p>after</p>\n"
+  },
+  {
+    "id": "e4029-fixed",
+    "source": "{.foo}\n\t\t: x\n     y\n\n\t\t   # h\nafter\n",
+    "html": "<dl class=\"foo\">\n<dt>x\ny</dt>\n<dd>\n<h1 id=\"h-after\">h\nafter</h1>\n</dd>\n</dl>\n"
+  },
+  {
+    "id": "e4138-same",
+    "source": ":\n   text\n \ttext\n   z\n",
+    "html": "<dl>\n<dt>text\ntext\nz</dt>\n<dd>\n</dd>\n</dl>\n"
+  },
+  {
+    "id": "e4315-fixed",
+    "source": "{.foo}\n\t  : x\n\t   y\n\n\t  \t | a |\nafter\n",
+    "html": "<dl class=\"foo\">\n<dt>x\ny</dt>\n<dd>\n<table>\n<tr>\n<td>a</td>\n</tr>\n</table>\n</dd>\n</dl>\n<p>after</p>\n"
+  },
+  {
+    "id": "e4337-fixed",
+    "source": "{.foo}\n\t  : x\n\t\t  y\n\n\t  \t\ttext\nafter\n",
+    "html": "<dl class=\"foo\">\n<dt>x\ny</dt>\n<dd>\n<p>text\nafter</p>\n</dd>\n</dl>\n"
+  },
+  {
+    "id": "e4341-fixed",
+    "source": "{.foo}\n\t  : x\n     y\n\n\t     ~~~\nafter\n",
+    "html": "<dl class=\"foo\">\n<dt>x\ny</dt>\n<dd>\n<pre><code></code></pre>\n</dd>\n</dl>\n<p>after</p>\n"
+  },
+  {
+    "id": "e4351-fixed",
+    "source": "{.foo}\n\t  : x\n     y\n\n\t     | a |\nafter\n",
+    "html": "<dl class=\"foo\">\n<dt>x\ny</dt>\n<dd>\n<table>\n<tr>\n<td>a</td>\n</tr>\n</table>\n</dd>\n</dl>\n<p>after</p>\n"
+  },
+  {
+    "id": "e4568-same",
+    "source": "*\n # h\n # h\n z\n",
+    "html": "<ul>\n<li>\n<h1 id=\"h-h-z\">h\nh\nz</h1>\n</li>\n</ul>\n"
+  },
+  {
+    "id": "e4820-fixed",
+    "source": "*\n  # h\n\t\t# h\n  z\n",
+    "html": "<ul>\n<li>\n<h1 id=\"h-h-z\">h\nh\nz</h1>\n</li>\n</ul>\n"
+  },
+  {
+    "id": "e4898-fixed",
+    "source": "*\n\t~~~\n   x\n\t~~~\n",
+    "html": "<ul>\n<li>\n<pre><code>  x\n</code></pre>\n</li>\n</ul>\n"
+  },
+  {
+    "id": "e5364-fixed",
+    "source": "*\n\t\t- a\n - a\n\t\tz\n",
+    "html": "<ul>\n<li>\n<ul>\n<li>\na\n</li>\n<li>\na\nz\n</li>\n</ul>\n</li>\n</ul>\n"
+  },
+  {
+    "id": "e5430-fixed",
+    "source": "*\n\t\t| a |\n \t| a |\n\t\tz\n",
+    "html": "<ul>\n<li>\n<table>\n<tr>\n<td>a</td>\n</tr>\n<tr>\n<td>a</td>\n</tr>\n</table>\nz\n</li>\n</ul>\n"
+  },
+  {
+    "id": "e5463-fixed",
+    "source": "{.foo}\n\t\t* x\n\t\t  y\n\n\t\t\t\t: t\nafter\n",
+    "html": "<ul class=\"foo\">\n<li>\nx\ny\n<dl>\n<dt>t\nafter</dt>\n<dd>\n</dd>\n</dl>\n</li>\n</ul>\n"
+  },
+  {
+    "id": "e5594-same",
+    "source": "*\n   # h\n \t# h\n   z\n",
+    "html": "<ul>\n<li>\n<h1 id=\"h-h-z\">h\nh\nz</h1>\n</li>\n</ul>\n"
+  },
+  {
+    "id": "e6083-fixed",
+    "source": "\t\t: a\n\n\t\t\t  b\n\t  lazy\n\n\t  : c\n",
+    "html": "<dl>\n<dt>a</dt>\n<dd>\n<p>b\nlazy</p>\n<dl>\n<dt>c</dt>\n<dd>\n</dd>\n</dl>\n</dd>\n</dl>\n"
   }
 ]

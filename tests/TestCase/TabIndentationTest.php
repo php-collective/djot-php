@@ -6,6 +6,7 @@ namespace Djot\Test\TestCase;
 
 use Djot\DjotConverter;
 use Djot\Parser\BlockParser;
+use Djot\Parser\Utility\IndentationHelper;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 
@@ -349,9 +350,29 @@ class TabIndentationTest extends TestCase
                 "- a\n\n\tb",
                 "<ul>\n<li>\n<p>a</p>\n<p>b</p>\n</li>\n</ul>\n",
             ],
-            'tab and space before a nested definition marker' => [
-                ": a\n\n\t : term\n   * * *",
-                "<dl>\n<dt>a</dt>\n<dd>\n<dl>\n<dt>term\n* * *</dt>\n<dd>\n</dd>\n</dl>\n</dd>\n</dl>\n",
+            'bare marker over a tab-indented sublist' => [
+                "-\n\t- a\n\t\t- b\n",
+                "<ul>\n<li>\n<ul>\n<li>\na\n- b\n</li>\n</ul>\n</li>\n</ul>\n",
+            ],
+            'bare marker over a space-indented sublist' => [
+                "-\n - a\n  - b\n",
+                "<ul>\n<li>\n<ul>\n<li>\na\n- b\n</li>\n</ul>\n</li>\n</ul>\n",
+            ],
+            'bare marker over a tab-indented fence' => [
+                "-\n\t~~~\n\t x\n\t~~~\n",
+                "<ul>\n<li>\n<pre><code> x\n</code></pre>\n</li>\n</ul>\n",
+            ],
+            'bare marker over a space-indented fence' => [
+                "-\n ~~~\n  x\n ~~~\n",
+                "<ul>\n<li>\n<pre><code> x\n</code></pre>\n</li>\n</ul>\n",
+            ],
+            'fence on a definition marker line closed by a tab' => [
+                ": ~~~\n  x\n\t~~~\n",
+                "<dl>\n<dt></dt>\n<dd>\n<pre><code>x\n</code></pre>\n</dd>\n</dl>\n",
+            ],
+            'tab-indented definition list ends at a table' => [
+                "\t: a\n\t| a |\n\t: b\n",
+                "<dl>\n<dt>a</dt>\n<dd>\n</dd>\n</dl>\n<table>\n<tr>\n<td>a</td>\n</tr>\n</table>\n<dl>\n<dt>b</dt>\n<dd>\n</dd>\n</dl>\n",
             ],
             'definition body indented by one tab keeps its relative indent' => [
                 ": t\n\n\t- b\n\n\t text",
@@ -412,5 +433,34 @@ class TabIndentationTest extends TestCase
             $converter->convert(str_replace("\t", ' ', $djot)),
             $converter->convert($djot),
         );
+    }
+
+    public function testTabIndentedFootnoteKeepsItsSublistColumns(): void
+    {
+        $this->assertStringContainsString(
+            "<li id=\"fn1\">\n<ul>\n<li>\na\n- b\n</li>\n</ul>\n",
+            $this->converter->convert("x[^n]\n\n\t[^n]:\n\t - a\n\t  - b\n"),
+        );
+    }
+
+    public function testIndentedTableParsesAsUnindented(): void
+    {
+        $table = "| `foo |\n+ bar` |\n";
+
+        $this->assertSame(
+            $this->converter->convert($table),
+            $this->converter->convert(" | `foo |\n + bar` |\n"),
+        );
+        $this->assertSame(
+            $this->converter->convert($table),
+            $this->converter->convert("\t| `foo |\n\t+ bar` |\n"),
+        );
+    }
+
+    public function testCreatedTabIndentMeasuresItsWidth(): void
+    {
+        $this->assertTrue(IndentationHelper::hasMinIndent(IndentationHelper::createIndent(2, true), 2));
+        $this->assertSame(3, IndentationHelper::getLeadingSpaces(IndentationHelper::createIndent(3, true)));
+        $this->assertSame('', IndentationHelper::stripLeadingIndent(IndentationHelper::createIndent(4, true), 4));
     }
 }

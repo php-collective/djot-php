@@ -13,7 +13,9 @@ namespace Djot\Parser\Utility;
 class IndentationHelper
 {
     /**
-     * Spaces per tab when createIndent() writes tabs
+     * Spaces a tab stood for before a tab counted as one column
+     *
+     * @deprecated Unused: a tab counts as TAB_COLUMNS columns.
      *
      * @var int
      */
@@ -119,13 +121,7 @@ class IndentationHelper
      */
     public static function createIndent(int $spaces, bool $useTabs = false): string
     {
-        if ($useTabs) {
-            $tabs = intdiv($spaces, self::TAB_WIDTH);
-            $remainder = $spaces % self::TAB_WIDTH;
-
-            return str_repeat("\t", $tabs) . str_repeat(' ', $remainder);
-        }
-
-        return str_repeat(' ', $spaces);
+        // A tab is one column wide, so each column takes one tab.
+        return str_repeat($useTabs ? "\t" : ' ', $spaces);
     }
 }

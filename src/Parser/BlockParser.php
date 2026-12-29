@@ -884,9 +884,15 @@ class BlockParser
 
             // Try to parse block attributes first
             $attrConsumed = $this->tryParseBlockAttributes($lines, $i);
-            // A tab counts as one column of indentation, as in djot.js.
-            $lead = strspn($line, " \t");
-            if ($attrConsumed === null && $lead > 0 && ($line[$lead] ?? '') === '{') {
+            $lead = strspn($line, ' ');
+            // Indentation with a tab in it: the opener is parsed on a dedented copy of only the lines it can span.
+            $tabLead = strspn($line, " \t");
+            if ($tabLead === $lead) {
+                $tabLead = 0;
+            }
+            if ($attrConsumed === null && $tabLead > 0 && ($line[$tabLead] ?? '') === '{') {
+                $attrConsumed = $this->tryParseBlockAttributes($this->tabIndentedRegion($lines, $i, $tabLead, '{', $lineMap)[0], 0);
+            } elseif ($attrConsumed === null && $lead > 0 && ($line[$lead] ?? '') === '{') {
                 $attrConsumed = $this->tryParseBlockAttributes($this->dedentedLines($lines, $lead, $dedented), $i);
             }
             if ($attrConsumed !== null) {
@@ -930,10 +936,25 @@ class BlockParser
                 continue;
             }
 
+            if ($tabLead > 0 && str_contains('|:^', $marker)) {
+                [$region, $regionMap] = $this->tabIndentedRegion($lines, $i, $tabLead, $marker, $lineMap);
+                $consumed = match ($marker) {
+                    '|' => $this->tryParseTableAt($parent, $region, $i),
+                    ':' => $this->tryParseList($parent, $region, 0, $regionMap),
+                    default => $this->tryParseCaption($parent, $region, 0),
+                };
+                if ($consumed !== null) {
+                    $this->stampSourceLine($parent, $childrenBefore, $sourceLine);
+                    $i += $consumed;
+
+                    continue;
+                }
+            }
+
             // Indentation before a block start is insignificant (djot syntax:
             // "Indentation is only significant for list item or footnote
             // nesting"), so parse these openers on the lines shifted left.
-            if ($lead > 0 && str_contains('#>|:^[', $marker) && $this->opensIndentedBlock($marker, substr($line, $lead))) {
+            if ($lead > 0 && str_contains('#>|:^[', $marker)) {
                 // Headings and block quotes read their own indentation, so they need no shifted copy of the lines.
                 $view = $marker === '#' || $marker === '>' ? $lines : $this->dedentedLines($lines, $lead, $dedented);
                 $consumed = match ($marker) {
@@ -985,22 +1006,7 @@ class BlockParser
     }
 
     /**
-     * Whether an indented line opens the block its marker names, checked before the
-     * lines are shifted left for it.
-     */
-    private function opensIndentedBlock(string $marker, string $rest): bool
-    {
-        return match ($marker) {
-            '|' => $this->tableParser->isTableRow($rest),
-            ':' => preg_match('/^:(?:[ \t]|$)/', $rest) === 1,
-            '[' => preg_match('/^\[\^[^\]]+\]:/', $rest) === 1,
-            '^' => str_starts_with($rest, '^ '),
-            default => true,
-        };
-    }
-
-    /**
-     * The lines with up to $lead leading spaces or tabs removed from each, cached per
+     * The lines with up to $lead leading spaces removed from each, cached per
      * width so a run of indented blocks does not copy the lines again.
      *
      * @param array<string> $lines
@@ -1013,12 +1019,62 @@ class BlockParser
     {
         if (!isset($cache[$lead])) {
             $cache[$lead] = array_map(
-                static fn (string $l): string => substr($l, min($lead, strspn($l, " \t"))),
+                static fn (string $l): string => substr($l, min($lead, strspn($l, ' '))),
                 $lines,
             );
         }
 
         return $cache[$lead];
+    }
+
+    /**
+     * The lines from $start on with up to $lead leading spaces or tabs removed, cut off
+     * where the block that $marker opens can no longer continue, so each copy costs no
+     * more than the lines the block takes and no cache is needed.
+     *
+     * @param array<string> $lines
+     * @param int $start
+     * @param int $lead
+     * @param string $marker
+     * @param array<int>|null $lineMap
+     *
+     * @return array{0: list<string>, 1: list<int>}
+     */
+    private function tabIndentedRegion(array $lines, int $start, int $lead, string $marker, ?array $lineMap): array
+    {
+        $region = [];
+        $map = [];
+        $count = count($lines);
+        $afterBlank = false;
+        for ($j = $start; $j < $count; $j++) {
+            $line = $lines[$j];
+            $indent = strspn($line, " \t");
+            $blank = IndentationHelper::isBlankLine($line);
+            $shifted = substr($line, min($lead, $indent));
+            if ($j > $start) {
+                $ends = match ($marker) {
+                    // Table rows and their continuation rows.
+                    '|' => !in_array($line[$indent] ?? '', ['|', '+'], true),
+                    // A multi-line attribute block continues on indented lines only.
+                    '{' => $indent === 0,
+                    '^' => $blank || $shifted[0] === '|' || ($this->startsNewBlock($shifted) && !str_starts_with($shifted, '^ ')),
+                    // A definition list ends at a line not indented past its marker after a blank one, or at a block start there.
+                    default => !$blank && $indent <= $lead && ($line[$indent] ?? '') !== ':'
+                        && ($afterBlank || $this->opensBlock($shifted) || ($shifted[0] ?? '') === '|'),
+                };
+                if ($ends) {
+                    break;
+                }
+            }
+            $afterBlank = $blank;
+            $region[] = $shifted;
+            $map[] = $lineMap === null ? $j : ($lineMap[$j] ?? -1);
+            if ($marker === '{' && preg_match('/\}\s*$/', $shifted)) {
+                break;
+            }
+        }
+
+        return [$region, $map];
     }
 
     /**
@@ -2913,6 +2969,10 @@ class BlockParser
             $itemNoteOpen = $itemState['paragraphOpen']
                 && (str_starts_with($itemContent, '[^') || $this->listParser->parseListItemMarker($itemContent) !== null);
 
+            // A bare marker has no content column: as in djot.js, its lines belong to it past the
+            // marker column and keep their columns relative to the first one.
+            $bodyIndent = $contentIndent;
+            $bareBody = $itemContent === '';
             while ($i < $count) {
                 $nextLine = $lines[$i];
 
@@ -2921,7 +2981,7 @@ class BlockParser
                         break;
                     }
                     // Keep the spaces past the content column: a raw or code block shows them.
-                    $itemLines[] = IndentationHelper::stripLeadingIndent($nextLine, $contentIndent);
+                    $itemLines[] = IndentationHelper::stripLeadingIndent($nextLine, $bodyIndent);
                     $itemLineMap[] = $this->sourceLineFor($lineMap, $i);
                     $this->trackDefinitionLazyState('', $itemState, $itemDivFences, $itemQuoteDepth);
                     if (!$itemState['paragraphOpen']) {
@@ -2936,6 +2996,10 @@ class BlockParser
 
                 $nextIndent = IndentationHelper::getLeadingSpaces($nextLine);
                 $nextTrimmed = ltrim($nextLine);
+                if ($bareBody && $nextIndent > $baseIndent) {
+                    $bodyIndent = min($contentIndent, $nextIndent);
+                    $bareBody = false;
+                }
                 // An unindented line is lazy text only when it opens no block.
                 if ($nextIndent <= $baseIndent && (!$itemState['paragraphOpen'] || $this->opensBlock($nextLine))) {
                     break;
@@ -2995,14 +3059,14 @@ class BlockParser
                     // breaks out above): strip all leading whitespace. Indentation
                     // beyond the content column is not significant for plain text,
                     // matching the reference implementation.
-                    $itemLines[] = IndentationHelper::stripLeadingIndent($nextLine, $contentIndent);
+                    $itemLines[] = IndentationHelper::stripLeadingIndent($nextLine, $bodyIndent);
                     $itemLineMap[] = $this->sourceLineFor($lineMap, $i);
                 } else {
                     // Lazy continuation (not properly indented but not at base level either)
                     if ($itemNoteOpen && $this->opensBlock($nextLine)) {
                         $itemState['paragraphOpen'] = false;
                     }
-                    $itemLines[] = $nextTrimmed;
+                    $itemLines[] = $itemContent === '' ? IndentationHelper::stripLeadingIndent($nextLine, $bodyIndent) : $nextTrimmed;
                     $itemLineMap[] = $this->sourceLineFor($lineMap, $i);
                 }
                 $tracked = $itemLines[count($itemLines) - 1];
@@ -3704,34 +3768,6 @@ class BlockParser
     }
 
     /**
-     * Strip the indent past the `:` marker from each definition body line. With a tab in the
-     * indentation, every line loses the same number of characters, up to two and no more than
-     * the least indented line has, so relative indent stays as djot.js reads it.
-     *
-     * @param array<string> $block
-     *
-     * @return array<string>
-     */
-    private function stripDefinitionBodyIndent(array $block): array
-    {
-        $columns = 2;
-        $tab = false;
-        foreach ($block as $line) {
-            $lead = strspn($line, " \t");
-            // An unindented line is lazy text and says nothing about the body's indent.
-            if ($lead > 0 && $lead < strlen($line)) {
-                $columns = min($columns, $lead);
-                $tab = $tab || str_contains(substr($line, 0, $lead), "\t");
-            }
-        }
-        if (!$tab) {
-            return array_map($this->stripDefinitionIndent(...), $block);
-        }
-
-        return array_map(static fn (string $line): string => substr($line, min($columns, strspn($line, " \t"))), $block);
-    }
-
-    /**
      * Strip the indent past the `:` marker from a definition body line: up to two spaces, or
      * one tab when the line starts with a tab. A tab after a space is relative indent and stays.
      */
@@ -4034,7 +4070,7 @@ class BlockParser
                         array_pop($block);
                         array_pop($blockLineMap);
                     }
-                    $block = $this->stripDefinitionBodyIndent($block);
+                    $block = array_map($this->stripDefinitionIndent(...), $block);
 
                     // Check if last line is a standalone attribute block for the dd.
                     // A body that ends inside an unclosed fence keeps its last
@@ -4217,6 +4253,23 @@ class BlockParser
         $parent->appendChild($lineBlock);
 
         return $i - $start;
+    }
+
+    /**
+     * Parse a table from $rows, the lines from $line on, keeping $line as their source line.
+     *
+     * @param \Djot\Node\Node $parent
+     * @param array<string> $rows
+     * @param int $line
+     */
+    private function tryParseTableAt(Node $parent, array $rows, int $line): ?int
+    {
+        $this->tableLineOffset += $line;
+        try {
+            return $this->tryParseTable($parent, $rows, 0);
+        } finally {
+            $this->tableLineOffset -= $line;
+        }
     }
 
     /**
