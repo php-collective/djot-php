@@ -1372,7 +1372,27 @@ DJOT;
             'two-line setext heading in a block quote' => ["> a\n> Title\n> ===\n", "> # a\n> # Title\n"],
             'indented code in a list item' => ["- a\n\n      Title\n      ---\n", "- a\n\n      Title\n      ---\n"],
             'thematic break on a list marker line' => ["- * * *\n  ---\n", "- * * *\n  ---\n"],
+            'setext heading in a block quote in a list item' => [
+                "- item\n\n  > Title\n  > ===\n  > body\n",
+                "- item\n\n  > # Title\n  >\n  > body\n",
+            ],
+            'tab-indented footnote paragraph' => ["Note[^a]\n\n[^a]: note\n\n\tmore\n", "Note[^a]\n\n[^a]: note\n\n\tmore\n"],
+            'setext headings on sibling ordered items' => ["1. First\n   ===\n2. Second\n   ===\n", "1. # First\n\n2. # Second\n"],
+            'setext heading on a parenthesis item after a paragraph' => ["Text\n1) Title\n   ---\n", "Text\n\n1) ## Title\n"],
+            'two setext headings after a reference definition' => ["[r]: /u\nFirst\n===\nSecond\n---\n", "[r]: /u\n\n# First\n\n## Second\n"],
+            'shorter run in a fence' => ["````\na\n```\n````\nT\n=\n", "````\na\n```\n````\n\n# T\n"],
         ];
+    }
+
+    public function testDeepQuoteAndLongContainersStayLinear(): void
+    {
+        $deep = str_repeat('>', 5000) . " text\n";
+        $this->assertSame($deep, $this->converter->convert($deep));
+
+        $start = microtime(true);
+        $this->converter->convert(str_repeat("> a\n>\n", 4000));
+        $this->converter->convert(str_repeat("- a\n\n  b\n", 4000));
+        $this->assertLessThan(5.0, microtime(true) - $start);
     }
 
     #[DataProvider('rareBlockHtmlProvider')]
