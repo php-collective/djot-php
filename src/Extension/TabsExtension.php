@@ -736,20 +736,9 @@ class TabsExtension implements ResettableExtensionInterface
      */
     protected function renderDjotAttributeBlock(Div $node, array $skipAttrs = [], array $skipClasses = []): string
     {
-        $parts = [];
-
-        $id = $node->getAttribute('id');
-        if ($id !== null && $id !== '' && !in_array('id', $skipAttrs, true)) {
-            $parts[] = '#' . $id;
-        }
-
-        if (!in_array('class', $skipAttrs, true)) {
-            foreach ($node->getClassList() as $class) {
-                if (!in_array($class, $skipClasses, true)) {
-                    $parts[] = '.' . $class;
-                }
-            }
-        }
+        $id = in_array('id', $skipAttrs, true) ? '' : (string)$node->getAttribute('id');
+        $classes = in_array('class', $skipAttrs, true) ? [] : array_values(array_diff($node->getClassList(), $skipClasses));
+        $parts = AttributeParser::identityParts($id, $classes);
 
         foreach ($node->getAttributes() as $name => $value) {
             if ($name === 'id' || $name === 'class' || in_array($name, $skipAttrs, true)) {
@@ -770,7 +759,7 @@ class TabsExtension implements ResettableExtensionInterface
 
     protected function quoteDjotAttributeValue(string $value): string
     {
-        if ($value !== '' && preg_match('/^[A-Za-z0-9._:-]+$/', $value) === 1) {
+        if ($value !== '' && preg_match('/^[A-Za-z0-9_:-]+$/D', $value) === 1) {
             return $value;
         }
 

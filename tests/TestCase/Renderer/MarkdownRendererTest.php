@@ -1517,4 +1517,30 @@ DJOT;
         $this->assertSame("| A |\n\n\\- item\n", $render("| A |\n^ - item"));
         $this->assertSame("> q\n\n\\- item\n", $render("> q\n^ - item"));
     }
+
+    public function testNoSpaceInUrlWithoutHost(): void
+    {
+        $render = static fn (string $djot): string => trim((new MarkdownRenderer())->render((new DjotConverter())->parse($djot)));
+
+        $this->assertSame('https://\<host>/docs and www.\<name>.org', $render('https://<host>/docs and www.<name>.org'));
+        $this->assertSame('https://a.org \<b>', $render('https://a.org<b>'));
+    }
+
+    public function testRepeatedUrlPrefixesStayLinear(): void
+    {
+        $time = static function (int $times): float {
+            $document = (new DjotConverter())->parse(str_repeat('www.', $times) . ' <b>');
+            $best = INF;
+            for ($i = 0; $i < 3; $i++) {
+                $start = hrtime(true);
+                (new MarkdownRenderer())->render($document);
+                $best = min($best, (hrtime(true) - $start) / 1e9);
+            }
+
+            return $best;
+        };
+
+        // Eight times the input: quadratic work takes 64 times as long.
+        $this->assertLessThan(32, $time(16000) / max(0.002, $time(2000)));
+    }
 }

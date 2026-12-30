@@ -50,6 +50,7 @@ use Djot\Node\Inline\Superscript;
 use Djot\Node\Inline\Symbol;
 use Djot\Node\Inline\Text;
 use Djot\Node\Node;
+use Djot\Parser\Utility\AttributeParser;
 use Djot\Renderer\Utility\AbbreviationBudgetTrait;
 use Djot\Renderer\Utility\EventDispatcherTrait;
 use Djot\SafeMode;
@@ -794,20 +795,9 @@ class HtmlRenderer implements RendererInterface
      */
     protected function renderDjotAttributeBlock(Node $node, array $skipAttrs = [], array $skipClasses = []): string
     {
-        $parts = [];
-
-        $id = $node->getAttribute('id');
-        if ($id !== null && $id !== '' && !in_array('id', $skipAttrs, true)) {
-            $parts[] = '#' . $id;
-        }
-
-        if (!in_array('class', $skipAttrs, true)) {
-            foreach ($node->getClassList() as $class) {
-                if (!in_array($class, $skipClasses, true)) {
-                    $parts[] = '.' . $class;
-                }
-            }
-        }
+        $id = in_array('id', $skipAttrs, true) ? '' : (string)$node->getAttribute('id');
+        $classes = in_array('class', $skipAttrs, true) ? [] : array_values(array_diff($node->getClassList(), $skipClasses));
+        $parts = AttributeParser::identityParts($id, $classes);
 
         foreach ($node->getAttributes() as $name => $value) {
             if ($name === 'id' || $name === 'class' || in_array($name, $skipAttrs, true)) {
@@ -823,12 +813,12 @@ class HtmlRenderer implements RendererInterface
             return '';
         }
 
-        return '{' . implode(' ', $parts) . "}\n";
+        return AttributeParser::wrap(implode(' ', $parts)) . "\n";
     }
 
     protected function quoteDjotAttributeValue(string $value): string
     {
-        if ($value !== '' && preg_match('/^[A-Za-z0-9._:-]+$/', $value) === 1) {
+        if ($value !== '' && preg_match('/^[A-Za-z0-9_:-]+$/D', $value) === 1) {
             return $value;
         }
 

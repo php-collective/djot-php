@@ -209,6 +209,32 @@ class AttributeParser
     }
 
     /**
+     * Write an id and classes, in quotes if the short form such as `#a.b` would not be read back.
+     *
+     * @param string $id
+     * @param array<string> $classes
+     *
+     * @return array<string>
+     */
+    public static function identityParts(string $id, array $classes): array
+    {
+        $isShort = static fn (string $name): bool => preg_match('/^[a-zA-Z0-9_:-]+$/D', $name) === 1;
+        $quote = static fn (string $value): string => '"' . str_replace(['\\', '"'], ['\\\\', '\\"'], $value) . '"';
+        $parts = [];
+        if ($id !== '') {
+            $parts[] = self::isValid('#' . $id) ? '#' . $id : 'id=' . $quote($id);
+        }
+        if (array_filter($classes, $isShort) !== $classes) {
+            return [...$parts, 'class=' . $quote(implode(' ', $classes))];
+        }
+        foreach ($classes as $class) {
+            $parts[] = '.' . $class;
+        }
+
+        return $parts;
+    }
+
+    /**
      * Parse attribute string preserving source order
      *
      * @param string $attrStr The attribute string to parse

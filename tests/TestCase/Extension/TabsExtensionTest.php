@@ -1575,4 +1575,32 @@ DJOT;
         $page = static fn (string $html): string => (string)preg_replace('/ data-djot-[a-z-]+="[^"]*"/', '', $html);
         $this->assertSame($page($html), $page($converter->convert($result)));
     }
+
+    #[DataProvider('attributeProvider')]
+    public function testAttributesSurviveTheRoundTrip(string $djot): void
+    {
+        $convert = static function (string $djot, bool $isRoundTrip): string {
+            $converter = new DjotConverter();
+            $converter->getHtmlRenderer()->setRoundTripMode($isRoundTrip);
+
+            return $converter->addExtension(new TabsExtension())->convert($djot);
+        };
+        $result = (new HtmlToDjot(trustedRoundTrip: true))->convert($convert($djot, true));
+
+        $this->assertSame($convert($djot, false), $convert($result, false), $result);
+    }
+
+    /**
+     * @return array<string, array{string}>
+     */
+    public static function attributeProvider(): array
+    {
+        return [
+            'dot in the label' => [":::: tabs\n{label=\"Node.js\"}\n::: tab\nx\n:::\n::::"],
+            'dot in the id' => [":::: tabs\n{id=\"a.b\"}\n::: tab\n### A\n\nx\n:::\n::::"],
+            'letters in the id' => [":::: tabs\n{#é}\n::: tab\n### A\n\nx\n:::\n::::"],
+            'dot in a class' => [":::: tabs\n{class=\"a.b c\"}\n::: tab\n### A\n\nx\n:::\n::::"],
+            'code block' => [":::: tabs\n::: tab\n### A\n\n{_a=\"b_\"}\n```php\nx\n```\n:::\n::::"],
+        ];
+    }
 }
