@@ -1598,6 +1598,15 @@ DJOT;
         ];
     }
 
+    public function testLongRunOfNoBreakSpacesKeepsTheTagInItsLine(): void
+    {
+        $djot = "\\\n" . str_repeat('\\ ', 20000) . "\n<b>";
+        $markdown = (new MarkdownRenderer())->render((new DjotConverter())->parse($djot));
+
+        $this->assertStringStartsWith("<br>\u{A0}", $markdown);
+        $this->assertStringEndsWith("<br>\\<b>\n", $markdown);
+    }
+
     #[DataProvider('emptyLineProvider')]
     public function testNoBlankLineInsideAParagraph(string $empty): void
     {
