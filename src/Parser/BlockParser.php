@@ -42,6 +42,7 @@ use Djot\Parser\Utility\AttributeParser;
 use Djot\Parser\Utility\IndentationHelper;
 use Djot\Renderer\HeadingIdTracker;
 use Djot\Util\CycleCollection;
+use Djot\Util\ExpansionBudget;
 use Djot\Util\StringUtil;
 use ReflectionMethod;
 
@@ -126,6 +127,15 @@ class BlockParser
      * @var array<int, array{node: \Djot\Node\Inline\Link|\Djot\Node\Inline\Image, label: string, line: int, column: int}>
      */
     private array $deferredReferences = [];
+
+    private ?ExpansionBudget $referenceBudget = null;
+
+    /**
+     * What a line does to a div body scan outside lists, fences and comments: nested divs scan it once per level.
+     *
+     * @var array<string, array<int, int>>
+     */
+    private array $divBodySteps = [];
 
     /**
      * @var array<string, \Djot\Parser\ReferenceDefinition>
@@ -653,6 +663,7 @@ class BlockParser
             $this->deferredReferences = [];
             // It holds closures over this parser.
             $this->scanner = null;
+            $this->divBodySteps = [];
         }
     }
 
@@ -684,6 +695,9 @@ class BlockParser
         }
         // The escaped-space placeholder must never come from the source.
         $input = StringUtil::scrubPlaceholder($input);
+
+        $this->referenceBudget = new ExpansionBudget(strlen($input));
+        $this->divBodySteps = [];
 
         $lines = $this->splitLines($input);
         $this->sourceLines = $lines;
@@ -2077,7 +2091,7 @@ class BlockParser
 
                 break;
             }
-            $this->trackDivBodyLine($currentLine, $scan);
+            $this->stepDivBodyLine($currentLine, $scan);
             $i++;
         }
 
@@ -2553,6 +2567,51 @@ class BlockParser
         // list item, heading, nested quote) - all leave an open paragraph a lazy line
         // may continue.
         $state['paragraphOpen'] = true;
+    }
+
+    /**
+     * Run trackDivBodyLine(), or repeat its known result.
+     *
+     * @param string $line
+     * @param array{state: array{inFence:bool,fenceChar:string,fenceLength:int,inComment:bool,commentLength:int,paragraphOpen:bool,headingOpen:bool}, inHeading: bool, quoteParagraph: bool, listColumns: array<int>, fenceItem: int|null} $scan
+     */
+    private function stepDivBodyLine(string $line, array &$scan): void
+    {
+        $before = $this->nestingDepth > 2 ? $this->divBodyFlags($scan) : null;
+        if ($before === null) {
+            $this->trackDivBodyLine($line, $scan);
+
+            return;
+        }
+        $after = $this->divBodySteps[$line][$before] ?? null;
+        if ($after === null) {
+            $this->trackDivBodyLine($line, $scan);
+            $after = $this->divBodyFlags($scan);
+            if ($after !== null) {
+                $this->divBodySteps[$line][$before] = $after;
+            }
+
+            return;
+        }
+        $scan['state']['paragraphOpen'] = ($after & 1) !== 0;
+        $scan['state']['headingOpen'] = ($after & 2) !== 0;
+        $scan['inHeading'] = ($after & 4) !== 0;
+        $scan['quoteParagraph'] = ($after & 8) !== 0;
+    }
+
+    /**
+     * The scan state as flags, null inside a list, fence or comment.
+     *
+     * @param array{state: array{inFence:bool,fenceChar:string,fenceLength:int,inComment:bool,commentLength:int,paragraphOpen:bool,headingOpen:bool}, inHeading: bool, quoteParagraph: bool, listColumns: array<int>, fenceItem: int|null} $scan
+     */
+    private function divBodyFlags(array $scan): ?int
+    {
+        $state = $scan['state'];
+        if ($state['inFence'] || $state['inComment'] || $scan['listColumns'] !== []) {
+            return null;
+        }
+
+        return ($state['paragraphOpen'] ? 1 : 0) | ($state['headingOpen'] ? 2 : 0) | ($scan['inHeading'] ? 4 : 0) | ($scan['quoteParagraph'] ? 8 : 0);
     }
 
     /**
@@ -6095,6 +6154,9 @@ class BlockParser
                 continue;
             }
             unset($this->deferredReferences[$key]);
+            if (!$this->mayExpandReference($definition, $reference['label'], $reference['line'], $reference['column'], true)) {
+                continue;
+            }
             $node = $reference['node'];
             if ($node instanceof Link) {
                 $node->setDestination($definition->url);
@@ -6133,6 +6195,31 @@ class BlockParser
                 }
             }
         }
+    }
+
+    /**
+     * Whether a reference may still copy its definition; if not, it stays a link without a target.
+     *
+     * @internal
+     */
+    public function mayExpandReference(ReferenceDefinition $definition, string $label, int $line, int $column, bool $sourceMapped = false): bool
+    {
+        $bytes = strlen($definition->url);
+        foreach ($definition->attributes as $name => $value) {
+            $bytes += strlen((string)$name) + strlen($value) + 4;
+        }
+        if ($this->referenceBudget?->charge($bytes) !== false) {
+            return true;
+        }
+        $this->markReferenceUsed($label, $line);
+        $message = "Reference '{$label}' not expanded: the limit for repeated references is reached";
+        if ($sourceMapped) {
+            $this->addSourceWarning($message, $line, $column, 'reference');
+        } else {
+            $this->addWarning($message, $line, $column, false, 'reference');
+        }
+
+        return false;
     }
 
     public function getReference(string $label): ?ReferenceDefinition

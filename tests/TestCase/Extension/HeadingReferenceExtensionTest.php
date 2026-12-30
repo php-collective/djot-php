@@ -400,4 +400,27 @@ DJOT);
         $this->assertStringContainsString('<a href="__djot_heading_ref_manual" data-heading-ref="Intro">doc</a> <a href="__djot_heading_ref_manual">doc</a>', $html);
         $this->assertStringContainsString('<a href="#Intro" class="heading-ref">Intro</a>', $html);
     }
+
+    public function testInvalidUtf8KeepsTheDocument(): void
+    {
+        $converter = new DjotConverter();
+        $converter->addExtension(new HeadingReferenceExtension());
+
+        $html = $converter->convert("# h\n\n[[h]]{k=\"\xE9\"} `<b>\xE9</b>`{=html} [[h|\xE9]]");
+
+        $this->assertStringContainsString('<a href="#h" class="heading-ref">h</a>', $html);
+        $this->assertStringContainsString("<b>\xE9</b>", $html);
+        $this->assertStringContainsString("<a href=\"#h\" class=\"heading-ref\">\u{FFFD}</a>", $html);
+    }
+
+    public function testReferencesToALongIdAreLimited(): void
+    {
+        $converter = new DjotConverter();
+        $converter->addExtension(new HeadingReferenceExtension());
+
+        $html = $converter->convert('{#' . str_repeat('u', 200000) . "}\n# h\n\n" . str_repeat('[[h]] ', 100));
+
+        $this->assertSame(50, substr_count($html, 'href="#u'));
+        $this->assertSame(50, substr_count($html, '[[h]]'));
+    }
 }

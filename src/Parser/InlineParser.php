@@ -1323,7 +1323,6 @@ class InlineParser
         }
 
         foreach ($this->customPatterns as $pattern => $callback) {
-            // Cache the anchored pattern (use \G to match at offset position)
             if (!isset($this->anchoredPatternCache[$pattern])) {
                 // Without NO_START_OPT the JIT searches the rest of the text for a required character at every position.
                 $this->anchoredPatternCache[$pattern] = '/(*NO_START_OPT)' . substr($pattern, 1, -1) . '/A';
@@ -1640,7 +1639,9 @@ class InlineParser
                 }
 
                 $refDef = $this->blockParser->getReference($ref);
-                if ($refDef !== null) {
+                $location = $this->warningLocation($pos, substr($text, $pos, $refEnd - $pos + 1));
+                $expands = $refDef !== null && $this->blockParser->mayExpandReference($refDef, $ref, $location['line'], $location['column'], true);
+                if ($refDef !== null && $expands) {
                     // Track reference usage for validation
                     $this->blockParser->markReferenceUsed($ref, $this->currentLine);
 
@@ -1651,7 +1652,6 @@ class InlineParser
 
                     // Track anchor links for validation
                     if (preg_match('/^#(.+)$/', $refDef->url, $anchorMatch)) {
-                        $location = $this->warningLocation($pos, substr($text, $pos, $refEnd - $pos + 1));
                         $this->blockParser->trackAnchorLink($anchorMatch[1], $location['line'], $location['column']);
                     }
 
@@ -1678,8 +1678,9 @@ class InlineParser
                 }
 
                 // Reference not found - create link without href (null) and warn
-                $location = $this->warningLocation($pos, substr($text, $pos, $refEnd - $pos + 1));
-                $this->blockParser->addUndefinedReferenceWarning($ref, $location['line'], $location['column'], true);
+                if ($refDef === null) {
+                    $this->blockParser->addUndefinedReferenceWarning($ref, $location['line'], $location['column'], true);
+                }
 
                 $link = new Link(null);
                 // Store reference info for round-trip support

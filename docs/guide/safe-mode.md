@@ -4,18 +4,13 @@ When processing untrusted user input, djot-php provides built-in XSS protection 
 
 ## The Problem
 
-By default, Djot allows several constructs that can be exploited for XSS attacks:
+By default, Djot passes raw HTML through, which can be exploited for XSS attacks:
 
-```djot
-[Click me](javascript:alert('XSS'))
-
-{onclick="alert('XSS')"}
-This paragraph has an event handler.
-
-```{=html}
+````djot
+``` =html
 <script>alert('XSS')</script>
 ```
-```
+````
 
 ## Enabling Safe Mode
 
@@ -30,16 +25,15 @@ $html = $converter->convert($userInput);
 
 ## What Safe Mode Blocks
 
+The HTML renderer always blocks dangerous URLs and event handlers. Safe mode adds the handling of raw HTML, and lets you change the lists.
+
 | Threat | Default Mode | Safe Mode |
 |--------|--------------|-----------|
-| `javascript:` URLs | Allowed | Blocked |
-| `vbscript:` URLs | Allowed | Blocked |
-| `data:` URLs | Allowed | Blocked |
-| `file:` URLs | Allowed | Blocked |
-| Event handlers (`onclick`, etc.) | Allowed | Stripped |
-| Raw HTML blocks | Allowed | Escaped |
+| `javascript:`, `vbscript:`, `data:` and `file:` URLs | Blocked | Blocked, list can be extended |
+| Event handlers (`onclick`, etc.), `srcdoc`, `formaction` | Stripped | Stripped, list can be extended |
+| Raw HTML | Allowed | Escaped |
 
-Safe mode also normalizes URL schemes by stripping ASCII control characters and whitespace before comparison, preventing bypass attempts like `java\tscript:` or `java\x0bscript:`.
+URL schemes are normalized by stripping ASCII control characters and whitespace before comparison, preventing bypass attempts like `java\tscript:` or `java\x0bscript:`.
 
 In addition, djot-php escapes all rendered HTML attribute values in attribute context, so quotes inside link destinations, titles, image alt text, and code-block language info cannot break out into new HTML attributes.
 
@@ -63,21 +57,32 @@ Strict mode additionally:
 Configure Safe Mode for specific needs:
 
 ```php
+use Djot\DjotConverter;
 use Djot\SafeMode;
 
-$safeMode = new SafeMode(
-    // URL schemes to block
-    blockedSchemes: ['javascript', 'vbscript', 'data', 'file'],
-
-    // Attributes to strip
-    blockedAttributes: ['onclick', 'onload', 'onerror', 'onmouseover'],
-
-    // How to handle raw HTML: 'escape', 'strip', or 'allow'
-    rawHtmlHandling: 'escape',
-);
+$safeMode = SafeMode::defaults()
+    // Block one more URL scheme
+    ->addDangerousScheme('ftp')
+    // Attributes to strip, besides those that start with `on`
+    ->setBlockedAttributes(['srcdoc', 'formaction', 'style'])
+    // RAW_HTML_ESCAPE, RAW_HTML_STRIP or RAW_HTML_ALLOW
+    ->setRawHtmlMode(SafeMode::RAW_HTML_STRIP);
 
 $converter = new DjotConverter(safeMode: $safeMode);
 ```
+
+To allow only some URL schemes, use `setAllowedSchemes(['https', 'mailto'])`.
+
+## Output Limits
+
+Repeated references to one long definition could make a small document grow to hundreds of megabytes. Two limits prevent this, with and without safe mode. Normal documents do not reach them.
+
+| Definition | Limit for all copies together | After that |
+|------------|-------------------------------|------------|
+| Abbreviation | 1 MB, or 8 times the source if that is more | Plain text without `<abbr>` |
+| Reference link or image (URL and attributes) | 10 MB, or 16 times the source if that is more | A link without `href`, as for an undefined reference, and a parse warning |
+
+`HeadingReferenceExtension` uses the reference limit for long heading ids. After that, `[[Heading]]` stays as text.
 
 ## Alternative: HTMLPurifier
 

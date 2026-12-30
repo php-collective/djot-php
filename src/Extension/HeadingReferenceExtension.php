@@ -13,6 +13,7 @@ use Djot\Node\Inline\Text;
 use Djot\Node\Node;
 use Djot\Parser\InlineParser;
 use Djot\Renderer\HtmlRenderer;
+use Djot\Util\ExpansionBudget;
 use Djot\Util\StringUtil;
 use Random\RandomException;
 
@@ -55,6 +56,8 @@ class HeadingReferenceExtension implements ResettableExtensionInterface, BeforeR
     protected array $placeholders = [];
 
     protected int $placeholderCounter = 0;
+
+    private ?ExpansionBudget $idBudget = null;
 
     public function __construct(protected string $cssClass = 'heading-ref')
     {
@@ -150,6 +153,7 @@ class HeadingReferenceExtension implements ResettableExtensionInterface, BeforeR
 
     public function beforeRender(Document $document): Document
     {
+        $this->idBudget = new ExpansionBudget($document->getSourceLength());
         $this->rebuildPlaceholdersForDocument($document);
 
         return $document;
@@ -248,7 +252,10 @@ class HeadingReferenceExtension implements ResettableExtensionInterface, BeforeR
 
         ['target' => $target, 'displayText' => $displayText] = $data;
         $normalizedTarget = $this->normalizeQuotes($target);
-        if (($this->headingTargetCounts[$normalizedTarget] ?? 0) !== 1 || !isset($this->headingTargets[$normalizedTarget])) {
+        if (
+            ($this->headingTargetCounts[$normalizedTarget] ?? 0) !== 1 || !isset($this->headingTargets[$normalizedTarget])
+            || $this->idBudget?->charge(strlen($this->headingTargets[$normalizedTarget])) === false
+        ) {
             // Fallback: replace link with literal [[target]] or [[target|text]] syntax
             return $this->escape($target === $displayText ? "[[$target]]" : "[[$target|$displayText]]");
         }
