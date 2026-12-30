@@ -68,6 +68,14 @@ class AttributeQuoteAndDepthTest extends TestCase
                 "\t{.c}\npara\n",
                 "<p class=\"c\">para</p>\n",
             ],
+            'attached link attributes with a colon key' => [
+                "[12\"](u){:title=\"t\"} _12\"_ x\n",
+                "<p><a href=\"u\" :title=\"t\">12“</a> <em>12“</em> x</p>\n",
+            ],
+            'tab before an attribute line after a heading in a definition' => [
+                ": t\n\n  # h\n  \t{.c}\n  ~~~\n  x\noutside\n",
+                "<dl>\n<dt>t</dt>\n<dd>\n<h1 id=\"h\">h</h1>\n<pre class=\"c\"><code>x\n</code></pre>\n</dd>\n</dl>\n<p>outside</p>\n",
+            ],
             'explicit quote braces still pair' => [
                 "{\"a\"} _12\"_ x\n",
                 "<p>“a” <em>12“</em> x</p>\n",
@@ -79,6 +87,16 @@ class AttributeQuoteAndDepthTest extends TestCase
     public function testMatchesDjotJs(string $source, string $expected): void
     {
         $this->assertSame($expected, (new DjotConverter())->convert($source));
+    }
+
+    public function testQuoteBeforeNestedLinksAndTabAttributeLinesScale(): void
+    {
+        $converter = new DjotConverter();
+        $start = microtime(true);
+        $converter->convert('_a_ " ' . str_repeat('[', 4000) . 'x' . str_repeat('](u)', 4000));
+        $converter->convert(str_repeat("\t{#d}\na\n\n", 4000));
+
+        $this->assertLessThan(4.0, microtime(true) - $start);
     }
 
     public function testDefinitionAttributeLineAtNestingLimit(): void

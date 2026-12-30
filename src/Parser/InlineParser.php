@@ -1867,8 +1867,10 @@ class InlineParser
                 } elseif ($char === '<') {
                     $skipEnd = $this->findAutolinkEnd($text, $i);
                 } elseif ($char === ']' && $brackets !== []) {
+                    // Index the brackets from the outermost open one, so nested pairs are scanned once.
+                    $this->bracketEnd($text, $brackets[0][0]);
                     [$openPos, $openerCount, $isLabel] = array_pop($brackets);
-                    $skipEnd = $isLabel ? $i + 1 : $this->linkTargetEnd($text, $openPos, $i);
+                    $skipEnd = $isLabel ? $this->attachedAttributesEnd($text, $i + 1) : $this->linkTargetEnd($text, $openPos, $i);
                     // A reference label is scanned as text: its quotes may close an earlier opener.
                     if (!$isLabel && $skipEnd === $i + 2 && $text[$i + 1] === '[') {
                         $brackets[] = [$i + 1, $openerCount, true];
@@ -1892,7 +1894,9 @@ class InlineParser
                     continue;
                 }
                 if ($char === '[' && ($text[$i + 1] ?? '') !== '^') {
-                    $brackets[] = [$i, count($openerTypes), false];
+                    if ($lastBracket !== false && $lastBracket > $i) {
+                        $brackets[] = [$i, count($openerTypes), false];
+                    }
 
                     continue;
                 }
@@ -1993,14 +1997,38 @@ class InlineParser
             return null;
         }
         if ($next === '(') {
-            return $this->findLinkDestinationEnd($text, $close + 1);
+            $destinationEnd = $this->findLinkDestinationEnd($text, $close + 1);
+
+            return $destinationEnd === null ? null : $this->attachedAttributesEnd($text, $destinationEnd);
         }
         if ($next === '{') {
-            return $this->inlineAttributeEnd($text, $close + 1);
+            $attributesEnd = $this->attachedAttributesEnd($text, $close + 1);
+
+            return $attributesEnd > $close + 1 ? $attributesEnd : null;
         }
 
         // The label itself is scanned on: only the `[` that opens it is skipped.
         return $this->bracketEnd($text, $close + 1, true) === null ? null : $close + 2;
+    }
+
+    /**
+     * End of the attribute blocks applyConsecutiveAttributes() takes at $pos ($pos if none).
+     */
+    private function attachedAttributesEnd(string $text, int $pos): int
+    {
+        $length = strlen($text);
+        while ($pos < $length && $text[$pos] === '{') {
+            $attrEnd = $this->findAttributeEnd($text, $pos);
+            if (
+                $attrEnd === null || isset($this->invalidAttributeStarts[$pos])
+                || !$this->isValidAttrPayload(substr($text, $pos + 1, $attrEnd - $pos - 1))
+            ) {
+                break;
+            }
+            $pos = $attrEnd + 1;
+        }
+
+        return $pos;
     }
 
     /**

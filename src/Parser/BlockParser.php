@@ -912,10 +912,7 @@ class BlockParser
             // A tab before the brace is indentation too.
             $attrLead = strspn($line, " \t");
             if ($attrConsumed === null && $attrLead > $lead && ($line[$attrLead] ?? '') === '{') {
-                $attrConsumed = $this->tryParseBlockAttributes(array_map(
-                    static fn (string $l): string => substr($l, min($attrLead, strspn($l, " \t"))),
-                    $lines,
-                ), $i);
+                $attrConsumed = $this->tryParseBlockAttributes($this->dedentedLines($lines, $attrLead, $dedented, true), $i);
             }
             if ($attrConsumed !== null) {
                 $i += $attrConsumed;
@@ -1013,25 +1010,28 @@ class BlockParser
     }
 
     /**
-     * The lines with up to $lead leading spaces removed from each, cached per
-     * width so a run of indented blocks does not copy the lines again.
+     * The lines with up to $lead leading spaces (and tabs if $tabs) removed from each,
+     * cached per width so a run of indented blocks does not copy the lines again.
      *
      * @param array<string> $lines
      * @param int $lead
      * @param array<int, array<string>> $cache
+     * @param bool $tabs
      *
      * @return array<string>
      */
-    private function dedentedLines(array $lines, int $lead, array &$cache): array
+    private function dedentedLines(array $lines, int $lead, array &$cache, bool $tabs = false): array
     {
-        if (!isset($cache[$lead])) {
-            $cache[$lead] = array_map(
-                static fn (string $l): string => substr($l, min($lead, strspn($l, ' '))),
+        $key = $tabs ? -$lead : $lead;
+        $chars = $tabs ? " \t" : ' ';
+        if (!isset($cache[$key])) {
+            $cache[$key] = array_map(
+                static fn (string $l): string => substr($l, min($lead, strspn($l, $chars))),
                 $lines,
             );
         }
 
-        return $cache[$lead];
+        return $cache[$key];
     }
 
     /**
@@ -2494,7 +2494,7 @@ class BlockParser
                 // A brace line the attribute parser rejects goes on as paragraph text.
                 if (
                     !str_starts_with(ltrim($content, " \t"), '{')
-                    || $this->isSingleLineBlockAttribute(ltrim($content, ' '))
+                    || $this->isSingleLineBlockAttribute(ltrim($content, " \t"))
                 ) {
                     $state['paragraphOpen'] = false;
                 }
