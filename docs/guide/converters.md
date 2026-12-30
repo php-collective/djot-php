@@ -52,8 +52,11 @@ $converter->convertFileAndSave('/path/to/input.md', '/path/to/output.djot');
 - Preserves character-reference meaning and Markdown reference links
 - Handles nested formatting (bold inside italic, etc.)
 - Safe to run on mixed Markdown/Djot content
-- Block-level syntax (headings, lists, etc.) passes through unchanged
-- Setext headings (text underlined with `===` or `---`) become `#` and `##` headings
+- Finds blocks and emphasis by the CommonMark and GFM rules, and adds the blank lines Djot needs between blocks
+- Setext headings (text underlined with `===` or `---`) become `#` and `##` headings, and indented code becomes a fenced block
+- Tables get outer pipes, a separator without spaces, and the missing cells of short rows; cells beyond the header are kept
+- Keeps the language and a `[label]` of a code fence; other words after the language are dropped
+- A block that follows text in a list item gets a blank line above it, which makes the list loose
 
 **Use Cases:**
 - Migrating Markdown documentation to Djot
@@ -95,6 +98,8 @@ $djot = $converter->convert($bbcodeText);
 | `[spoiler=Title]...[/spoiler]` | `{title="Title"}\n::: spoiler` |
 | `[table]...[/table]` | Djot table syntax |
 | `[youtube]ID[/youtube]` | `![YouTube](url)` |
+
+The content of `[code]` and addresses stay as they are. In other text, `*`, `_` and backticks are escaped. Lists and quotes can be nested in each other.
 
 **Stripped Tags:**
 - `[size=X]` - no Djot equivalent
@@ -175,6 +180,8 @@ $djot = $converter->convert($html);
 | `<table>` + `<caption>` | Table with `^ caption` |
 | `<dl>`, `<dt>`, `<dd>` | Definition list |
 | `<span class="x">` | `[text]{.x}` |
+| `<span class="math inline">\(x\)</span>`, `<math>` | `` $`x` `` |
+| `<span class="math display">\[x\]</span>`, `<math display="block">` | `` $$`x` `` |
 | `<figure>` + `<img>` + `<figcaption>` | Image with `^ caption` |
 | `<figure>` + `<blockquote>` + `<figcaption>` | Block quote with `^ caption` |
 

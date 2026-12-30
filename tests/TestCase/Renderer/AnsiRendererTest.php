@@ -298,4 +298,12 @@ class AnsiRendererTest extends TestCase
         $this->assertStringContainsString('☑', $output);
         $this->assertStringContainsString('☐', $output);
     }
+
+    public function testFirstLineOfCodeKeepsItsIndentation(): void
+    {
+        $document = (new DjotConverter())->parse("```\n  first\n  second\n```");
+        $renderer = new AnsiRenderer(useColors: false, useUnicode: false);
+
+        $this->assertSame("    first\n    second\n", $renderer->render($document));
+    }
 }

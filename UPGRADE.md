@@ -37,6 +37,29 @@ Nothing changes in how lists nest if you use `nestedListsWithoutBlankLine`, `blo
 
 `MarkdownToDjot` follows Markdown for numbered lines: `2. item` directly below paragraph text stays text, because only a list that starts with 1 can interrupt a paragraph. Add a blank line above the list to keep it a list.
 
+### Behavior changes: importers
+
+`MarkdownToDjot` follows CommonMark and GFM for blocks and emphasis:
+
+- Tables get their header row when the separator has spaces (`| --- | --- |`), when the outer pipes are missing, and right below a paragraph. A cell or row that is not a table in GFM stays text.
+- Indented code in list items, quotes and footnotes becomes a fenced block. Before, its content was converted as text.
+- A row with fewer cells than the header gets the missing ones. Extra cells are kept, although GFM drops them.
+- Emphasis can span lines and hold links, but does not cross the edge of a link text. `*` also works inside words (`2*3*4`), `_` does not. What stays text is escaped where Djot would read it as markup.
+- A NUL character becomes U+FFFD.
+- Only the first word of a fence's info string and a `[label]` are kept: ` ```php app/User.php ` becomes ` ```php `.
+- Closing `#` signs of a heading are removed, `___` is a thematic break, and `>text` is a quote.
+- A blank line now stands above a table, fence or break that follows text in a list item, so that list becomes loose.
+
+`HtmlToDjot` keeps text directly inside `<ul>` and `<ol>`, splits a link around blocks into one link per block, and writes the attributes of figures, rules and nested lists. Text in a table outside its cells goes above the table, as in browsers. A `<div>` around `<dt>` and `<dd>` no longer hides them. Of a tag with more than 1000 attributes, only the first 1000 are read. The charset of a `<meta>` is read the same way with every libxml version, and ignored if the text is valid UTF-8. Other charsets than ISO-8859-1 need `ext-iconv`. A link that holds only a code block is written below the block, with its URL as the text. `<span class="math inline">\(...\)</span>` and `<span class="math display">\[...\]</span>`, as Djot renders math, become math again, and `<math>` no longer leaves a `$` behind the formula.
+
+`BbcodeToDjot` leaves `[code]` content and addresses untouched, nests lists and quotes up to 100 levels, and escapes `*`, `_` and backticks in text. The first row of a table is now its header row, and text outside the cells goes above the table.
+
+### Behavior changes: renderers
+
+- `MarkdownRenderer` prints a table caption as a paragraph below the table.
+- `PlainTextRenderer` prints `[x]` and `[ ]` for task items.
+- `AnsiRenderer` keeps the indentation of code on the first line of the output.
+
 ### Subclasses of `BlockParser`
 
 These protected methods used to get an indented block with its indentation already removed from `$lines`. They now get the lines as written:
@@ -53,7 +76,10 @@ If you override one of them and look at the line, trim it first: `ltrim($lines[$
 
 Add the new optional parameter if you override `HtmlToDjot::formatCaptionText()`: `?DOMElement $caption = null`. PHP stops with a fatal error otherwise.
 
-The protected methods `MarkdownToDjot::countDefinitions()` and `isDefinedOnce()` are gone.
+These protected methods are gone:
+
+- `MarkdownToDjot`: `countDefinitions()`, `isDefinedOnce()` and `indentedCode()`
+- `BbcodeToDjot`: `convertLists()`, `convertQuotes()` and `parseQuotesWithDepth()`, replaced by `convertContainers()`
 
 ## Upgrading to 0.1.38
 

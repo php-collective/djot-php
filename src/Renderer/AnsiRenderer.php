@@ -379,7 +379,8 @@ class AnsiRenderer implements RendererInterface
         // Normalize multiple blank lines
         $output = preg_replace("/\n{3,}/", "\n\n", $output) ?? $output;
 
-        $output = trim($output) . "\n";
+        // Spaces at the start may be the indentation of code.
+        $output = ltrim(rtrim($output), "\n") . "\n";
 
         // The internal non-breaking-space placeholder collapses to an
         // ordinary space in terminal output. Done as the final step, after

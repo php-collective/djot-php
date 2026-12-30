@@ -15,6 +15,7 @@
         "php": "^8.2"
     },
     "suggest": {
+        "ext-iconv": "Reads HTML that declares a charset other than UTF-8 or ISO-8859-1 in HtmlToDjot.",
         "ext-intl": "Recommended for heading-ID transliteration: enables ICU romanization of non-Latin scripts (e.g. CJK, Arabic). Without it, a baked map covers Latin/Cyrillic/Greek/punctuation identically and other scripts fall back to generated `s-N` ids."
     },
     "require-dev": {
