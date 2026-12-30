@@ -308,7 +308,7 @@ class HeadingReferenceExtension implements ResettableExtensionInterface, BeforeR
             }
         }
 
-        foreach ($node->getChildren() as $child) {
+        foreach ($node->getNestedNodes() as $child) {
             $this->collectPlaceholders($child);
         }
     }

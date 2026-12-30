@@ -33,6 +33,25 @@ class Table extends BlockNode
         return $this->caption;
     }
 
+    public function removeCaption(): void
+    {
+        $this->caption = null;
+    }
+
+    public function getNestedNodes(): array
+    {
+        return $this->caption !== null ? [$this->caption, ...$this->children] : $this->children;
+    }
+
+    public function __clone(): void
+    {
+        parent::__clone();
+
+        if ($this->caption !== null) {
+            $this->caption = clone $this->caption;
+        }
+    }
+
     public function hasCaption(): bool
     {
         return $this->caption !== null;

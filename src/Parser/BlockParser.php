@@ -6485,7 +6485,7 @@ class BlockParser
             }
         }
 
-        foreach ($node->getChildren() as $child) {
+        foreach ($node->getNestedNodes() as $child) {
             $this->collectExplicitIds($child, $ids);
         }
     }

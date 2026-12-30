@@ -8,6 +8,7 @@ use Djot\Exception\ProfileViolationException;
 use Djot\LinkPolicy;
 use Djot\Node\Block\BlockNode;
 use Djot\Node\Block\BlockQuote;
+use Djot\Node\Block\Caption;
 use Djot\Node\Block\CodeBlock;
 use Djot\Node\Block\Comment;
 use Djot\Node\Block\DefinitionDescription;
@@ -115,6 +116,31 @@ class ProfileFilter
 
             // Recursively filter children
             $this->filterChildren($child, $profile, $depth + 1);
+
+            if ($child instanceof Table && $child->getCaption() !== null) {
+                $this->filterTableCaption($child, $child->getCaption(), $profile, $depth + 1);
+            }
+        }
+    }
+
+    /**
+     * A caption the profile turns into text stays the caption of its table, without markup.
+     */
+    private function filterTableCaption(Table $table, Caption $caption, Profile $profile, int $depth): void
+    {
+        $holder = new Document();
+        $holder->appendChild($caption);
+        $this->filterChildren($holder, $profile, $depth);
+
+        $filtered = $holder->getChildren()[0] ?? null;
+        if ($filtered === null) {
+            $table->removeCaption();
+        } elseif ($filtered !== $caption) {
+            $text = new Caption();
+            foreach ($filtered->getChildren() as $child) {
+                $text->appendChild($child);
+            }
+            $table->setCaption($text);
         }
     }
 
@@ -256,6 +282,14 @@ class ProfileFilter
             // Recursively clean up children first
             $this->cleanupEmptyContainers($child);
 
+            $caption = $child instanceof Table ? $child->getCaption() : null;
+            if ($child instanceof Table && $caption !== null) {
+                $this->cleanupEmptyContainers($caption);
+                if ($this->isEmptyContainer($caption)) {
+                    $child->removeCaption();
+                }
+            }
+
             // Check if this node is now empty and should be removed
             if ($this->isEmptyContainer($child)) {
                 $parent->removeChild($child);
@@ -356,6 +390,9 @@ class ProfileFilter
                     }
                     $rows[] = implode(' | ', $cells);
                 }
+            }
+            if ($node->getCaption() !== null) {
+                $rows[] = $this->extractTextContent($node->getCaption());
             }
 
             return implode("\n", $rows);

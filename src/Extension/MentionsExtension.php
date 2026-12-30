@@ -152,7 +152,7 @@ class MentionsExtension implements BeforeRenderExtensionInterface
                 }
             }
         }
-        foreach ($node->getChildren() as $child) {
+        foreach ($node->getNestedNodes() as $child) {
             $this->resolveMentions($child, $insideLink || $node instanceof Link);
         }
     }

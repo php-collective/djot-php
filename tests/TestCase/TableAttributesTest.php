@@ -482,4 +482,12 @@ DJOT;
         $this->assertStringContainsString("\u{201C}", $html); // Left double quote
         $this->assertStringContainsString("\u{201D}", $html); // Right double quote
     }
+
+    public function testLinkToIdInCaptionGivesNoWarning(): void
+    {
+        $converter = new DjotConverter(warnings: true);
+        $converter->convert("| A |\n^ [cap]{#c}\n\n[x](#c)");
+
+        $this->assertSame([], $converter->getWarnings());
+    }
 }

@@ -12,6 +12,7 @@ use Djot\Node\Block\DefinitionList;
 use Djot\Node\Block\DefinitionTerm;
 use Djot\Node\Block\Div;
 use Djot\Node\Block\Heading;
+use Djot\Node\Block\Paragraph;
 use Djot\Node\Block\Table;
 use Djot\Node\Block\TableCell;
 use Djot\Node\Block\TableRow;
@@ -737,6 +738,15 @@ class TabsExtension implements ResettableExtensionInterface
                 }
                 $lines[] = '|' . implode('|', $separators) . '|';
             }
+        }
+
+        $caption = $table->getCaption();
+        if ($caption !== null) {
+            $paragraph = new Paragraph();
+            foreach ($caption->getChildren() as $child) {
+                $paragraph->appendChild(clone $child);
+            }
+            $lines[] = '^ ' . rtrim((new HtmlToDjot(trustedRoundTrip: true))->convert($renderer->renderNodeFragment($paragraph)), "\n");
         }
 
         return implode("\n", $lines);

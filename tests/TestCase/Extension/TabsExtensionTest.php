@@ -993,4 +993,15 @@ DJOT;
 
         $this->assertStringContainsString('>Use npm x :a: i *now</label>', $html);
     }
+
+    public function testRoundTripKeepsTableCaption(): void
+    {
+        $converter = new DjotConverter();
+        $converter->getHtmlRenderer()->setRoundTripMode(true);
+        $converter->addExtension(new TabsExtension());
+
+        $html = $converter->convert(":::: tabs\n::: tab\n### A\n\n| a |\n|---|\n| b |\n^ Cap *c*\n:::\n::::");
+
+        $this->assertStringContainsString("| b |\n^ Cap *c*\n", (new HtmlToDjot(trustedRoundTrip: true))->convert($html));
+    }
 }

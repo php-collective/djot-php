@@ -169,7 +169,7 @@ class CitationsExtension implements ExtensionInterface, BeforeRenderExtensionInt
      */
     protected function collectCitationSpans(Node $node, array &$spans, array &$groups): void
     {
-        foreach ($node->getChildren() as $child) {
+        foreach ($node->getNestedNodes() as $child) {
             if ($child instanceof Span && $child->hasAttribute('data-citation-items')) {
                 $spans[] = $child;
                 $group = $this->decodeCitationGroup($child->getAttribute('data-citation-items'));

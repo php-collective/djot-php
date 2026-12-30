@@ -8,6 +8,7 @@ use Djot\DjotConverter;
 use Djot\Extension\CitationGroup;
 use Djot\Extension\CitationsExtension;
 use Djot\Node\Document;
+use Djot\Renderer\PlainTextRenderer;
 use PHPUnit\Framework\TestCase;
 
 class CitationsExtensionTest extends TestCase
@@ -188,5 +189,13 @@ class CitationsExtensionTest extends TestCase
 
         $this->assertStringContainsString('[@kuhn1962]', $html);
         $this->assertStringNotContainsString('data-citation-rendered="resolved"', $html);
+    }
+
+    public function testResolverSeesTableCaption(): void
+    {
+        $converter = new DjotConverter(renderer: new PlainTextRenderer());
+        $converter->addExtension(new CitationsExtension(static fn (array $groups): array => [$groups[0]->id => 'Doe']));
+
+        $this->assertSame("A\nDoe\n", $converter->convert("| A |\n^ [@doe]"));
     }
 }

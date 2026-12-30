@@ -327,4 +327,15 @@ DJOT);
             $converter->convert("# Intro\n\n[a [[Intro]] b [[Intro|label]]](u)"),
         );
     }
+
+    public function testReferenceInTableCaption(): void
+    {
+        $converter = new DjotConverter();
+        $converter->addExtension(new HeadingReferenceExtension());
+
+        $this->assertStringContainsString(
+            '<caption>See <a href="#Intro" class="heading-ref">Intro</a></caption>',
+            $converter->convert("# Intro\n\n| A |\n^ See [[Intro]]"),
+        );
+    }
 }

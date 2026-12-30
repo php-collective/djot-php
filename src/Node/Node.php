@@ -54,6 +54,16 @@ abstract class Node
         return $this->children;
     }
 
+    /**
+     * The nodes a tree walk has to visit below this one: the children and content kept elsewhere, such as a table caption.
+     *
+     * @return array<\Djot\Node\Node>
+     */
+    public function getNestedNodes(): array
+    {
+        return $this->children;
+    }
+
     public function getParent(): ?Node
     {
         return $this->parent;

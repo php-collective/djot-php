@@ -1192,4 +1192,23 @@ DJOT;
         $this->assertStringContainsString('After', $html);
         $this->assertFalse($converter->hasProfileViolations());
     }
+
+    public function testProfileAppliesToTableCaption(): void
+    {
+        $djot = "| a |\n^ cap `<b>`{=html} _e_";
+
+        $converter = new DjotConverter(profile: Profile::article());
+        $this->assertStringContainsString('<caption>cap &lt;b&gt; <em>e</em></caption>', $converter->convert($djot));
+        $this->assertSame('raw_inline', $converter->getProfileViolations()[0]->nodeType);
+
+        $converter = new DjotConverter(profile: Profile::article()->onDisallowed(Profile::ACTION_STRIP));
+        $this->assertStringNotContainsString('<b>', $converter->convert($djot));
+        $this->assertStringNotContainsString('<caption>', $converter->convert("| a |\n^ `<b>`{=html}"));
+
+        $converter = new DjotConverter(profile: Profile::article()->denyBlock(['caption']));
+        $this->assertStringContainsString('<caption>cap  &lt;b&gt;   e</caption>', $converter->convert($djot));
+
+        $converter = new DjotConverter(profile: Profile::comment());
+        $this->assertStringContainsString('cap', $converter->convert($djot));
+    }
 }

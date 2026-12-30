@@ -41,6 +41,7 @@ Nothing changes in how lists nest if you use `nestedListsWithoutBlankLine`, `blo
 - `TabsExtension` and `CodeGroupExtension` keep content beside the tabs or code blocks: above the first one it comes before the labels, otherwise below the panels. Before, it was lost. If you use the CSS from the docs, add the new rules for this content.
 - `TabsExtension` keeps code, math, symbols and image alt text of a heading in the tab label.
 - `AutolinkExtension`, `WikilinksExtension` and `HeadingReferenceExtension` create no link inside the text of a link. Before, the output had an `<a>` in an `<a>`.
+- Table captions take part in everything that walks the document: heading references, citation and mention resolvers, `InlineFootnotesToParenthesesTransform`, and profiles. Elements a profile disallows are now filtered in a table caption too.
 - `MentionsExtension` leaves the `@example` in `me@example.org` as text.
 
 ### Behavior changes: converters
