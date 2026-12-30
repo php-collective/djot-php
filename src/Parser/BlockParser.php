@@ -1762,7 +1762,7 @@ class BlockParser
             } elseif (preg_match('/^[ ]*#{1,6}(?:[ \t]|$)/', $nextLine)) {
                 // Different level heading marker (or empty heading) starts a new heading
                 break;
-            } elseif (!$this->startsHeadingBlock($nextLine) && !$this->opensClosedComment($lines, $i)) {
+            } elseif (!$this->startsHeadingBlock($nextLine)) {
                 // "Lazy" continuation - plain text continues the heading, without its indent
                 if ($content !== '') {
                     $content .= "\n";
@@ -1786,32 +1786,6 @@ class BlockParser
         $parent->appendChild($heading);
 
         return $i - $start;
-    }
-
-    /**
-     * Whether a `{%` line opens a comment whose first `}`, on a later indented line, is a `%}`.
-     *
-     * @param array<string> $lines
-     * @param int $start
-     */
-    private function opensClosedComment(array $lines, int $start): bool
-    {
-        $line = ltrim($lines[$start], " \t");
-        if (!str_starts_with($line, '{%') || str_contains($line, '}')) {
-            return false;
-        }
-        for ($i = $start + 1, $count = count($lines); $i < $count; $i++) {
-            if (preg_match('/^[ \t]+\S/', $lines[$i]) !== 1) {
-                return false;
-            }
-            // The first `}` ends the comment, so it must be the one in `%}`.
-            $brace = strpos($lines[$i], '}');
-            if ($brace !== false) {
-                return $lines[$i][$brace - 1] === '%';
-            }
-        }
-
-        return false;
     }
 
     /**
@@ -2494,7 +2468,11 @@ class BlockParser
             // (as in the div-body scanner). A fence after the heading or its
             // continuation lines still opens a code block; any other block
             // start ends the heading too.
-            if (IndentationHelper::isBlankLine($content) || $this->startsHeadingBlock($content)) {
+            // An unclosed attribute line may close on a later line, which this scan cannot see.
+            if (
+                IndentationHelper::isBlankLine($content)
+                || ($this->startsHeadingBlock($content) && !AttributeParser::opensUnclosedBlock(ltrim($content, " \t")))
+            ) {
                 $state['headingOpen'] = false;
                 // A brace line the attribute parser rejects goes on as paragraph text.
                 if (
@@ -2781,7 +2759,7 @@ class BlockParser
                             }
                             // A base-indent line that opens a real block ends the list
                             // content; `>x` or `***x` opens none and stays lazy text.
-                            if ($this->opensBlock($trimmedLine) || preg_match('/^:(?: |$)/', $trimmedLine) === 1) {
+                            if ($this->endsLazyContinuation($trimmedLine) || preg_match('/^:(?: |$)/', $trimmedLine) === 1) {
                                 break;
                             }
                             // Only an open paragraph takes a lazy line; after a fence or
@@ -3100,7 +3078,7 @@ class BlockParser
                         // A lazy line continues the inner item's open paragraph.
                         if (
                             !$gatherState['paragraphOpen'] || $gathered === [] || $gathered[array_key_last($gathered)] === ''
-                            || $this->opensBlock($subLine) || preg_match('/^:(?: |$)/', ltrim($subLine)) === 1
+                            || $this->endsLazyContinuation($subLine) || preg_match('/^:(?: |$)/', ltrim($subLine)) === 1
                         ) {
                             break;
                         }
