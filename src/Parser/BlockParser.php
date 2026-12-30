@@ -871,8 +871,8 @@ class BlockParser
     {
         $i = 0;
         $count = count($lines);
-        /** @var array<int, array<string>> $dedented */
-        $dedented = [];
+        // Indented openers read the lines shifted left; dedentBlockReach() shifts only what they reach.
+        $view = $lines;
 
         while ($i < $count) {
             CycleCollection::checkpoint();
@@ -895,7 +895,9 @@ class BlockParser
             $attrConsumed = $this->tryParseBlockAttributes($lines, $i);
             $lead = strspn($line, ' ');
             if ($attrConsumed === null && $lead > 0 && ($line[$lead] ?? '') === '{') {
-                $attrConsumed = $this->tryParseBlockAttributes($this->dedentedLines($lines, $lead, $dedented), $i);
+                $reach = $this->dedentBlockReach($view, $lines, $i, $lead, '{', $parent);
+                $attrConsumed = $this->tryParseBlockAttributes($view, $i);
+                $this->restoreLines($view, $lines, $i, $reach);
             }
             if ($attrConsumed !== null) {
                 $i += $attrConsumed;
@@ -942,8 +944,8 @@ class BlockParser
             // "Indentation is only significant for list item or footnote
             // nesting"), so parse these openers on the lines shifted left.
             if ($lead > 0 && str_contains('#>|:^[', $marker)) {
-                // A heading reads its own indentation, so it needs no shifted copy of the lines.
-                $view = $marker === '#' ? $lines : $this->dedentedLines($lines, $lead, $dedented);
+                // A heading reads its own indentation, so it needs no shifted lines.
+                $reach = $marker === '#' ? $i - 1 : $this->dedentBlockReach($view, $lines, $i, $lead, $marker, $parent);
                 $consumed = match ($marker) {
                     '#' => $this->tryParseHeading($parent, $lines, $i),
                     '>' => $this->tryParseBlockQuote($parent, $view, $i, $lineMap),
@@ -952,6 +954,7 @@ class BlockParser
                     '[' => $this->tryParseFootnoteDefinition($view, $i, $parent, $lineMap),
                     default => $this->tryParseCaption($parent, $view, $i),
                 };
+                $this->restoreLines($view, $lines, $i, $reach);
                 if ($consumed !== null) {
                     $this->stampSourceLine($parent, $childrenBefore, $sourceLine);
                     $i += $consumed;
@@ -993,25 +996,100 @@ class BlockParser
     }
 
     /**
-     * The lines with up to $lead leading spaces removed from each, cached per
-     * width so a run of indented blocks does not copy the lines again.
+     * Shift left by up to $lead spaces, in $view, the lines from $start that the block
+     * parser for $marker can read, and return the index of the last one.
      *
+     * Each rule stops at a line its parser cannot take, so the parser never reads past it;
+     * a parser change that reads further must widen the rule here.
+     *
+     * @param array<string> $view
      * @param array<string> $lines
+     * @param int $start
      * @param int $lead
-     * @param array<int, array<string>> $cache
-     *
-     * @return array<string>
+     * @param string $marker
+     * @param \Djot\Node\Node $parent
      */
-    private function dedentedLines(array $lines, int $lead, array &$cache): array
+    private function dedentBlockReach(array &$view, array $lines, int $start, int $lead, string $marker, Node $parent): int
     {
-        if (!isset($cache[$lead])) {
-            $cache[$lead] = array_map(
-                static fn (string $l): string => substr($l, min($lead, strspn($l, ' '))),
-                $lines,
-            );
+        $first = substr($lines[$start], $lead);
+        $view[$start] = $first;
+        if (!$this->mayOpenIndentedBlock($marker, $first, $parent)) {
+            return $start;
         }
 
-        return $cache[$lead];
+        $count = count($lines);
+        $previousBlank = false;
+        for ($j = $start + 1; $j < $count; $j++) {
+            $line = substr($lines[$j], min($lead, strspn($lines[$j], ' ')));
+            $view[$j] = $line;
+            if ($this->endsIndentedBlockReach($marker, $line, $previousBlank)) {
+                return $j;
+            }
+            $previousBlank = IndentationHelper::isBlankLine($line);
+        }
+
+        return $count - 1;
+    }
+
+    /**
+     * Whether the dedented opener line can start the block, so its parser reads on.
+     */
+    private function mayOpenIndentedBlock(string $marker, string $line, Node $parent): bool
+    {
+        if ($marker === '^') {
+            $children = $parent->getChildren();
+            $last = $children === [] ? null : $children[count($children) - 1];
+
+            return str_starts_with($line, '^ ')
+                && ($last instanceof Table || $last instanceof BlockQuote || $last instanceof Paragraph);
+        }
+
+        return match ($marker) {
+            '>' => preg_match('/^>(?:[ \t]|$)/', $line) === 1,
+            '|' => $this->tableParser->isTableRow($line) || $this->tableParser->isPotentialTableRowWithUnclosedCodeSpan($line),
+            ':' => preg_match('/^:(?:[ \t]|$)/', $line) === 1,
+            '[' => preg_match('/^[ \t]*\[\^[^\]]+\]:(?:[ \t]|$)/', $line) === 1,
+            default => true,
+        };
+    }
+
+    /**
+     * Whether the block parser for $marker stops at the dedented $line, reading nothing after it.
+     */
+    private function endsIndentedBlockReach(string $marker, string $line, bool $previousBlank): bool
+    {
+        $blank = IndentationHelper::isBlankLine($line);
+
+        return match ($marker) {
+            // A quote ends at a blank line, and at an unquoted line that opens a block.
+            '>' => $blank || (preg_match('/^[ \t]*>(?:[ \t]|$)/', $line) !== 1 && $this->opensBlock($line)),
+            // A caption ends at a blank line, a table row or another block.
+            '^' => $blank || str_starts_with($line, '|') || ($this->startsNewBlock($line) && !str_starts_with($line, '^ ')),
+            // tryParseTable() scans every following line that starts with `|` or `+`.
+            '|' => !in_array(ltrim($line)[0] ?? '', ['|', '+'], true),
+            // Footnotes and definitions hold indented lines; an unindented one after a blank
+            // line, or one that opens a block, cannot continue them lazily.
+            '[' => !$blank && !in_array($line[0], [' ', "\t"], true) && ($previousBlank || $this->opensBlock($line)),
+            ':' => !$blank && !in_array($line[0], [' ', "\t", ':'], true)
+                && ($previousBlank || ($line[0] !== '{' && $this->isBlockElementStart($line))),
+            // A multi-line attribute block runs over indented lines to its closing brace.
+            default => preg_match('/^(.*)\}\s*$/', $line) === 1 || preg_match('/^\s+/', $line) !== 1,
+        };
+    }
+
+    /**
+     * Put the unshifted lines $start..$end back into $view.
+     *
+     * @param array<string> $view
+     * @param array<string> $lines
+     * @param int $start
+     * @param int $end
+     */
+    private function restoreLines(array &$view, array $lines, int $start, int $end): void
+    {
+        for ($j = $start; $j <= $end; $j++) {
+            $view[$j] = $lines[$j];
+        }
     }
 
     /**
