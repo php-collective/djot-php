@@ -229,10 +229,10 @@ class HtmlToDjot
 
         return preg_replace_callback(
             '/<!--(?:[^-]++|-(?!->))*+(?:-->|\z)'
-            . '|(<(script|style|title|xmp|textarea)(?=[\s\/>])' . $attributes . ')((?:[^<]++|<(?!\/\2[\s\/>]))*+)(<\/\2|\z)'
+            . '|(<(script|style|title|xmp|textarea)(?=[\s\/>])' . $attributes . '(?<!\/>))((?:[^<]++|<(?!\/\2[\s\/>]))*+)(<\/\2|\z)'
             . '|<\/?[a-z]' . $attributes . '/is',
-            static fn (array $match): string => strtolower($match[2] ?? '') === 'textarea' && $match[4] !== ''
-                ? $match[1] . str_replace('<', '&lt;', $match[3]) . $match[4]
+            static fn (array $match): string => strtolower($match[2] ?? '') === 'textarea'
+                ? $match[1] . str_replace('<', '&lt;', $match[3]) . ($match[4] ?: '</textarea>')
                 : $match[0],
             $html,
         ) ?? $html;
