@@ -920,7 +920,7 @@ DJOT;
             'code span across lines' => ["hello `foo\n2) -  [x] literal`", "hello `foo\n2) -  [x] literal`"],
             'code span across lines before a bullet' => ["hello `foo\n-  [x] literal`", "hello `foo\n\n-  [x] literal`"],
             'known loss: code span before a blank line' => ["a `b`\n\n-  [x] c", "a `b`\n\n-  [x] c"],
-            'ordered item after text' => ["text\n2. -  [x] a", "text\n\n2. -  [x] a"],
+            'ordered item after text' => ["text\n2. -  [x] a", "text\n2. -  [x] a"],
             'known loss: bullet in an ordered item after text' => ["text\n1. -  [x] a", "text\n\n1. -  [x] a"],
             'fence after a Djot list marker' => ["a. ~~~\n  -  [x] code\n  ~~~", "a. ~~~\n  -  [x] code\n  ~~~"],
             'known loss: closed code span' => ["-  [x] run `test`\n-  [x] deploy", "-  [x] run `test`\n-  [x] deploy"],
@@ -1175,7 +1175,7 @@ DJOT;
             'link title in an HTML block' => ["<div>\n[x](/u \"t\")\n</div>", "<div>\n[x](/u \"t\")\n</div>"],
             'link title in a raw block' => ["<pre>\n[x](/u \"t\")\n</pre>", "<pre>\n[x](/u \"t\")\n</pre>"],
             'link title after a run that may open code' => ["` a\n[x](/u \"t\")\n- c `", "` a\n[x](/u \"t\")\n\n- c `"],
-            'link title after a label with a colon' => ['- [a]: [x](/u "t")', '- [a]: [x](/u "t")'],
+            'link title after a label with a colon' => ['- [a]: [x](/u "t")', '- \[a]: [x](/u){title="t"}'],
             'link title after a div marker' => ['::: [x](/u "t")', '::: [x](/u "t")'],
             'line breaks in a title' => ['[x](/u "a&#10;&#10;b")', '[x](/u){title="a  b"}'],
             'pipe reference in a table title' => ["| h |\n|---|\n| [x](/u \"a&#124;b\") |", "| h |\n|---|\n| [x](/u){title=\"a\\|b\"} |"],
@@ -1523,7 +1523,12 @@ DJOT;
             'paragraph after it' => ["[r]: /u \"t\"\n   text\n", "{title=\"t\"}\n[r]: /u\n\n   text\n"],
             'CRLF' => ["[r]: /u \"t\"\r\n", "{title=\"t\"}\r\n[r]: /u\r\n"],
             // Markdown takes the first definition of a label, Djot the last.
-            'label defined twice' => ["[r]: /u \"t\"\n[R]: /v\n", "[r]: /u \"t\"\n[R]: /v\n"],
+            'label defined twice' => ["[r]: /u \"t\"\n[R]: /v\n", "{title=\"t\"}\n[r]: /u\n\n"],
+            'label first defined in a quote' => [
+                "> [r]: /u\n\n[R]: /v \"t\"\n",
+                "> [r]: /u\n\n[R]: /v \"t\"\n",
+            ],
+            'pointy destination with a space' => ["[r]: </a b> \"t\"\n", "{title=\"t\"}\n[r]: /a%20b\n"],
             'labels that are the same after decoding' => [
                 "[a&b]: /u\n\n[a&amp;b]: /v \"t\"\n",
                 "[a&b]: /u\n\n[a&b]: /v \"t\"\n",
@@ -1552,7 +1557,7 @@ DJOT;
             ],
             'references that differ only in case' => [
                 "[&eacute;]: /u\n\n[&Eacute;]: /v \"t\"\n",
-                "[é]: /u\n\n[É]: /v \"t\"\n",
+                "[é]: /u\n\n",
             ],
             'escaped closing bracket in the label' => [
                 "[a\\]b]: /u \"t\"\n",
@@ -1576,5 +1581,140 @@ DJOT;
     public function testReferenceDefinitionTitleBecomesAttribute(string $markdown, string $djot): void
     {
         $this->assertSame($djot, (new MarkdownToDjot())->convert($markdown));
+    }
+
+    /**
+     * Djot for Markdown whose links depend on the lines around them. The HTML is what commonmark.js
+     * renders, apart from whitespace, quotes and `<p>` in loose lists.
+     *
+     * @return array<string, array{string, string}>
+     */
+    public static function linksAcrossLines(): array
+    {
+        return [
+            'title on a list continuation line' => [
+                "10. Install\n    [Guide](/guide \"Setup\")\n",
+                '<ol start="10"><li>Install<a href="/guide" title="Setup">Guide</a></li></ol>',
+            ],
+            'title on an indented paragraph line' => [
+                "para\n     [Guide](/guide \"Setup\")\n",
+                '<p>para<a href="/guide" title="Setup">Guide</a></p>',
+            ],
+            'title on an indented quote line' => [
+                "> para\n>     [x](/u \"T\")\n",
+                '<blockquote><p>para<a href="/u" title="T">x</a></p></blockquote>',
+            ],
+            'title after a label and text' => [
+                "[Docs]: Read [this](/u \"Title\") before setup\n",
+                '<p>[Docs]: Read <a href="/u" title="Title">this</a> before setup</p>',
+            ],
+            'title right after a label' => [
+                "[a]: [x](/u \"t\")\n",
+                '<p>[a]: <a href="/u" title="t">x</a></p>',
+            ],
+            'title after a code span over two quote lines' => [
+                "> `a\n> b` [x](/u \"T\")\n",
+                '<blockquote><p><code>ab</code> <a href="/u" title="T">x</a></p></blockquote>',
+            ],
+            'link text with a list number' => [
+                "[a\n2) b](/u \"T\")\n",
+                '<p><a href="/u" title="T">a2) b</a></p>',
+            ],
+            'link text with a list number and a period' => [
+                "[a\n2. b](/u \"T\")\n",
+                '<p><a href="/u" title="T">a2. b</a></p>',
+            ],
+            'pipe without a table row' => [
+                "| Choose [A | B](/a*b*) now\n",
+                '<p>| Choose <a href="/a*b*">A | B</a> now</p>',
+            ],
+            'open bracket in the item before' => [
+                "- [ x\n- plain ](/u \"T\") z\n",
+                '<ul><li>[ x</li><li>plain ](/u “T”) z</li></ul>',
+            ],
+            'open bracket in the row before' => [
+                "| [ x | b |\n|---|---|\n| plain ](/u \"T\") z | c |\n",
+                '<table><tr><th>[ x</th><th>b</th></tr><tr><td>plain ](/u “T”) z</td><td>c</td></tr></table>',
+            ],
+            'open bracket in indented code' => [
+                "    [ x\n\nplain ](/u \"T\") z\n",
+                '<pre><code>[ x</code></pre><p>plain ](/u “T”) z</p>',
+            ],
+        ];
+    }
+
+    #[DataProvider('linksAcrossLines')]
+    #[DataProvider('referenceDefinitions')]
+    public function testLinksRenderAsInMarkdown(string $markdown, string $html): void
+    {
+        $rendered = (new DjotConverter())->convert((new MarkdownToDjot())->convert($markdown));
+
+        $this->assertSame($html, str_replace("\n", '', $rendered));
+    }
+
+    /**
+     * See linksAcrossLines().
+     *
+     * @return array<string, array{string, string}>
+     */
+    public static function referenceDefinitions(): array
+    {
+        return [
+            'markup characters in the destination' => ["[r]: /a*b*_c_\n\n[r]\n", '<p><a href="/a*b*_c_">r</a></p>'],
+            'markup characters in a quoted definition' => [
+                "> [r]: /a*b*\n\n[x][R]\n",
+                '<blockquote></blockquote><p><a href="/a*b*">x</a></p>',
+            ],
+            'markup characters in an item definition' => [
+                "10. a\n\n    [r]: /a*b*\n\n[x][r]\n",
+                '<ol start="10"><li><p>a</p></li></ol><p><a href="/a*b*">x</a></p>',
+            ],
+            'escape and character reference' => ["[r]: /a\\*b&amp;c\n\n[r]\n", '<p><a href="/a*b&amp;c">r</a></p>'],
+            'angle brackets' => ["[r]: </u>\n\n[r]\n", '<p><a href="/u">r</a></p>'],
+            'angle brackets with a space' => ["[r]: </a b>\n\n[r]\n", '<p><a href="/a%20b">r</a></p>'],
+            'empty angle brackets' => ["[r]: <>\n\n[r]\n", '<p><a href="">r</a></p>'],
+            'indented text below' => ["[r]: /1\n   foo\n\n[r]\n", '<p>foo</p><p><a href="/1">r</a></p>'],
+            'defined twice' => ["[r]: /1\n[r]: /2\n\n[r]\n", '<p><a href="/1">r</a></p>'],
+            'defined twice, title first' => ["[r]: /1 \"t\"\n[r]: /2\n\n[r]\n", '<p><a href="/1" title="t">r</a></p>'],
+            'defined twice, title last' => ["[r]: /1\n\n[r]\n\n[r]: /2 \"t\"\n", '<p><a href="/1">r</a></p>'],
+            'defined twice in different case' => [
+                "[r]: /1\n[R]: /2\n\n[r] [R] [x][R]\n",
+                '<p><a href="/1">r</a> <a href="/1">R</a> <a href="/1">x</a></p>',
+            ],
+            'different case' => ["[x][R]\n\n[r]: /u\n", '<p><a href="/u">x</a></p>'],
+            'different case, collapsed' => ["[R][]\n\n[r]: /u\n", '<p><a href="/u">R</a></p>'],
+            'different case, shortcut' => ["[É]\n\n[é]: /u\n", '<p><a href="/u">É</a></p>'],
+            'different case, image' => ["![x][R]\n\n[r]: /u\n", '<p><img alt="x" src="/u"></p>'],
+            'different case and emphasis' => ["[x][*Q*]\n\n[*q*]: /u\n", '<p><a href="/u">x</a></p>'],
+            'different case and code' => ["[x][`Q`]\n\n[`q`]: /u\n", '<p><a href="/u">x</a></p>'],
+            'underscore in a shortcut' => ["[foo_bar]\n\n[foo_bar]: /u\n", '<p><a href="/u">foo_bar</a></p>'],
+            'no reference without an open bracket' => ["a][R]\n\n[r]: /u\n", '<p>a][R]</p>'],
+            'different case in code' => ["`[x][R]`\n\n[r]: /u\n", '<p><code>[x][R]</code></p>'],
+        ];
+    }
+
+    public function testReferenceMarksStayOutOfTrustedHtml(): void
+    {
+        $markdown = "<a title=\"[x][R] [R]\">y</a>\n\n[r]: /u\n";
+
+        $this->assertStringContainsString('<a title="[x][R] [R]">', (new MarkdownToDjot(true))->convert($markdown));
+    }
+
+    public function testNumberOtherThanOneDoesNotInterruptAParagraph(): void
+    {
+        $converter = new MarkdownToDjot();
+
+        $this->assertSame("text\n2. b\n", $converter->convert("text\n2. b\n"));
+        $this->assertSame("text\n\n1. b\n", $converter->convert("text\n1. b\n"));
+        $this->assertSame("1. a\n2. b\n", $converter->convert("1. a\n2. b\n"));
+    }
+
+    public function testRawSyntaxInItemFenceStaysCodeWithNestedBlocks(): void
+    {
+        $djot = (new MarkdownToDjot())->convert("- a\n  ~~~\n  `x`{=tex}\n  ~~~\n");
+
+        foreach ([false, true] as $nested) {
+            $this->assertStringContainsString("<code>`x`{=tex}\n</code>", (new DjotConverter(nestedBlocksInLists: $nested))->convert($djot));
+        }
     }
 }
