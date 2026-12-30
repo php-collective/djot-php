@@ -128,7 +128,7 @@ class HeadingIdTracker
             $this->trackId($id);
         }
 
-        foreach ($node->getChildren() as $child) {
+        foreach ($node->getNestedNodes() as $child) {
             $this->reserveExplicitIds($child);
         }
     }

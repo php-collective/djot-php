@@ -6,7 +6,10 @@ namespace Djot\Test\TestCase;
 
 use Djot\DjotConverter;
 use Djot\Exception\ProfileViolationException;
+use Djot\Extension\CodeGroupExtension;
+use Djot\Filter\ProfileFilter;
 use Djot\LinkPolicy;
+use Djot\Node\Block\Table;
 use Djot\NodeType;
 use Djot\Profile;
 use Djot\ProfileViolation;
@@ -1210,5 +1213,35 @@ DJOT;
 
         $converter = new DjotConverter(profile: Profile::comment());
         $this->assertStringContainsString('cap', $converter->convert($djot));
+    }
+
+    public function testFilteredCaptionBelongsToItsTable(): void
+    {
+        $profiles = [Profile::full(), Profile::article(), Profile::full()->denyBlock(['caption'])];
+        foreach ($profiles as $profile) {
+            $document = (new ProfileFilter())->filter((new DjotConverter())->parse("| a |\n^ cap _e_"), $profile);
+            $table = $document->getChildren()[0];
+            $this->assertInstanceOf(Table::class, $table);
+            $this->assertSame($table, $table->getCaption()?->getParent());
+        }
+    }
+
+    public function testRoundTripSourceFollowsTheProfile(): void
+    {
+        $djot = "::: code-group\n*b* `<b>`{=html}\n\n```php\nx\n```\n:::\n\nABC\n\n*[ABC]: Long";
+
+        $converter = new DjotConverter(profile: Profile::article()->denyInline(['strong', 'abbreviation']));
+        $converter->getHtmlRenderer()->setRoundTripMode(true);
+        $converter->addExtension(new CodeGroupExtension());
+        $html = $converter->convert($djot);
+
+        $this->assertStringNotContainsString('{=html}', $html);
+        $this->assertStringNotContainsString('*b*', $html);
+        $this->assertStringNotContainsString('*[ABC]', $html);
+
+        $converter = new DjotConverter(profile: Profile::full());
+        $converter->getHtmlRenderer()->setRoundTripMode(true);
+        $converter->addExtension(new CodeGroupExtension());
+        $this->assertStringContainsString("*b* `&lt;b&gt;`{=html}\n", $converter->convert($djot));
     }
 }

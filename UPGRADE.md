@@ -37,18 +37,22 @@ Nothing changes in how lists nest if you use `nestedListsWithoutBlankLine`, `blo
 - A list that starts with a letter that is also a Roman numeral (`d.`, `i.`) and goes on with the next letter is one alphabetic list, also when an item has several lines or the list is indented. Before, it was split into a Roman and an alphabetic list.
 - A highlight can hold raw inline content: ``{=a `b`{=html} c=}`` is one highlight. Before, it was text.
 - A block attribute that spans lines ends the heading, quote or list item above it, also when its first line is only `{` or has an open quoted value. In `# h`, `{title="a`, ` b"}`, `text`, the last line is now its own paragraph and no longer part of the heading.
+- Braces after a table row that are no attributes are text, and the line is a paragraph: `|a|{-gone-}`. Before, the braces and their content were lost.
+- An `id` inside a table caption is reserved: a heading that would get the same id takes the next free one.
 
 ### Behavior changes: parser options
 
 - With `blocksInterruptParagraphs`, `nestedBlocksInLists` or `significantNewlines`, a list item that starts with a quote, table, heading or list keeps the next lines of that block together: `- > a`, `  > b` is one quote. Before, every line became a quote or table of its own.
-- With `blocksInterruptParagraphs` or `significantNewlines`, a `~~~` line interrupts a paragraph and starts a code block, as a line of three backticks does.
+- With `blocksInterruptParagraphs` or `significantNewlines`, a `~~~` line interrupts a paragraph and starts a code block, as a line of three backticks does. A line like `~~~not a fence` starts none and no longer interrupts, with backticks too.
 
 ### Behavior changes: extensions
 
 - `TabsExtension` and `CodeGroupExtension` keep content beside the tabs or code blocks: above the first one it comes before the labels, otherwise below the panels. Before, it was lost. If you use the CSS from the docs, add the new rules for this content.
-- `TabsExtension` keeps code, math, symbols and image alt text of a heading in the tab label.
+- `TabsExtension` keeps code, math, symbols and image alt text of a heading in the tab label. The round trip keeps the markup of the label, and tabs with divs inside.
+- With a profile, the round-trip source of a code group holds only what the profile allows.
 - `AutolinkExtension`, `WikilinksExtension` and `HeadingReferenceExtension` create no link inside the text of a link. Before, the output had an `<a>` in an `<a>`.
-- Table captions take part in everything that walks the document: heading references, citation and mention resolvers, `InlineFootnotesToParenthesesTransform`, and profiles. Elements a profile disallows are now filtered in a table caption too.
+- Table captions take part in everything that walks the document: heading references, citation and mention resolvers, `InlineFootnotesToParenthesesTransform`, and profiles.
+- A table is the parent of its caption (`getParent()`).
 - `CitationsExtension` numbers the citations of every document from 1. Before, a second `convert()` went on with the next number.
 - `HeadingReferenceExtension` finds headings with quotes of the locale set by `SmartQuotesExtension`, and keeps `$10` in an unresolved reference.
 - Rendering one parsed document twice gives the same output with `HeadingReferenceExtension`, `SemanticSpanExtension`, `FigureGroupExtension` and `HeadingPermalinksExtension`. Permalinks are no longer part of the document after `render()`.

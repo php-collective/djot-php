@@ -211,4 +211,18 @@ class NodeTest extends TestCase
         $table->removeCaption();
         $this->assertSame($table->getChildren(), $table->getNestedNodes());
     }
+
+    public function testTableIsTheParentOfItsCaption(): void
+    {
+        $table = new Table();
+        $caption = new Caption();
+        $table->setCaption($caption);
+        $this->assertSame($table, $caption->getParent());
+
+        $clone = clone $table;
+        $this->assertSame($clone, $clone->getCaption()?->getParent());
+
+        $table->removeCaption();
+        $this->assertNull($caption->getParent());
+    }
 }

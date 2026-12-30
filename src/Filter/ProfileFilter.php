@@ -14,6 +14,7 @@ use Djot\Node\Block\Comment;
 use Djot\Node\Block\DefinitionDescription;
 use Djot\Node\Block\DefinitionList;
 use Djot\Node\Block\DefinitionTerm;
+use Djot\Node\Block\Div;
 use Djot\Node\Block\Footnote;
 use Djot\Node\Block\Heading;
 use Djot\Node\Block\ListBlock;
@@ -32,6 +33,7 @@ use Djot\Node\Inline\Link;
 use Djot\Node\Inline\Symbol;
 use Djot\Node\Inline\Text;
 use Djot\Node\Node;
+use Djot\NodeType;
 use Djot\Profile;
 use Djot\ProfileViolation;
 
@@ -66,6 +68,9 @@ class ProfileFilter
         $this->violations = [];
         $this->filterChildren($doc, $profile, 0);
         $this->cleanupEmptyContainers($doc);
+        if (!$profile->isTypeAllowed(NodeType::ABBREVIATION)) {
+            $doc->setAbbreviations([]);
+        }
 
         return $doc;
     }
@@ -115,10 +120,16 @@ class ProfileFilter
             }
 
             // Recursively filter children
+            $violations = count($this->violations);
             $this->filterChildren($child, $profile, $depth + 1);
 
             if ($child instanceof Table && $child->getCaption() !== null) {
                 $this->filterTableCaption($child, $child->getCaption(), $profile, $depth + 1);
+            }
+
+            // The round-trip source of a div still has what was filtered.
+            if ($child instanceof Div && count($this->violations) > $violations) {
+                $child->setSource(null);
             }
         }
     }
@@ -135,7 +146,9 @@ class ProfileFilter
         $filtered = $holder->getChildren()[0] ?? null;
         if ($filtered === null) {
             $table->removeCaption();
-        } elseif ($filtered !== $caption) {
+        } elseif ($filtered === $caption) {
+            $table->setCaption($caption);
+        } else {
             $text = new Caption();
             foreach ($filtered->getChildren() as $child) {
                 $text->appendChild($child);

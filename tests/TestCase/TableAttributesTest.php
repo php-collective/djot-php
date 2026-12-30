@@ -506,4 +506,12 @@ DJOT;
         $this->assertStringContainsString('<tr class="k">', $converter->convert('|a|{.k}'));
         $this->assertStringContainsString('<tr -a="b">', $converter->convert('|a|{-a=b}'));
     }
+
+    public function testIdInCaptionIsReserved(): void
+    {
+        $this->assertStringContainsString(
+            '<section id="A-1">',
+            (new DjotConverter())->convert("# A\n\n| a |\n^ [c]{#A}"),
+        );
+    }
 }

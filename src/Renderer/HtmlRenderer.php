@@ -525,7 +525,7 @@ class HtmlRenderer implements RendererInterface
             $this->getRenderContext()->headingIdTracker->trackId($id);
         }
 
-        foreach ($node->getChildren() as $child) {
+        foreach ($node->getNestedNodes() as $child) {
             $this->trackIdFromNode($child);
         }
     }
