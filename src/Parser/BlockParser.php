@@ -355,6 +355,12 @@ class BlockParser
      */
     private ?array $attributeOpener = null;
 
+    /**
+     * How far the next block parser shifts its lines left. A field, so that overriding methods keep
+     * their signatures; the parser it is meant for takes it with takeShift().
+     */
+    private int $shift = 0;
+
     public function __construct(
         bool $collectWarnings = false,
         bool $strictMode = false,
@@ -667,6 +673,7 @@ class BlockParser
         $this->headingIds = [];
         $this->lineOffset = 0;
         $this->attributeOpener = null;
+        $this->shift = 0;
         $document = new Document();
 
         // Replace any NUL (U+0000) with the U+FFFD replacement character so a
@@ -965,8 +972,6 @@ class BlockParser
     {
         $i = 0;
         $count = count($lines);
-        /** @var array<int, array<string>> $dedented */
-        $dedented = [];
 
         while ($i < $count) {
             CycleCollection::checkpoint();
@@ -989,7 +994,9 @@ class BlockParser
             $attrConsumed = $this->tryParseBlockAttributes($lines, $i, null, $lineMap);
             $lead = strspn($line, " \t");
             if ($attrConsumed === null && $lead > 0 && ($line[$lead] ?? '') === '{') {
-                $attrConsumed = $this->tryParseBlockAttributes($this->dedentedLines($lines, $lead, $dedented), $i, $lines, $lineMap);
+                $this->shift = $lead;
+                $attrConsumed = $this->tryParseBlockAttributes($lines, $i, $lines, $lineMap);
+                $this->shift = 0;
             }
             if ($attrConsumed !== null) {
                 $i += $attrConsumed;
@@ -1015,7 +1022,8 @@ class BlockParser
             // djot.js reparses a rejected multi-line attribute block as a paragraph, its `{` literal.
             if ($this->opensMultiLineAttributeBlock(substr($line, $lead))) {
                 // Its lines up to the one that rejected it continue that paragraph.
-                $attrLines = $lead > 0 ? $this->dedentedLines($lines, $lead, $dedented) : $lines;
+                $attrLines = $lead > 0 ? [] : $lines;
+                $this->readShifted($attrLines, $lines, $i, $lead);
                 // djot.js's own grammar decides where it rejected the block.
                 $state = 'scan';
                 AttributeParser::scanLine($attrLines[$i], 1, $state);
@@ -1032,7 +1040,8 @@ class BlockParser
                 $taken = $state === 'fail' ? $i : $i + 1;
                 $this->attributeOpener = null;
                 while (
-                    $state !== 'fail' && isset($attrLines[$taken]) && $this->continuesAttributeBlock($attrLines, $i, $taken, $lines, $lineMap)
+                    $state !== 'fail' && isset($lines[$taken]) && $this->readShifted($attrLines, $lines, $taken, $lead) !== ''
+                    && $this->continuesAttributeBlock($attrLines, $i, $taken, $lines, $lineMap)
                     && AttributeParser::scanLine($attrLines[$taken], 0, $state) === null
                 ) {
                     $taken++;
@@ -1070,16 +1079,17 @@ class BlockParser
             // "Indentation is only significant for list item or footnote
             // nesting"), so parse these openers on the lines shifted left.
             if ($lead > 0 && str_contains('#>|:^[', $marker)) {
-                // Headings and quotes read their own indentation, so they need no shifted copy of the lines.
-                $view = $marker === '#' || $marker === '>' ? $lines : $this->dedentedLines($lines, $lead, $dedented);
+                // Headings and quotes read their own indentation.
+                $this->shift = $marker === '#' || $marker === '>' ? 0 : $lead;
                 $consumed = match ($marker) {
                     '#' => $this->tryParseHeading($parent, $lines, $i),
                     '>' => $this->tryParseBlockQuote($parent, $lines, $i, $lineMap),
-                    '|' => $this->tryParseTable($parent, $view, $i),
-                    ':' => $this->tryParseList($parent, $view, $i, $lineMap),
-                    '[' => $this->tryParseFootnoteDefinition($view, $i, $parent, $lineMap),
-                    default => $this->tryParseCaption($parent, $view, $i),
+                    '|' => $this->tryParseTable($parent, $lines, $i),
+                    ':' => $this->tryParseList($parent, $lines, $i, $lineMap),
+                    '[' => $this->tryParseFootnoteDefinition($lines, $i, $parent, $lineMap),
+                    default => $this->tryParseCaption($parent, $lines, $i),
                 };
+                $this->shift = 0;
                 if ($consumed !== null) {
                     $this->stampSourceLine($parent, $childrenBefore, $sourceLine);
                     $i += $consumed;
@@ -1121,25 +1131,29 @@ class BlockParser
     }
 
     /**
-     * The lines with up to $lead leading spaces and tabs removed from each, cached per
-     * width so a run of indented blocks does not copy the lines again.
-     *
-     * @param array<string> $lines
-     * @param int $lead
-     * @param array<int, array<string>> $cache
-     *
-     * @return array<string>
+     * The width in $shift, for the parser it was set for. Blocks nested in that one start at 0 again.
      */
-    private function dedentedLines(array $lines, int $lead, array &$cache): array
+    private function takeShift(): int
     {
-        if (!isset($cache[$lead])) {
-            $cache[$lead] = array_map(
-                static fn (string $l): string => substr($l, strspn($l, " \t", 0, $lead)),
-                $lines,
-            );
-        }
+        $shift = $this->shift;
+        $this->shift = 0;
 
-        return $cache[$lead];
+        return $shift;
+    }
+
+    /**
+     * Read line $index shifted left by up to $lead spaces and tabs, keeping it in $lines.
+     *
+     * A parser that shifts lines as it reaches them never touches the rest of the document.
+     *
+     * @param array<string> $lines The lines shifted so far.
+     * @param array<string> $source
+     * @param int $index
+     * @param int $lead
+     */
+    private function readShifted(array &$lines, array $source, int $index, int $lead): string
+    {
+        return $lines[$index] ??= substr($source[$index], strspn($source[$index], " \t", 0, $lead));
     }
 
     /**
@@ -1391,7 +1405,11 @@ class BlockParser
      */
     protected function tryParseBlockAttributes(array $lines, int $start, ?array $rawLines = null, ?array $lineMap = null): ?int
     {
-        $line = $lines[$start];
+        $lead = $this->takeShift();
+        $count = count($lines);
+        $source = $lines;
+        $lines = $lead > 0 ? [] : $lines;
+        $line = $this->readShifted($lines, $source, $start, $lead);
 
         // Must start with {
         if (!str_starts_with($line, '{')) {
@@ -1431,7 +1449,6 @@ class BlockParser
 
         // Try multi-line attributes: { on first line, } on a later line
         // Collect lines until we find the closing }
-        $count = count($lines);
         $attrContent = substr($line, 1); // Remove opening {
         $sourceLines = [$line];
         $i = $start + 1;
@@ -1446,7 +1463,7 @@ class BlockParser
         $this->attributeOpener = null;
 
         while ($i < $count) {
-            $nextLine = $lines[$i];
+            $nextLine = $this->readShifted($lines, $source, $i, $lead);
             $sourceLines[] = $nextLine;
 
             if (!$this->continuesAttributeBlock($lines, $start, $i, $rawLines, $lineMap)) {
@@ -2685,7 +2702,7 @@ class BlockParser
         // Definition lists are handled separately in djot. That parser wants `:` in the
         // first column and takes the pending attributes, so an indented marker stays text here.
         if ($listInfo['type'] === ListBlock::TYPE_DEFINITION) {
-            return $line[0] === ':' ? $this->tryParseDjotDefinitionList($parent, $lines, $start, $lineMap) : null;
+            return $line[0] === ':' || $this->shift > 0 ? $this->tryParseDjotDefinitionList($parent, $lines, $start, $lineMap) : null;
         }
 
         // Disambiguate roman vs alphabetical for single-letter markers
@@ -3772,6 +3789,15 @@ class BlockParser
      */
     protected function tryParseDjotDefinitionList(Node $parent, array $lines, int $start, ?array $lineMap = null): ?int
     {
+        $lead = $this->takeShift();
+        $count = count($lines);
+        $source = $lines;
+        if ($lead > 0) {
+            $lines = [];
+            if (!preg_match('/^:(?:[ \t]|$)/', $this->readShifted($lines, $source, $start, $lead))) {
+                return null;
+            }
+        }
         $defList = new DefinitionList();
         $listColumn = $this->textColumn($start);
         $lost = $this->lostColumnsFor($lines, $start);
@@ -3782,10 +3808,9 @@ class BlockParser
         $this->pendingAttributeSourceLines = [];
 
         $i = $start;
-        $count = count($lines);
 
         while ($i < $count) {
-            $line = $lines[$i];
+            $line = $this->readShifted($lines, $source, $i, $lead);
 
             // Skip blank lines
             if (IndentationHelper::isBlankLine($line)) {
@@ -3809,7 +3834,7 @@ class BlockParser
             $blockStartLine = null;
 
             while ($i < $count) {
-                $termLine = $lines[$i];
+                $termLine = $this->readShifted($lines, $source, $i, $lead);
 
                 // Skip blank lines between terms
                 if (IndentationHelper::isBlankLine($termLine)) {
@@ -3863,7 +3888,7 @@ class BlockParser
                 // The term is a paragraph: it runs to a blank line, and an unindented
                 // line continues it unless it opens a block or the term is still empty.
                 while ($i < $count) {
-                    $nextLine = $lines[$i];
+                    $nextLine = $this->readShifted($lines, $source, $i, $lead);
                     if (IndentationHelper::isBlankLine($nextLine)) {
                         break;
                     }
@@ -3895,7 +3920,7 @@ class BlockParser
 
                 // Check for term attributes on the next line (standalone attribute block)
                 if ($i < $count) {
-                    $potentialAttrLine = $lines[$i];
+                    $potentialAttrLine = $this->readShifted($lines, $source, $i, $lead);
                     // A line the enclosing description takes as its attributes is no term attribute.
                     $termAttributeText = $this->termAttributeLine($potentialAttrLine);
                     if ($termAttributeText !== null && !$this->isDefinitionAttributeLine($lines, $i)) {
@@ -3908,7 +3933,7 @@ class BlockParser
 
                 // Check if next non-blank line is another term or definition content
                 $peekIdx = $i;
-                while ($peekIdx < $count && IndentationHelper::isBlankLine($lines[$peekIdx])) {
+                while ($peekIdx < $count && IndentationHelper::isBlankLine($this->readShifted($lines, $source, $peekIdx, $lead))) {
                     $peekIdx++;
                 }
 
@@ -3971,7 +3996,7 @@ class BlockParser
             $mayHoldFence = $codeFenceInfo !== null || $this->mayHoldFence($blockStartLine ?? '');
 
             while ($i < $count) {
-                $defLine = $lines[$i];
+                $defLine = $this->readShifted($lines, $source, $i, $lead);
 
                 if (IndentationHelper::isBlankLine($defLine)) {
                     if ($mayHoldFence) {
@@ -4254,13 +4279,44 @@ class BlockParser
     }
 
     /**
+     * Whether $row, line $index without its indentation, can follow the first row of a table.
+     *
+     * @param array<string> $lines
+     * @param int $index
+     * @param string $row
+     */
+    private function followsTableRow(array $lines, int $index, string $row): bool
+    {
+        return $this->tableParser->isTableRow($row)
+            || ($this->tableParser->isPotentialTableRowWithUnclosedCodeSpan($row)
+                && $this->continuationsCloseCodeSpan($lines, $index, $row));
+    }
+
+    /**
+     * @param array<string> $lines
+     * @param int $index
+     * @param string $row Line $index without its indentation.
+     */
+    private function continuationsCloseCodeSpan(array $lines, int $index, string $row): bool
+    {
+        $rows = [$row];
+        $count = count($lines);
+        for ($i = $index + 1; $i < $count && $this->tableParser->isContinuationRow($lines[$i]); $i++) {
+            $rows[] = $lines[$i];
+        }
+
+        return $this->canCloseCodeSpanWithContinuations($rows, 0, count($rows));
+    }
+
+    /**
      * @param \Djot\Node\Node $parent
      * @param array<string> $lines
      * @param int $start
      */
     protected function tryParseTable(Node $parent, array $lines, int $start): ?int
     {
-        $line = $lines[$start];
+        $lead = $this->takeShift();
+        $line = substr($lines[$start], $lead);
         $count = count($lines);
 
         // Use TableParser to check if this is a valid table row
@@ -4272,18 +4328,29 @@ class BlockParser
             }
 
             // Look ahead for continuation rows that might close the code span
-            if (!$this->canCloseCodeSpanWithContinuations($lines, $start, $count)) {
+            if (!$this->continuationsCloseCodeSpan($lines, $start, $line)) {
                 return null;
             }
         }
 
         // Indentation before a later row is insignificant too; parse the rows shifted left.
         $end = $start + 1;
-        $indented = false;
+        $indented = $lead > 0;
+        $afterSeparator = $this->tableParser->isSeparatorRow($this->tableParser->stripRowAttributes($line));
+        // This must stop where the loop below does: a run of tables would scan and copy the later ones each time.
         while ($end < $count) {
             $lead = strspn($lines[$end], " \t");
-            if (!in_array($lines[$end][$lead] ?? '', ['|', '+'], true)) {
-                break;
+            if ($this->tableParser->isContinuationRow($lines[$end])) {
+                if ($afterSeparator) {
+                    break;
+                }
+            } else {
+                $row = substr($lines[$end], $lead);
+                $withoutAttributes = $this->tableParser->stripRowAttributes($row);
+                if (!preg_match('/^\|.*\|[ \t]*$/', $withoutAttributes) || !$this->followsTableRow($lines, $end, $row)) {
+                    break;
+                }
+                $afterSeparator = $this->tableParser->isSeparatorRow($withoutAttributes);
             }
             $indented = $indented || $lead > 0;
             $end++;
@@ -4306,7 +4373,7 @@ class BlockParser
         $headerFound = false;
         $hasRowspans = false;
         $indexedSpans = $this::class === self::class && $this->mayHaveTableRowspans
-            && $this->canIndexTableSpans($lines, $start);
+            && $this->canIndexTableSpans($lines, $start, $end);
         /** @var array<int, array{cell: \Djot\Node\Block\TableCell, row: int, column: int}> $columnOrigins */
         $columnOrigins = [];
         $unitEligible = $this::class === self::class && $this->mayHaveTableRowspans && !$indexedSpans;
@@ -4330,13 +4397,7 @@ class BlockParser
                 break;
             }
             // Later rows follow the first row's rules: no escaped closing pipe, none inside a code span.
-            if (
-                $i > $start && !$this->tableParser->isTableRow($currentLine)
-                && !(
-                    $this->tableParser->isPotentialTableRowWithUnclosedCodeSpan($currentLine)
-                    && $this->canCloseCodeSpanWithContinuations($lines, $i, $count)
-                )
-            ) {
+            if ($i > $start && !$this->followsTableRow($lines, $i, $currentLine)) {
                 break;
             }
 
@@ -4824,13 +4885,13 @@ class BlockParser
     /**
      * @param array<string> $lines
      * @param int $start
+     * @param int $end Index after the table's last line.
      */
-    private function canIndexTableSpans(array $lines, int $start): bool
+    private function canIndexTableSpans(array $lines, int $start, int $end): bool
     {
-        $count = count($lines);
         $hasCaret = false;
         $canContinue = false;
-        for ($i = $start; $i < $count; $i++) {
+        for ($i = $start; $i < $end; $i++) {
             if ($canContinue && $this->tableParser->isContinuationRow($lines[$i])) {
                 if (str_contains($lines[$i], '^')) {
                     $hasCaret = true;
@@ -4856,7 +4917,7 @@ class BlockParser
         }
         $width = null;
         $hasMarkers = false;
-        for ($i = $start; $i < $count; $i++) {
+        for ($i = $start; $i < $end; $i++) {
             $line = $this->tableParser->stripRowAttributes($lines[$i]);
             if (!preg_match('/^\|.*\|[ \t]*$/', $line)) {
                 break;
@@ -4865,7 +4926,7 @@ class BlockParser
                 continue;
             }
             $cells = array_map(static fn (array $cell): string => $cell['content'], $this->tableParser->parseTableCellsWithAttributes($lines[$i]));
-            while ($i + 1 < $count && $this->tableParser->isContinuationRow($lines[$i + 1])) {
+            while ($i + 1 < $end && $this->tableParser->isContinuationRow($lines[$i + 1])) {
                 $i++;
                 $cells = $this->tableParser->mergeCellContents($cells, $this->tableParser->parseContinuationCells($lines[$i]));
             }
@@ -5178,6 +5239,7 @@ class BlockParser
      */
     protected function tryParseFootnoteDefinition(array $lines, int $start, ?Node $parent = null, ?array $lineMap = null): ?int
     {
+        $lead = $this->takeShift();
         $line = ltrim($lines[$start], " \t");
 
         // Match footnote definition: [^label]: content (requires whitespace after colon)
@@ -5185,7 +5247,7 @@ class BlockParser
             return null;
         }
 
-        [$contentLines, $contentLineMap, $end] = $this->collectFootnoteLines($lines, $start, $matches[2] ?? '');
+        [$contentLines, $contentLineMap, $end] = $this->collectFootnoteLines($lines, $start, $matches[2] ?? '', $lead);
 
         if ($parent === null) {
             return $end - $start;
@@ -5215,11 +5277,18 @@ class BlockParser
      * @param array<string> $lines
      * @param int $start Index of the definition's marker line.
      * @param string $content Text after the marker on that line.
+     * @param int $lead Indentation to shift the lines left by.
      *
      * @return array{array<string>, array<int>, int} Content lines, their line indexes, and the index after the definition.
      */
-    private function collectFootnoteLines(array $lines, int $start, string $content): array
+    private function collectFootnoteLines(array $lines, int $start, string $content, int $lead): array
     {
+        $count = count($lines);
+        $source = $lines;
+        if ($lead > 0) {
+            $lines = [];
+            $this->readShifted($lines, $source, $start, $lead);
+        }
         // Determine base indentation (2 spaces for footnotes)
         $baseIndent = 2;
 
@@ -5236,11 +5305,10 @@ class BlockParser
             $contentLineMap[] = $start;
         }
         $scanner = $this->openTextScanner($start, $this->lostColumnsFor($lines, $start));
-        $count = count($lines);
         $j = $start + 1;
         $end = $j;
         while ($j < $count) {
-            $nextLine = $lines[$j];
+            $nextLine = $this->readShifted($lines, $source, $j, $lead);
             if (IndentationHelper::isBlankLine($nextLine)) {
                 // Add blank line to preserve structure
                 $contentLines[] = '';
@@ -5485,7 +5553,11 @@ class BlockParser
      */
     protected function tryParseCaption(Node $parent, array $lines, int $start): ?int
     {
-        $line = $lines[$start];
+        $lead = $this->takeShift();
+        $count = count($lines);
+        $source = $lines;
+        $lines = $lead > 0 ? [] : $lines;
+        $line = $this->readShifted($lines, $source, $start, $lead);
 
         // Caption syntax: `^ caption text` (caret followed by space)
         if (!preg_match('/^\^ (.*)$/', $line, $matches)) {
@@ -5508,11 +5580,10 @@ class BlockParser
 
         $captionLines = [$matches[1]];
         $i = $start + 1;
-        $count = count($lines);
 
         // Caption can continue on non-blank lines that don't start a new block
         while ($i < $count) {
-            $nextLine = $lines[$i];
+            $nextLine = $this->readShifted($lines, $source, $i, $lead);
             if (IndentationHelper::isBlankLine($nextLine) || $this->isDefinitionAttributeLine($lines, $i)) {
                 break;
             }
