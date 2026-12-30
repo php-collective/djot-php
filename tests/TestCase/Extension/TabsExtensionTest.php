@@ -1238,4 +1238,17 @@ DJOT;
 
         $this->assertStringNotContainsString('secret', $converter->render($document));
     }
+
+    public function testAutolinkWithoutAllowedUrlKeepsItsText(): void
+    {
+        $converter = new DjotConverter();
+        $converter->getHtmlRenderer()->setRoundTripMode(true)->setSafeMode((new SafeMode())->setAllowedSchemes(['https']));
+        $converter->addExtension(new CodeGroupExtension());
+
+        $html = $converter->convert("::: code-group\n<http://example.org> <https://example.org>\n\n```\nx\n```\n:::\n\n<http://example.org>");
+        $djot = (new HtmlToDjot(trustedRoundTrip: true))->convert($html);
+
+        $this->assertStringContainsString("::: code-group\n[http://example.org]() <https://example.org>", $djot);
+        $this->assertStringEndsWith("\n[http://example.org]()\n", $djot);
+    }
 }

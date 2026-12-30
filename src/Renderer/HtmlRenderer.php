@@ -112,6 +112,19 @@ class HtmlRenderer implements RendererInterface
      */
     protected const OL_ONLY_ATTRIBUTES = ['start', 'type', 'reversed'];
 
+    /**
+     * Attributes that extensions fill with text, so `Data: Types` is no URL there.
+     *
+     * @var array<int, string>
+     */
+    private const TEXT_ATTRIBUTES = [
+        'data-djot-heading-ref',
+        'data-djot-heading-ref-display',
+        'data-wikilink',
+        'data-citation-id',
+        'data-citation-keys',
+    ];
+
     public function __construct(protected bool $xhtml = false)
     {
         $this->sharedRenderContext = new RenderContext();
@@ -1020,8 +1033,8 @@ class HtmlRenderer implements RendererInterface
             $html .= ' data-djot-ref="' . $this->escapeAttribute($node->getReferenceLabel()) . '"';
         }
 
-        // In round-trip mode, mark autolinks for reconstruction
-        if ($this->roundTripMode && $node->isAutolink()) {
+        // In round-trip mode, mark autolinks for reconstruction. Without its URL only the text is left.
+        if ($this->roundTripMode && $node->isAutolink() && $href !== '') {
             $html .= ' data-djot-autolink="1"';
         }
 
@@ -1229,7 +1242,7 @@ class HtmlRenderer implements RendererInterface
      */
     protected function sanitizeAttributeValue(string $name, string $value): string
     {
-        if (UrlSafety::hasDangerousScheme($value)) {
+        if (UrlSafety::hasDangerousScheme($value) && !in_array($name, self::TEXT_ATTRIBUTES, true)) {
             return '';
         }
         if ($name === 'style' && $this->hasDangerousCss($value)) {

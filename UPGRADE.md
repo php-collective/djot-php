@@ -54,6 +54,7 @@ Nothing changes in how lists nest if you use `nestedListsWithoutBlankLine`, `blo
 - `TabsExtension` keeps code, math, symbols and image alt text of a heading in the tab label. The round trip keeps the markup of the label, and tabs with divs inside.
 - In round-trip mode, `TabsExtension` stores the original lines of the tabs, as `CodeGroupExtension` does. Both rebuild the source in safe mode, when a profile changed the document, after `transform()`, and when the group uses a reference, footnote or abbreviation defined outside it. A rebuilt tab label keeps code, emphasis, strong and plain links; the rest becomes text.
 - Round-trip mode no longer changes footnote numbers or ids on a page with tabs.
+- `data-wikilink`, `data-citation-id` and `data-citation-keys` keep text such as `Data: Types`. Before, it was taken for a dangerous URL and removed.
 - With a profile or safe mode, the round-trip source of tabs and code groups holds only what these allow.
 - `AutolinkExtension`, `WikilinksExtension` and `HeadingReferenceExtension` create no link inside the text of a link. Before, the output had an `<a>` in an `<a>`.
 - Table captions take part in everything that walks the document: heading references, citation and mention resolvers, `InlineFootnotesToParenthesesTransform`, and profiles.
