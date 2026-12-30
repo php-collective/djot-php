@@ -10,6 +10,7 @@ use Djot\Extension\HeadingReferenceExtension;
 use Djot\Extension\TableOfContentsExtension;
 use Djot\Extension\TabsExtension;
 use Djot\Renderer\HtmlRenderer;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 
 class TabsExtensionTest extends TestCase
@@ -971,7 +972,7 @@ DJOT;
         $html = $converter->convert(":::: tabs\nIntro\n\n::: tab\n### A\n\na\n:::\n\nAfter\n::::");
         $djot = (new HtmlToDjot(trustedRoundTrip: true))->convert($html);
 
-        $this->assertSame(":::: tabs\n\nIntro\n\n::: tab\n### A\n\na\n:::\nAfter\n::::\n", $djot);
+        $this->assertSame(":::: tabs\nIntro\n\n::: tab\n### A\n\na\n:::\n\nAfter\n::::\n", $djot);
     }
 
     public function testRoundTripKeepsLabelHeadingBelowText(): void
@@ -1058,5 +1059,73 @@ DJOT;
         $this->assertSame(2, substr_count($html, 'tabs-panel'));
 
         $this->assertSame($html, $converter->convert((new HtmlToDjot(trustedRoundTrip: true))->convert($html)));
+    }
+
+    /**
+     * @return array<string, array{string, string}>
+     */
+    public static function roundTripLabelProvider(): array
+    {
+        $end = "\n\nx[^b] [y][d]\n:::\n::::\n\n[^a]: A\n\n[^b]: B\n\n[d]: https://example.com";
+        // Without the last fence the source is rebuilt.
+        $open = "\n\nx[^b]\n:::\n\n[^a]: A\n\n[^b]: B";
+
+        return [
+            'footnote' => ['### Label[^a]' . $end, 'Label'],
+            'footnote, rebuilt' => ['### Label[^a]' . $open, 'Label'],
+            'reference' => ['### [Docs][d]' . $end, 'Docs'],
+            'math' => ['### Run $`x^2`' . $end, 'Run x^2'],
+            'math, rebuilt' => ['### Run $`x^2`' . $open, 'Run x^2'],
+            'kept markup, rebuilt' => ['### _a_ *b* `c*` [d](u)' . $open, 'a b c* d'],
+            'plain text, rebuilt' => ['### {=h=} \\*x\\* :s: a:b -- "q"... \\-\\-' . $open, "h *x* :s: a:b \u{2013} \u{201C}q\u{201D}\u{2026} --"],
+        ];
+    }
+
+    #[DataProvider('roundTripLabelProvider')]
+    public function testRoundTripModeDoesNotChangeThePage(string $tab, string $label): void
+    {
+        $page = static function (string $djot, bool $roundTrip, string $mode): string {
+            $converter = new DjotConverter(roundTripMode: $roundTrip);
+            $converter->addExtension(new TabsExtension(mode: $mode));
+
+            return $converter->convert($djot);
+        };
+        $visible = static fn (string $html): string => (string)preg_replace('/ data-djot-[a-z-]+="[^"]*"/', '', $html);
+
+        foreach ([TabsExtension::MODE_CSS, TabsExtension::MODE_ARIA] as $mode) {
+            $djot = ":::: tabs\n::: tab\n" . $tab;
+            $plain = $page($djot, false, $mode);
+            $html = $page($djot, true, $mode);
+            $this->assertStringContainsString('>' . $label . '</', $plain);
+            $this->assertSame($plain, $visible($html));
+            $this->assertStringContainsString('href="#fnref1"', $html);
+
+            $back = (new HtmlToDjot(trustedRoundTrip: true))->convert($html);
+            $this->assertSame($plain, $visible($page($back, true, $mode)));
+        }
+    }
+
+    public function testRebuiltSourceKeepsTablesAndDefinitionLists(): void
+    {
+        $converter = new DjotConverter(roundTripMode: true);
+        $converter->addExtension(new TabsExtension());
+
+        $html = $converter->convert(":::: tabs\n::: tab\n### L\n\n: Term\n\n  Desc\n\n| [a][d] | b |\n|:--|--:|\n| c | d |\n^ cap [e][d]\n:::\n::::\n\n[d]: https://example.com");
+        $djot = (new HtmlToDjot(trustedRoundTrip: true))->convert($html);
+
+        $this->assertStringContainsString('<dt>Term</dt>', $html);
+        $this->assertStringContainsString('| [a](https://example.com) |', $djot);
+        $this->assertSame(
+            preg_replace('/ data-djot-[a-z-]+="[^"]*"/', '', $html),
+            preg_replace('/ data-djot-[a-z-]+="[^"]*"/', '', $converter->convert($djot)),
+        );
+    }
+
+    public function testSafeModeKeepsRawHtmlOutOfTheSource(): void
+    {
+        $converter = new DjotConverter(roundTripMode: true, safeMode: true);
+        $converter->addExtension(new TabsExtension());
+
+        $this->assertStringNotContainsString('{=html}', $converter->convert(":::: tabs\n::: tab\n### L\n\n`<b>`{=html}\n:::\n::::"));
     }
 }

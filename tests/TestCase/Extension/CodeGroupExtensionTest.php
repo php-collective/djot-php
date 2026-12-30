@@ -8,6 +8,7 @@ use Djot\Converter\HtmlToDjot;
 use Djot\DjotConverter;
 use Djot\Extension\CodeGroupExtension;
 use Djot\Extension\TableOfContentsExtension;
+use Djot\Profile;
 use Djot\Renderer\HtmlRenderer;
 use PHPUnit\Framework\TestCase;
 
@@ -718,5 +719,33 @@ DJOT;
         $this->assertStringEndsWith("\n::::\n", $djot);
         $this->assertStringContainsString('code-group-panel', $converter->convert($djot));
         $this->assertStringNotContainsString('</div>\n<pre>', $converter->convert($djot));
+    }
+
+    public function testRebuiltSourceKeepsHeadingIdsApart(): void
+    {
+        $converter = new DjotConverter(roundTripMode: true, profile: Profile::full()->denyInline(['strong']));
+        $converter->addExtension(new CodeGroupExtension());
+
+        $html = $converter->convert("::: code-group\n*b*\n\n## Hi\n\n## Hi\n\n{#own}\n## Hi\n\n```php\nx\n```\n:::");
+        $djot = (new HtmlToDjot(trustedRoundTrip: true))->convert($html);
+        $again = $converter->convert($djot);
+
+        $this->assertStringNotContainsString('{#Hi', $djot);
+        foreach ([$html, $again] as $page) {
+            $this->assertStringContainsString('<h2 id="Hi">', $page);
+            $this->assertStringContainsString('<h2 id="Hi-1">', $page);
+            $this->assertStringContainsString('<h2 id="own"', $page);
+        }
+    }
+
+    public function testReferenceDefinedOutsideKeepsItsTarget(): void
+    {
+        $converter = new DjotConverter(roundTripMode: true);
+        $converter->addExtension(new CodeGroupExtension());
+
+        $html = $converter->convert("::: code-group\n[a][d]\n\n```php\nx\n```\n:::\n\n[d]: https://example.com");
+        $djot = (new HtmlToDjot(trustedRoundTrip: true))->convert($html);
+
+        $this->assertStringContainsString('<a href="https://example.com">a</a>', $converter->convert($djot));
     }
 }

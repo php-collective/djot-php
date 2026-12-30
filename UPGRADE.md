@@ -52,6 +52,8 @@ Nothing changes in how lists nest if you use `nestedListsWithoutBlankLine`, `blo
 
 - `TabsExtension` and `CodeGroupExtension` keep content beside the tabs or code blocks: above the first one it comes before the labels, otherwise below the panels. Before, it was lost. If you use the CSS from the docs, add the new rules for this content.
 - `TabsExtension` keeps code, math, symbols and image alt text of a heading in the tab label. The round trip keeps the markup of the label, and tabs with divs inside.
+- In round-trip mode, `TabsExtension` stores the original lines of the tabs, as `CodeGroupExtension` does. Both rebuild the source if a reference is defined outside the group. A rebuilt tab label keeps code, emphasis, strong and plain links; the rest becomes text.
+- Round-trip mode no longer changes footnote numbers or ids on a page with tabs.
 - With a profile, the round-trip source of a code group holds only what the profile allows.
 - `AutolinkExtension`, `WikilinksExtension` and `HeadingReferenceExtension` create no link inside the text of a link. Before, the output had an `<a>` in an `<a>`.
 - Table captions take part in everything that walks the document: heading references, citation and mention resolvers, `InlineFootnotesToParenthesesTransform`, and profiles.
@@ -78,6 +80,11 @@ These protected methods used to get an indented block with its indentation alrea
 If you override one of them and look at the line, trim it first: `ltrim($lines[$start], " \t")`. Pass `$lines` to the parent method unchanged.
 
 The public method `ListParser::disambiguateListStyle()` is gone. `BlockParser` settles the style of a list while it reads the items.
+
+### Subclasses of the extensions and nodes
+
+- `TabsExtension::renderDefinitionListToDjot()`, `renderTableToDjot()` and `renderAlignedSeparator()` are gone. `HtmlToDjot` writes these blocks.
+- `Link::setReferenceLabel()` and `Image::setReferenceLabel()` accept `null`. Change the parameter to `?string` if you override them.
 
 ### Subclasses of the converters
 

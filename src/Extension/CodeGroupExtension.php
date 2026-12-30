@@ -13,6 +13,7 @@ use Djot\Node\Block\Div;
 use Djot\Node\Node;
 use Djot\Renderer\HtmlRenderer;
 use Djot\Util\DivFence;
+use Djot\Util\DivSource;
 use Djot\Util\StringUtil;
 
 /**
@@ -228,7 +229,7 @@ class CodeGroupExtension implements ResettableExtensionInterface
 
         // Add data-djot-src for round-trip support
         if ($renderer->isRoundTripMode()) {
-            $djotSrc = $wrapper->getSource() ?? $this->reconstructDjotSource($wrapper, $codeBlocks);
+            $djotSrc = DivSource::exact($wrapper) ?? $this->reconstructDjotSource(DivSource::detach($wrapper), $codeBlocks);
             $attrs .= ' data-djot-src="' . StringUtil::escapeHtml($djotSrc) . '"';
         }
 

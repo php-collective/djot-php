@@ -7,26 +7,24 @@ namespace Djot\Extension;
 use Djot\Converter\HtmlToDjot;
 use Djot\DjotConverter;
 use Djot\Event\RenderEvent;
-use Djot\Node\Block\DefinitionDescription;
-use Djot\Node\Block\DefinitionList;
-use Djot\Node\Block\DefinitionTerm;
 use Djot\Node\Block\Div;
 use Djot\Node\Block\Heading;
 use Djot\Node\Block\Paragraph;
-use Djot\Node\Block\Table;
-use Djot\Node\Block\TableCell;
-use Djot\Node\Block\TableRow;
 use Djot\Node\Inline\Code;
+use Djot\Node\Inline\Emphasis;
 use Djot\Node\Inline\EscapedText;
 use Djot\Node\Inline\HardBreak;
 use Djot\Node\Inline\Image;
+use Djot\Node\Inline\Link;
 use Djot\Node\Inline\Math;
 use Djot\Node\Inline\SoftBreak;
+use Djot\Node\Inline\Strong;
 use Djot\Node\Inline\Symbol;
 use Djot\Node\Inline\Text;
 use Djot\Node\Node;
 use Djot\Renderer\HtmlRenderer;
 use Djot\Util\DivFence;
+use Djot\Util\DivSource;
 use Djot\Util\StringUtil;
 
 /**
@@ -432,7 +430,9 @@ class TabsExtension implements ResettableExtensionInterface
 
         // Add data-djot-src for round-trip support
         if ($renderer->isRoundTripMode()) {
-            $djotSrc = $this->reconstructDjotSource($wrapper, $tabs, $renderer);
+            // The original lines may hold what safe mode removes.
+            $djotSrc = ($renderer->isSafeModeEnabled() ? null : DivSource::exact($wrapper))
+                ?? $this->reconstructDjotSource($wrapper, $tabs, $renderer);
             $attrs .= ' data-djot-src="' . StringUtil::escapeHtml($djotSrc) . '"';
         }
 
@@ -486,7 +486,9 @@ class TabsExtension implements ResettableExtensionInterface
 
         // Add data-djot-src for round-trip support
         if ($renderer->isRoundTripMode()) {
-            $djotSrc = $this->reconstructDjotSource($wrapper, $tabs, $renderer);
+            // The original lines may hold what safe mode removes.
+            $djotSrc = ($renderer->isSafeModeEnabled() ? null : DivSource::exact($wrapper))
+                ?? $this->reconstructDjotSource($wrapper, $tabs, $renderer);
             $attrs .= ' data-djot-src="' . StringUtil::escapeHtml($djotSrc) . '"';
         }
 
@@ -576,18 +578,12 @@ class TabsExtension implements ResettableExtensionInterface
      */
     protected function reconstructDjotSource(Div $wrapper, array $tabs, HtmlRenderer $renderer): string
     {
-        // The content is rendered for display already; a second round of events would count its headings twice.
-        $renderer = clone $renderer;
-        $renderer->off();
-
-        $labels = [];
-        foreach ($tabs as $tab) {
-            $labels[spl_object_id($tab['node'])] = $tab['label'];
-        }
+        $renderer = DivSource::renderer($renderer);
+        $wrapper = DivSource::detach($wrapper);
         $children = array_values(array_filter($wrapper->getChildren(), fn (Node $child): bool => !$this->isLeftoverCloser($child)));
         $djot = '';
         foreach ($children as $index => $node) {
-            if (!$node instanceof Div || !isset($labels[spl_object_id($node)])) {
+            if (!$node instanceof Div || !$this->isTab($node)) {
                 $loose = $this->reconstructChildToDjot($node, $renderer);
                 $djot .= $loose === '' ? '' : $loose . "\n\n";
 
@@ -602,7 +598,7 @@ class TabsExtension implements ResettableExtensionInterface
             $djot .= $this->renderDjotAttributeBlock($node, skipAttrs: $skipAttrs, skipClasses: ['tab']);
             $djot .= $fence . " tab\n";
             if ($hasHeadingLabel) {
-                $djot .= '### ' . $this->reconstructLabel($node, $renderer) . "\n\n";
+                $djot .= '### ' . $this->reconstructLabel($node) . "\n\n";
             }
             if ($content !== '') {
                 $djot .= $content . "\n";
@@ -616,25 +612,47 @@ class TabsExtension implements ResettableExtensionInterface
             . $fence . " tabs\n\n" . rtrim($djot) . "\n" . $fence . "\n";
     }
 
-    private function reconstructLabel(Div $tab, HtmlRenderer $renderer): string
+    private function reconstructLabel(Div $tab): string
     {
         foreach ($tab->getChildren() as $child) {
             if ($child instanceof Heading) {
-                return (string)preg_replace('/\\\\?\n/', ' ', $this->reconstructInlines($child, $renderer));
+                return $this->labelInlines($child);
             }
         }
 
         return '';
     }
 
-    private function reconstructInlines(Node $node, HtmlRenderer $renderer): string
+    /**
+     * Code, emphasis, strong and plain links keep their markup, the rest becomes the text the label shows.
+     */
+    private function labelInlines(Node $node): string
     {
-        $paragraph = new Paragraph();
+        $djot = '';
         foreach ($node->getChildren() as $child) {
-            $paragraph->appendChild(clone $child);
+            $holder = new Paragraph();
+            $holder->appendChild(clone $child);
+            $text = $this->getTextContent($holder);
+            $djot .= match (true) {
+                $text === '' => '',
+                $child instanceof EscapedText => '\\' . $text,
+                $child instanceof Emphasis => '{_' . $this->labelInlines($child) . '_}',
+                $child instanceof Strong => '{*' . $this->labelInlines($child) . '*}',
+                $child instanceof Code && preg_match('/^[^\s`](?:[^\n`]*[^\s`])?$/D', $text) === 1 => '`' . $text . '`',
+                $child::class === Link::class && preg_match('/^[\w\/.:?&=%#+-]+$/D', (string)$child->getDestination()) === 1
+                    => '[' . $this->labelInlines($child) . '](' . $child->getDestination() . ')',
+                default => $this->escapeLabelText($text),
+            };
         }
 
-        return rtrim((new HtmlToDjot(trustedRoundTrip: true))->convert($renderer->renderNodeFragment($paragraph)), "\n");
+        return $djot;
+    }
+
+    private function escapeLabelText(string $text): string
+    {
+        $text = (string)preg_replace('/[\\\\`*_{}\[\]<>$~^"\'|@#]|:(?=[\w+\/-])|\.(?=\.)|-(?=-)/', '\\\\$0', str_replace("\n", ' ', $text));
+
+        return str_replace(StringUtil::NBSP_PLACEHOLDER, '\\ ', $text);
     }
 
     protected function reconstructTabContent(Div $tab, HtmlRenderer $renderer): string
@@ -673,28 +691,9 @@ class TabsExtension implements ResettableExtensionInterface
 
     protected function reconstructChildToDjot(Node $child, HtmlRenderer $renderer): string
     {
-        return match (true) {
-            $child instanceof DefinitionList => $this->renderDefinitionListToDjot($child, $renderer),
-            $child instanceof Div => $this->renderDivToDjot($child, $renderer),
-            $child instanceof Table => $this->renderTableToDjot($child, $renderer),
-            default => rtrim((new HtmlToDjot(trustedRoundTrip: true))->convert($renderer->renderNodeFragment($child)), "\n"),
-        };
-    }
-
-    protected function renderDefinitionListToDjot(DefinitionList $list, HtmlRenderer $renderer): string
-    {
-        $lines = [];
-
-        foreach ($list->getChildren() as $child) {
-            if ($child instanceof DefinitionTerm) {
-                $lines[] = rtrim((new HtmlToDjot(trustedRoundTrip: true))->convert($renderer->renderNodeFragment($child)), "\n");
-            } elseif ($child instanceof DefinitionDescription) {
-                $content = rtrim((new HtmlToDjot(trustedRoundTrip: true))->convert($renderer->renderNodeFragment($child)), "\n");
-                $lines[] = ': ' . $content;
-            }
-        }
-
-        return implode("\n", array_filter($lines, static fn (string $line): bool => $line !== ''));
+        return $child instanceof Div
+            ? $this->renderDivToDjot($child, $renderer)
+            : rtrim((new HtmlToDjot(trustedRoundTrip: true))->convert($renderer->renderNodeFragment($child)), "\n");
     }
 
     protected function renderDivToDjot(Div $div, HtmlRenderer $renderer): string
@@ -724,74 +723,6 @@ class TabsExtension implements ResettableExtensionInterface
         $fence = DivFence::around($content, 3);
 
         return $djot . $fence . ' ' . $fenceClass . "\n" . ($content !== '' ? $content . "\n" : '') . $fence;
-    }
-
-    protected function renderTableToDjot(Table $table, HtmlRenderer $renderer): string
-    {
-        $rows = [];
-        $alignments = [];
-
-        foreach ($table->getChildren() as $row) {
-            if (!$row instanceof TableRow) {
-                continue;
-            }
-
-            $cells = [];
-            $cellIndex = 0;
-
-            foreach ($row->getChildren() as $cell) {
-                if (!$cell instanceof TableCell) {
-                    continue;
-                }
-
-                $cells[] = rtrim((new HtmlToDjot(trustedRoundTrip: true))->convert($renderer->renderNodeFragment($cell)), "\n");
-                if ($row->isHeader() || !isset($alignments[$cellIndex])) {
-                    $alignments[$cellIndex] = $cell->getAlignment();
-                }
-                $cellIndex++;
-            }
-
-            $rows[] = $cells;
-        }
-
-        if ($rows === []) {
-            return '';
-        }
-
-        $widths = $table->getSeparatorWidths();
-        $lines = [];
-
-        foreach ($rows as $rowIndex => $row) {
-            $lines[] = '| ' . implode(' | ', $row) . ' |';
-
-            if ($rowIndex === 0) {
-                $separators = [];
-                foreach ($row as $index => $_cell) {
-                    $width = $widths[$index] ?? 3;
-                    $separators[] = $this->renderAlignedSeparator($alignments[$index] ?? TableCell::ALIGN_DEFAULT, $width);
-                }
-                $lines[] = '|' . implode('|', $separators) . '|';
-            }
-        }
-
-        $caption = $table->getCaption();
-        if ($caption !== null) {
-            $lines[] = '^ ' . $this->reconstructInlines($caption, $renderer);
-        }
-
-        return implode("\n", $lines);
-    }
-
-    protected function renderAlignedSeparator(string $alignment, int $width): string
-    {
-        $width = max(3, $width);
-
-        return match ($alignment) {
-            TableCell::ALIGN_LEFT => ':' . str_repeat('-', $width),
-            TableCell::ALIGN_RIGHT => str_repeat('-', $width) . ':',
-            TableCell::ALIGN_CENTER => ':' . str_repeat('-', $width) . ':',
-            default => str_repeat('-', $width),
-        };
     }
 
     /**

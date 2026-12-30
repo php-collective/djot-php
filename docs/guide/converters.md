@@ -315,6 +315,8 @@ The following extensions support round-trip via the `data-djot-src` attribute:
 - `TabsExtension` - Generic tabs containers
 - `MermaidExtension` - Mermaid diagrams
 
+Tabs and code groups store the original lines. If these are not available, the source is rebuilt from the document. That happens when the closing fence is missing, when a profile removed something, or when a reference is defined outside the group. For tabs it also happens in safe mode. A rebuilt tab label keeps code, emphasis, strong and links without special characters in the URL. Everything else in the label becomes plain text.
+
 The following extensions support round-trip via specific data attributes:
 - `HeadingReferenceExtension` - Wikilinks `[[Heading]]`
 - `InlineFootnotesExtension` - Inline footnotes
