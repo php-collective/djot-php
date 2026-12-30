@@ -73,6 +73,46 @@ class UnclosedAttributeLineTest extends TestCase
                 "> hi\n{.c\t\nlazy\n",
                 "<blockquote>\n<p>hi</p>\n</blockquote>\n<p>{.c\t\nlazy</p>\n",
             ],
+            'failed attribute inside list item keeps code span' => [
+                "- {.x\n  a `b\n  {.c}\n  d`\n",
+                "<ul>\n<li>\n{.x\na <code>b\n{.c}\nd</code>\n</li>\n</ul>\n",
+            ],
+            'comment closed by bare brace after list' => [
+                "- a\n{% hidden\n  comment}\n",
+                "<ul>\n<li>\na\n</li>\n</ul>\n",
+            ],
+            'comment closed by bare brace' => [
+                "{% hidden\n  comment}\nx\n",
+                "<p>x</p>\n",
+            ],
+            'comment closed by bare brace on a later line' => [
+                "{% a\n b\n  c}\n# h\n",
+                "<section id=\"h\">\n<h1>h</h1>\n</section>\n",
+            ],
+            'unindented closer after heading stays text' => [
+                "# h\n{k=\"v\n## Next\"}\nbody\n",
+                "<section id=\"h\">\n<h1>h</h1>\n<p>{k=\u{201C}v\n## Next\u{201D}\nbody</p>\n</section>\n",
+            ],
+            'unindented closer stays text' => [
+                "{#a\n.c}\nx\n",
+                "<p>{#a\n.c}\nx</p>\n",
+            ],
+            'unindented closer with text after' => [
+                "{#a\n.c} x\n",
+                "<p>{#a\n.c} x</p>\n",
+            ],
+            'unindented comment closer stays text' => [
+                "{ \n%}\nx\n",
+                "<p>{ \n%}\nx</p>\n",
+            ],
+            'empty multi-line attribute block after list' => [
+                "- a\n{ \n  }\nx\n",
+                "<ul>\n<li>\na\n</li>\n</ul>\n<p>x</p>\n",
+            ],
+            'indented closer is an attribute block' => [
+                "{#a\n .c}\nx\n",
+                "<p id=\"a\" class=\"c\">x</p>\n",
+            ],
         ];
     }
 
@@ -127,5 +167,45 @@ class UnclosedAttributeLineTest extends TestCase
     public function testOpensUnclosedBlock(string $line, bool $expected): void
     {
         $this->assertSame($expected, AttributeParser::opensUnclosedBlock($line));
+    }
+
+    /**
+     * @return array<string, array{array<string>, int|null}>
+     */
+    public static function commentBlockCases(): array
+    {
+        return [
+            'closed by bare brace' => [['{% a', '  b}'], 2],
+            'closed by comment closer and brace' => [['{% a', '  b %}'], 2],
+            'unindented continuation' => [['{% a', 'b}'], null],
+            'blank continuation' => [['{% a', '  '], null],
+            'text after closing brace' => [['{% a', '  b} x'], null],
+            'attribute after comment' => [['{% a %.c', '  }'], null],
+            'never closed' => [['{% a', '  b'], null],
+            'not a brace' => [['x'], null],
+        ];
+    }
+
+    /**
+     * @param array<string> $lines
+     * @param int|null $expected
+     */
+    #[DataProvider('commentBlockCases')]
+    public function testCommentBlockLength(array $lines, ?int $expected): void
+    {
+        $this->assertSame($expected, AttributeParser::commentBlockLength($lines, 0));
+    }
+
+    public function testKeyCharactersIgnoreLocale(): void
+    {
+        $previous = setlocale(LC_CTYPE, '0');
+        if (setlocale(LC_CTYPE, 'en_US.latin1', 'en_US.ISO-8859-1', 'de_DE.ISO-8859-1', 'en_US.ISO8859-1') === false) {
+            $this->markTestSkipped('No Latin-1 locale available.');
+        }
+        try {
+            $this->assertFalse(AttributeParser::opensUnclosedBlock("{.\u{00FA}"));
+        } finally {
+            setlocale(LC_CTYPE, (string)$previous);
+        }
     }
 }
