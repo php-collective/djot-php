@@ -1480,10 +1480,10 @@ class BlockParser
                     return null;
                 }
                 $attrContent .= ' ' . ltrim(substr($nextLine, 0, $end));
-                $attrStr = trim($attrContent);
-                if (!AttributeParser::isValid($attrStr)) {
+                if (!AttributeParser::isValid($attrContent)) {
                     return null;
                 }
+                $attrStr = trim($attrContent);
                 $withoutComments = trim(AttributeParser::removeComments($attrStr));
                 if ($withoutComments === '') {
                     return $i - $start + 1;
@@ -1597,7 +1597,8 @@ class BlockParser
         if ($attrEnd === null || trim(substr($line, $attrEnd + 1)) !== '') {
             return false;
         }
-        $attrStr = trim(substr($line, 1, $attrEnd - 1));
+        $rawAttrStr = substr($line, 1, $attrEnd - 1);
+        $attrStr = trim($rawAttrStr);
 
         // Exclude * = + ~ ^ which are braced inline markers (not block attributes)
         // Comment-only blocks retain their Comment node; with a blank before the
@@ -1611,7 +1612,7 @@ class BlockParser
 
         // An invalid character anywhere in the spec invalidates it entirely;
         // the line then renders as literal paragraph text
-        return AttributeParser::isValid($attrStr);
+        return AttributeParser::isValid($rawAttrStr);
     }
 
     /**

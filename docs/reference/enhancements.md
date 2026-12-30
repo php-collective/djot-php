@@ -17,6 +17,7 @@ They are either on the way to get incorporated upstream - or may be incorporated
   - [Block Interrupts Paragraphs Mode](#block-interrupts-paragraphs-mode)
   - [Nested Lists Without Blank Line Mode](#nested-lists-without-blank-line-mode)
 - [Language Features Beyond Spec](#language-features-beyond-spec)
+  - [Braced Markup That Reads as Attributes](#braced-markup-that-reads-as-attributes)
   - [Line Blocks](#line-blocks)
   - [Task List Underscore Notation](#task-list-underscore-notation)
   - [List Item Attributes](#list-item-attributes)
@@ -397,6 +398,27 @@ container.
 attributes valid only on `<ol>`. djot-php silently drops them from
 `<li>` / `<dd>` output to keep the HTML valid; use a preceding
 block-attribute line on the list itself to set them on `<ol>`.
+
+---
+
+### Braced Markup That Reads as Attributes
+
+**Status:** Differs from djot.js
+
+A brace block that starts with `-` or `_` and has the same character right before its `}` is a deletion or emphasis, also
+when its content looks like an attribute:
+
+```djot
+{-debug=true-}
+```
+
+**Output:**
+```html
+<p><del>debug=true</del></p>
+```
+
+djot.js reads such a line as an attribute named `-debug` with the value `true-`, and the text disappears. All other
+blocks stay attributes: `{-a=b}`, `{_a=b}`, `{:a=b}`, and `{-a="b-"}`.
 
 ---
 

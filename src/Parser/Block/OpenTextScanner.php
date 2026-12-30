@@ -74,6 +74,11 @@ final class OpenTextScanner
     private string $attributeState = '';
 
     /**
+     * The character after the `{` of the open attribute block.
+     */
+    private string $attributeMarker = '';
+
+    /**
      * @var array{depth: int, inQuote: bool, quoteChar: string, pendingEscape: bool}
      */
     private array $braces = ['depth' => 0, 'inQuote' => false, 'quoteChar' => '', 'pendingEscape' => false];
@@ -554,7 +559,8 @@ final class OpenTextScanner
             }
             if ($stop !== null) {
                 // What turns out not to be attributes is a paragraph.
-                $closed = $this->attributeState === 'done' && trim(substr($line, $stop + 1)) === '';
+                $closed = $this->attributeState === 'done' && trim(substr($line, $stop + 1)) === ''
+                    && !AttributeParser::isBracedMarkup($this->attributeMarker . substr($line, 0, $stop));
                 $this->leaf = null;
                 if (!$closed) {
                     $first = $this->readLine;
@@ -771,6 +777,7 @@ final class OpenTextScanner
                     return null;
                 }
                 $this->attributeState = 'scan';
+                $this->attributeMarker = $rest[1] ?? '';
 
                 return AttributeParser::scanLine($rest, 1, $this->attributeState) === null ? 'attributes' : null;
             case '|':

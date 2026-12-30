@@ -32,7 +32,8 @@ Nothing changes in how lists nest if you use `nestedListsWithoutBlankLine`, `blo
 - Attributes on the line above a caption are printed on its `<caption>` or `<figcaption>`. Before, they were dropped.
 - Attributes above a footnote definition belong to the footnote. Before, they landed on the block after it.
 - Image alt text keeps `--`, `---` and `...` as written, keeps line breaks, and includes math and raw inline content.
-- `{0=x}`, `{#é}`, `{:a=b}`, `{_a=b}` and `{-a=b}` are attributes. Before, such a line was text.
+- `{0=x}`, `{#é}`, `{:a=b}`, `{_a=b}` and `{-a=b}` are attributes. Before, such a line was text. `{-a=b-}` and `{_a=b_}` on a line of their own stay a deletion and emphasis, which differs from djot.js. Directly below a heading, quote or list item, such a line now continues it like any other text.
+- `{-a=b-}` and `{_a=b_}` right after a span, link, code or other inline element, after a list marker, or as the last line of a list item are a deletion and emphasis too. Before, they became attributes and the text was lost.
 - A block attribute that spans lines ends the heading, quote or list item above it, also when its first line is only `{` or has an open quoted value. In `# h`, `{title="a`, ` b"}`, `text`, the last line is now its own paragraph and no longer part of the heading.
 
 `MarkdownToDjot` follows Markdown for numbered lines: `2. item` directly below paragraph text stays text, because only a list that starts with 1 can interrupt a paragraph. Add a blank line above the list to keep it a list.
