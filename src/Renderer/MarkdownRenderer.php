@@ -1750,17 +1750,12 @@ class MarkdownRenderer implements RendererInterface
         $marks = self::LINK_START . self::LINK_END;
         $pattern = '/' . self::LINK_START . '(?:[^' . $marks . ']++|' . self::LINK_START . '[^' . self::LINK_END . ']*+' . self::LINK_END . ')*+' . self::LINK_END . '(*SKIP)(*F)'
             . '|' . self::CODE_START . '++\$?(`++)(?:[^`]++|(?!\1(?!`))`++)*+\1(*SKIP)(*F)'
-            . '|(?<prefix>(?:https?|ftp):\/\/|www\.)' . $tag
-            . '|(?:(?:https?|ftp):\/\/|www\.)(?:[^\s<' . self::NEXT_MATTERS . self::CODE_START . self::LINK_START . ']++|(?!' . $tag . ')' . self::NEXT_MATTERS . ')*+'
+            . '|(?<prefix>(?:https?|ftp):\/\/|www\.)(?<tag>' . $tag . ')?+(?<rest>(?:[^\s<' . self::NEXT_MATTERS . self::CODE_START . self::LINK_START . ']++|(?!' . $tag . ')' . self::NEXT_MATTERS . ')*+)'
             . '(?:(?=' . $tag . '|' . self::CODE_START . '|' . self::LINK_START . '!?\[)(?<end>))?/i';
 
         return preg_replace_callback(
             $pattern,
-            static fn (array $match): string => match (true) {
-                isset($match['end']) => $match[0] . ' ',
-                ($match['prefix'] ?? '') !== '' => $match['prefix'] . '&lt;',
-                default => $match[0],
-            },
+            static fn (array $match): string => $match['prefix'] . ($match['tag'] !== '' ? '&lt;' : '') . $match['rest'] . (isset($match['end']) ? ' ' : ''),
             $markdown,
         ) ?? $markdown;
     }

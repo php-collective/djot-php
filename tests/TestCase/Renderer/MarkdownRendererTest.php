@@ -1524,6 +1524,7 @@ DJOT;
 
         $this->assertSame('https://&lt;host>/docs and www.&lt;name>.org', $render('https://<host>/docs and www.<name>.org'));
         $this->assertSame('https://a.org \<b>', $render('https://a.org<b>'));
+        $this->assertSame('www.&lt;b>x \<i>', $render('www.<b>x<i>'));
     }
 
     public function testRepeatedUrlPrefixesStayLinear(): void
