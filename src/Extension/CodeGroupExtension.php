@@ -12,6 +12,7 @@ use Djot\Node\Block\CodeBlock;
 use Djot\Node\Block\Div;
 use Djot\Node\Node;
 use Djot\Renderer\HtmlRenderer;
+use Djot\Util\DivFence;
 use Djot\Util\StringUtil;
 
 /**
@@ -318,9 +319,8 @@ class CodeGroupExtension implements ResettableExtensionInterface
      */
     protected function reconstructDjotSource(Div $wrapper, array $codeBlocks): string
     {
-        $djot = $this->renderDjotAttributeBlock($wrapper, skipClasses: ['code-group']);
-        $djot .= "::: code-group\n";
-
+        $djot = '';
+        $outerFence = ':::';
         $renderer = (new HtmlRenderer())->setRoundTripMode(true);
         foreach ($wrapper->getChildren() as $block) {
             if ($this->isLeftoverCloser($block)) {
@@ -329,6 +329,7 @@ class CodeGroupExtension implements ResettableExtensionInterface
             if (!$block instanceof CodeBlock) {
                 $loose = rtrim((new HtmlToDjot(trustedRoundTrip: true))->convert($renderer->renderNodeFragment($block)), "\n");
                 $djot .= $loose === '' ? '' : $loose . "\n\n";
+                $outerFence = DivFence::around($loose, strlen($outerFence));
 
                 continue;
             }
@@ -354,10 +355,8 @@ class CodeGroupExtension implements ResettableExtensionInterface
         }
 
         // Remove trailing blank line
-        $djot = rtrim($djot) . "\n";
-        $djot .= ":::\n";
-
-        return $djot;
+        return $this->renderDjotAttributeBlock($wrapper, skipClasses: ['code-group'])
+            . $outerFence . " code-group\n" . rtrim($djot) . "\n" . $outerFence . "\n";
     }
 
     /**

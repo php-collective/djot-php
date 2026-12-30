@@ -6,6 +6,7 @@ namespace Djot\Test\TestCase\Extension;
 
 use Djot\Converter\HtmlToDjot;
 use Djot\DjotConverter;
+use Djot\Extension\HeadingReferenceExtension;
 use Djot\Extension\TableOfContentsExtension;
 use Djot\Extension\TabsExtension;
 use Djot\Renderer\HtmlRenderer;
@@ -1014,5 +1015,48 @@ DJOT;
 
         $this->assertStringContainsString("<div class=\"b\">\n<p>x</p>\n</div>", $html);
         $this->assertStringNotContainsString('<div>', $html);
+    }
+
+    public function testRoundTripCountsHeadingsOnce(): void
+    {
+        $toc = new TableOfContentsExtension();
+        $converter = new DjotConverter();
+        $converter->getHtmlRenderer()->setRoundTripMode(true);
+        $converter->addExtension($toc);
+        $converter->addExtension(new TabsExtension());
+        $converter->addExtension(new HeadingReferenceExtension());
+
+        $html = $converter->convert(":::: tabs\n# Intro\n\n[[Intro]]\n\n::: tab\n### A\n\n## In\n\n[[In]]\n:::\n::::");
+
+        $this->assertSame(['Intro', 'In'], array_column($toc->getToc(), 'text'));
+        $this->assertStringContainsString('<a href="#Intro" class="heading-ref"', $html);
+        $this->assertStringContainsString('<a href="#In" class="heading-ref"', $html);
+    }
+
+    public function testRoundTripKeepsMarkupOfTheLabel(): void
+    {
+        $label = '### Run `*literal*` *b* a\\*b\\* [l](u)';
+        $converter = new DjotConverter();
+        $converter->getHtmlRenderer()->setRoundTripMode(true);
+        $converter->addExtension(new TabsExtension());
+
+        $html = $converter->convert(":::: tabs\n::: tab\n$label\n\nx\n:::\n::::");
+        $djot = (new HtmlToDjot(trustedRoundTrip: true))->convert($html);
+
+        $this->assertStringContainsString('class="tabs-label">Run *literal* b a*b* l</label>', $html);
+        $this->assertStringContainsString($label . "\n", $djot);
+        $this->assertSame($html, $converter->convert($djot));
+    }
+
+    public function testRoundTripFencesAreLongerThanTheOnesInside(): void
+    {
+        $converter = new DjotConverter();
+        $converter->getHtmlRenderer()->setRoundTripMode(true);
+        $converter->addExtension(new TabsExtension());
+
+        $html = $converter->convert("::::: tabs\n:::: tab\n### A\n\n::: note\nn\n:::\n\ny\n::::\n\n:::: tab\n### B\n\nz\n::::\n:::::");
+        $this->assertSame(2, substr_count($html, 'tabs-panel'));
+
+        $this->assertSame($html, $converter->convert((new HtmlToDjot(trustedRoundTrip: true))->convert($html)));
     }
 }

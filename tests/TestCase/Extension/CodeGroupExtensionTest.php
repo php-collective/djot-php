@@ -7,6 +7,7 @@ namespace Djot\Test\TestCase\Extension;
 use Djot\Converter\HtmlToDjot;
 use Djot\DjotConverter;
 use Djot\Extension\CodeGroupExtension;
+use Djot\Extension\TableOfContentsExtension;
 use Djot\Renderer\HtmlRenderer;
 use PHPUnit\Framework\TestCase;
 
@@ -699,5 +700,23 @@ DJOT;
         $djot = (new HtmlToDjot(trustedRoundTrip: true))->convert($html);
 
         $this->assertSame("::: code-group\nIntro\n\n``` php\nx\n```\n\nAfter\n:::\n", $djot);
+    }
+
+    public function testRoundTripFenceIsLongerThanTheOnesInside(): void
+    {
+        $toc = new TableOfContentsExtension();
+        $converter = new DjotConverter();
+        $converter->getHtmlRenderer()->setRoundTripMode(true);
+        $converter->addExtension($toc);
+        $converter->addExtension(new CodeGroupExtension());
+
+        $html = $converter->convert(":::: code-group\n# Intro\n\n::: note\nn\n:::\n```php\na\n```");
+        $this->assertCount(1, $toc->getToc());
+
+        $djot = (new HtmlToDjot(trustedRoundTrip: true))->convert($html);
+        $this->assertStringStartsWith(":::: code-group\n", $djot);
+        $this->assertStringEndsWith("\n::::\n", $djot);
+        $this->assertStringContainsString('code-group-panel', $converter->convert($djot));
+        $this->assertStringNotContainsString('</div>\n<pre>', $converter->convert($djot));
     }
 }

@@ -26,6 +26,7 @@ use Djot\Node\Inline\Symbol;
 use Djot\Node\Inline\Text;
 use Djot\Node\Node;
 use Djot\Renderer\HtmlRenderer;
+use Djot\Util\DivFence;
 use Djot\Util\StringUtil;
 
 /**
@@ -575,17 +576,17 @@ class TabsExtension implements ResettableExtensionInterface
      */
     protected function reconstructDjotSource(Div $wrapper, array $tabs, HtmlRenderer $renderer): string
     {
-        $djot = $this->renderDjotAttributeBlock($wrapper, skipClasses: ['tabs']);
-        $djot .= ":::: tabs\n\n";
+        // The content is rendered for display already; a second round of events would count its headings twice.
+        $renderer = clone $renderer;
+        $renderer->off();
 
         $labels = [];
         foreach ($tabs as $tab) {
             $labels[spl_object_id($tab['node'])] = $tab['label'];
         }
-        foreach ($wrapper->getChildren() as $node) {
-            if ($this->isLeftoverCloser($node)) {
-                continue;
-            }
+        $children = array_values(array_filter($wrapper->getChildren(), fn (Node $child): bool => !$this->isLeftoverCloser($child)));
+        $djot = '';
+        foreach ($children as $index => $node) {
             if (!$node instanceof Div || !isset($labels[spl_object_id($node)])) {
                 $loose = $this->reconstructChildToDjot($node, $renderer);
                 $djot .= $loose === '' ? '' : $loose . "\n\n";
@@ -595,22 +596,45 @@ class TabsExtension implements ResettableExtensionInterface
             $hasHeadingLabel = $this->hasHeadingLabel($node);
             $skipAttrs = $hasHeadingLabel ? ['label'] : [];
 
-            $djot .= $this->renderDjotAttributeBlock($node, skipAttrs: $skipAttrs, skipClasses: ['tab']);
-            $djot .= "::: tab\n";
-            if ($hasHeadingLabel) {
-                $djot .= '### ' . $labels[spl_object_id($node)] . "\n\n";
-            }
             $content = $this->reconstructTabContent($node, $renderer);
+            $fence = DivFence::around($content, 3, $index === count($children) - 1);
+
+            $djot .= $this->renderDjotAttributeBlock($node, skipAttrs: $skipAttrs, skipClasses: ['tab']);
+            $djot .= $fence . " tab\n";
+            if ($hasHeadingLabel) {
+                $djot .= '### ' . $this->reconstructLabel($node, $renderer) . "\n\n";
+            }
             if ($content !== '') {
                 $djot .= $content . "\n";
             }
-            $djot .= ":::\n";
+            $djot .= $fence . "\n";
         }
 
-        $djot = rtrim($djot) . "\n";
-        $djot .= "::::\n";
+        $fence = DivFence::around($djot, 4);
 
-        return $djot;
+        return $this->renderDjotAttributeBlock($wrapper, skipClasses: ['tabs'])
+            . $fence . " tabs\n\n" . rtrim($djot) . "\n" . $fence . "\n";
+    }
+
+    private function reconstructLabel(Div $tab, HtmlRenderer $renderer): string
+    {
+        foreach ($tab->getChildren() as $child) {
+            if ($child instanceof Heading) {
+                return (string)preg_replace('/\\\\?\n/', ' ', $this->reconstructInlines($child, $renderer));
+            }
+        }
+
+        return '';
+    }
+
+    private function reconstructInlines(Node $node, HtmlRenderer $renderer): string
+    {
+        $paragraph = new Paragraph();
+        foreach ($node->getChildren() as $child) {
+            $paragraph->appendChild(clone $child);
+        }
+
+        return rtrim((new HtmlToDjot(trustedRoundTrip: true))->convert($renderer->renderNodeFragment($paragraph)), "\n");
     }
 
     protected function reconstructTabContent(Div $tab, HtmlRenderer $renderer): string
@@ -692,20 +716,14 @@ class TabsExtension implements ResettableExtensionInterface
             $djot .= $this->renderDjotAttributeBlock($clone);
         }
 
-        $djot .= '::: ' . $fenceClass . "\n";
-
         $parts = [];
         foreach ($div->getChildren() as $child) {
             $parts[] = rtrim($this->reconstructChildToDjot($child, $renderer), "\n");
         }
         $content = rtrim(implode("\n\n", array_filter($parts, static fn (string $part): bool => $part !== '')), "\n");
-        if ($content !== '') {
-            $djot .= $content . "\n";
-        }
+        $fence = DivFence::around($content, 3);
 
-        $djot .= ':::';
-
-        return $djot;
+        return $djot . $fence . ' ' . $fenceClass . "\n" . ($content !== '' ? $content . "\n" : '') . $fence;
     }
 
     protected function renderTableToDjot(Table $table, HtmlRenderer $renderer): string
@@ -758,11 +776,7 @@ class TabsExtension implements ResettableExtensionInterface
 
         $caption = $table->getCaption();
         if ($caption !== null) {
-            $paragraph = new Paragraph();
-            foreach ($caption->getChildren() as $child) {
-                $paragraph->appendChild(clone $child);
-            }
-            $lines[] = '^ ' . rtrim((new HtmlToDjot(trustedRoundTrip: true))->convert($renderer->renderNodeFragment($paragraph)), "\n");
+            $lines[] = '^ ' . $this->reconstructInlines($caption, $renderer);
         }
 
         return implode("\n", $lines);
