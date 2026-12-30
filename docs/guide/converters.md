@@ -150,6 +150,10 @@ $converter = new HtmlToDjot();
 $djot = $converter->convert($html);
 ```
 
+By default, text and attributes of the HTML never become raw HTML or attributes in the Djot. Round-trip attributes with values that Djot syntax cannot hold as plain text are read as ordinary HTML. For HTML that djot-php rendered from a document you trust, `new HtmlToDjot(trustedRoundTrip: true)` takes them as they are, including raw HTML and the source of code blocks, tabs and diagrams.
+
+The converter is no sanitizer. Render the result with [safe mode](./safe-mode) if you do not trust the HTML.
+
 **Conversion Table:**
 
 | HTML | Djot Output |

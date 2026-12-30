@@ -7,6 +7,7 @@ namespace Djot\Converter;
 use Djot\Node\Block\TableCell;
 use Djot\Renderer\HeadingIdTracker;
 use Djot\Util\StringUtil;
+use DOMAttr;
 use DOMDocument;
 use DOMElement;
 use DOMNode;
@@ -234,6 +235,13 @@ class HtmlToDjot
         }
         libxml_clear_errors();
 
+        // libxml 2.14 and later keep any character in a name, but Djot attributes cannot.
+        foreach ((new DOMXPath($doc))->query('//@*') ?: [] as $attr) {
+            if ($attr instanceof DOMAttr && preg_match('/^[\w:.-]+\z/u', $attr->name) !== 1) {
+                $attr->ownerElement?->removeAttributeNode($attr);
+            }
+        }
+
         return $doc;
     }
 
@@ -300,14 +308,15 @@ class HtmlToDjot
         foreach ($templates as $template) {
             if ($template->hasAttribute('data-djot-abbreviations')) {
                 $content = $template->textContent;
-                $lines = explode("\n", $content);
+                $lines = preg_split('/\r\n?|\n/', $content) ?: [];
                 foreach ($lines as $line) {
                     $line = trim($line);
-                    if ($line !== '') {
+                    $isDefinition = preg_match('/^\*\[([^\]]+)\]:(?:[ \t]+(.*))?$/', $line, $matches) === 1;
+                    if ($isDefinition) {
+                        $this->abbreviationMap[$matches[1]] = $matches[2] ?? '';
+                    }
+                    if ($isDefinition || ($line !== '' && $this->trustedRoundTrip)) {
                         $this->abbreviationDefinitions[] = $line;
-                        if (preg_match('/^\*\[([^\]]+)\]:\s*(.*)$/', $line, $matches) === 1) {
-                            $this->abbreviationMap[$matches[1]] = $matches[2];
-                        }
                     }
                 }
                 // Remove the template element so it's not processed
@@ -621,7 +630,7 @@ class HtmlToDjot
     protected function processDiv(DOMElement $node): string
     {
         // Check for admonition div (round-trip support)
-        if ($node->hasAttribute('data-djot-admonition-type')) {
+        if ($this->hasAdmonitionType($node)) {
             return $this->processAdmonition($node);
         }
 
@@ -712,6 +721,18 @@ class HtmlToDjot
     }
 
     /**
+     * The type is written as the class word of a fence, so it has to be one.
+     */
+    private function hasAdmonitionType(DOMElement $node): bool
+    {
+        $type = $node->getAttribute('data-djot-admonition-type');
+
+        return $this->trustedRoundTrip
+            ? $node->hasAttribute('data-djot-admonition-type')
+            : preg_match('/^[\p{L}\p{N}_-]+\z/u', $type) === 1;
+    }
+
+    /**
      * Process admonition div (with data-djot-admonition-type) for round-trip
      */
     protected function processAdmonition(DOMElement $node): string
@@ -783,7 +804,7 @@ class HtmlToDjot
     protected function processDetails(DOMElement $node): string
     {
         // Check for collapsible admonition (round-trip support)
-        if ($node->hasAttribute('data-djot-admonition-type')) {
+        if ($this->hasAdmonitionType($node)) {
             return $this->processCollapsibleAdmonition($node);
         }
 
@@ -904,7 +925,7 @@ class HtmlToDjot
                 $text = $child->textContent;
                 // Normalize whitespace but preserve content
                 $text = preg_replace('/\s+/', ' ', $text) ?? $text;
-                $currentLine .= $text;
+                $currentLine .= $this->escapeDjotText($text, false);
             } elseif ($child instanceof DOMElement) {
                 $tag = strtolower($child->tagName);
                 if ($tag === 'br') {
@@ -1235,6 +1256,11 @@ class HtmlToDjot
             }
         }
 
+        // Such a word would make the fence a raw block, or no fence at all.
+        if (str_starts_with($language, '=') || str_contains($language, '`')) {
+            $language = '';
+        }
+
         $backticks = StringUtil::findSafeCodeFence($content, 3);
         $this->inPre = false;
 
@@ -1283,7 +1309,11 @@ class HtmlToDjot
             return $this->processRawHtmlInlineElement($node);
         }
 
-        if ($node->hasAttribute('data-djot-heading-ref')) {
+        if (
+            $node->hasAttribute('data-djot-heading-ref')
+            && $this->isPlainRoundTripValue($node->getAttribute('data-djot-heading-ref'))
+            && $this->isPlainRoundTripValue($node->getAttribute('data-djot-heading-ref-display'))
+        ) {
             $target = $node->getAttribute('data-djot-heading-ref');
             $displayText = $node->getAttribute('data-djot-heading-ref-display');
             if ($displayText === '') {
@@ -1297,7 +1327,7 @@ class HtmlToDjot
 
         // Check for regular footnote reference (round-trip support)
         if ($node->hasAttribute('data-djot-footnote-label')) {
-            $label = $node->getAttribute('data-djot-footnote-label');
+            $label = $this->footnoteLabel($node->getAttribute('data-djot-footnote-label'));
 
             return '[^' . $label . ']';
         }
@@ -1314,7 +1344,7 @@ class HtmlToDjot
         ) {
             $ref = ltrim($node->getAttribute('href'), '#');
             if (str_starts_with($ref, 'fn')) {
-                return '[^' . substr($ref, 2) . ']';
+                return '[^' . $this->footnoteLabel(substr($ref, 2)) . ']';
             }
         }
 
@@ -1333,7 +1363,7 @@ class HtmlToDjot
                 $cssClass = 'fn';
             }
 
-            return '[' . $this->guardLabelStart($content) . ']{.' . $cssClass . '}';
+            return '[' . $this->guardLabelStart($content) . ']{' . implode(' ', $this->identityAttributeParts('', [$cssClass])) . '}';
         }
 
         $href = $node->getAttribute('href');
@@ -1361,13 +1391,13 @@ class HtmlToDjot
         // Check for #tag (round-trip support for MentionsExtension)
         if ($node->hasAttribute('data-tag')) {
             $tag = $node->getAttribute('data-tag');
-            if ($node->textContent === '#' . $tag) {
+            if ($node->textContent === '#' . $tag && $this->isPlainRoundTripValue($tag)) {
                 return '#' . $tag;
             }
         }
 
         // Check for autolink (round-trip support)
-        if ($node->hasAttribute('data-djot-autolink')) {
+        if ($node->hasAttribute('data-djot-autolink') && $this->isAutolinkUrl($href)) {
             // Skip href and data-djot-autolink since they're in the autolink syntax
             $attrs = $this->formatInlineAttributes($node, ['href', 'data-djot-autolink']);
 
@@ -1388,7 +1418,7 @@ class HtmlToDjot
             // no title syntax, so the title stays an attribute.
             $attrs = $this->formatInlineAttributes($node, ['href', 'data-djot-ref']);
 
-            if (!$this->isSafeReferenceLabel($refLabel === '' ? $text : $refLabel)) {
+            if (!$this->isSafeReferenceLabel($refLabel === '' ? $text : $refLabel) || !$this->isReferencePair($refLabel, $href)) {
                 return '[' . $this->guardLabelStart($text) . ']' . $this->formatLinkDestination($href) . $attrs;
             }
 
@@ -1436,6 +1466,7 @@ class HtmlToDjot
             $label = $refLabel === '' ? $alt : $refLabel;
             if (
                 !$this->isSafeReferenceLabel($label)
+                || !$this->isReferencePair($refLabel, $src)
                 || ($refLabel === '' && preg_match('/[`*_~^{}<>$:"\'\n]|--|\.\.\./', $label) === 1)
                 || ($this->referenceDefinitions[$label] ?? $src) !== $src
             ) {
@@ -1632,9 +1663,16 @@ class HtmlToDjot
     protected function renderMath(string $content, bool $isDisplay): string
     {
         $delimiter = $isDisplay ? '$$' : '$';
+        // A blank line, or a line that opens a block, would end the paragraph with the math.
+        $content = str_replace(["\r\n", "\r"], "\n", $content);
+        $content = preg_replace('/\n[ \t]*(?:\n[ \t]*)+/', "\n", $content) ?? $content;
+        $content = preg_replace('/\n[ \t]*(?=[`~:>#|^*+{%\[-]|\d+[.)]|$)/', ' ', $content) ?? $content;
         $backticks = StringUtil::findSafeCodeFence($content, 1);
+        // A backtick at either end would make the fence longer than the one that closes it.
+        $left = str_starts_with($content, '`') ? ' ' : '';
+        $right = str_ends_with($content, '`') ? ' ' : '';
 
-        return $delimiter . $backticks . $content . $backticks . $delimiter;
+        return $delimiter . $backticks . $left . $content . $right . $backticks . $delimiter;
     }
 
     protected function extractMathText(DOMNode $node): string
@@ -1866,6 +1904,14 @@ class HtmlToDjot
         return $output . ($this->listDepth === 0 ? "\n" : '');
     }
 
+    private function explicitListMarker(DOMElement $node): string
+    {
+        $marker = $node->getAttribute('data-marker');
+        $markers = $node->tagName === 'ol' ? ['.', ')'] : ['-', '*', '+'];
+
+        return in_array($marker, $markers, true) ? $marker : '';
+    }
+
     /**
      * The marker from `data-marker` (round-trip fidelity), else `-` or `.`. A list
      * right after one of the same kind takes a marker that differs from that list's
@@ -1873,7 +1919,7 @@ class HtmlToDjot
      */
     protected function listMarker(DOMElement $node): string
     {
-        $marker = $node->getAttribute('data-marker');
+        $marker = $this->explicitListMarker($node);
         if ($marker === '') {
             $marker = $node->tagName === 'ol' ? '.' : '-';
             $previous = $this->previousElementSibling($node);
@@ -1885,7 +1931,7 @@ class HtmlToDjot
                     $next = $next->nextSibling;
                 }
                 if ($next instanceof DOMElement && $next->tagName === $node->tagName) {
-                    $taken[] = $next->getAttribute('data-marker') ?: ($node->tagName === 'ol' ? '.' : '-');
+                    $taken[] = $this->explicitListMarker($next) ?: ($node->tagName === 'ol' ? '.' : '-');
                 }
                 $free = array_diff($node->tagName === 'ol' ? ['.', ')'] : ['-', '*', '+'], $taken);
                 $marker = $free === [] ? $marker : reset($free);
@@ -2384,7 +2430,10 @@ class HtmlToDjot
     protected function processSpan(DOMElement $node): string
     {
         // Check for escaped text (round-trip support)
-        if ($node->hasAttribute('data-djot-escaped')) {
+        if (
+            $node->hasAttribute('data-djot-escaped')
+            && ($this->trustedRoundTrip || preg_match('/^.\z/us', $node->textContent) === 1)
+        ) {
             return '\\' . $node->textContent;
         }
 
@@ -2401,7 +2450,7 @@ class HtmlToDjot
 
         if ($node->hasAttribute('data-tag')) {
             $tag = $node->getAttribute('data-tag');
-            if ($node->textContent === '#' . $tag) {
+            if ($node->textContent === '#' . $tag && $this->isPlainRoundTripValue($tag)) {
                 return '#' . $tag;
             }
         }
@@ -2468,6 +2517,46 @@ class HtmlToDjot
         }
 
         return false;
+    }
+
+    /**
+     * Whether text from an attribute stays text when it is written into Djot as it is.
+     */
+    private function isPlainRoundTripValue(string $value): bool
+    {
+        return $this->trustedRoundTrip || strpbrk($value, "`<>{}[]|\\\r\n") === false;
+    }
+
+    private function footnoteLabel(string $label): string
+    {
+        if ($this->isPlainRoundTripValue($label)) {
+            return $label;
+        }
+
+        // The reference and its definition change in the same way, so they stay a pair.
+        return preg_replace('/[`<>{}\[\]|\\\\\s]+/', '-', $label) ?? '';
+    }
+
+    private function isAutolinkUrl(string $href): bool
+    {
+        if (str_starts_with($href, 'mailto:') && filter_var(substr($href, 7), FILTER_VALIDATE_EMAIL) !== false) {
+            return true;
+        }
+
+        return !str_starts_with($href, 'mailto:') && preg_match('/^[a-zA-Z][a-zA-Z0-9+.-]*:[^\s<>]*\z/', $href) === 1;
+    }
+
+    /**
+     * Whether a label from an attribute and its URL read back as a definition.
+     */
+    private function isReferencePair(string $label, string $url): bool
+    {
+        return $this->trustedRoundTrip || (
+            $this->isPlainRoundTripValue($label)
+            && ($label === '' || trim($label) !== '')
+            && !str_starts_with($label, '^')
+            && preg_match('/[\s`<]/', $url) !== 1
+        );
     }
 
     protected function isSafeReferenceLabel(string $label): bool
@@ -2828,7 +2917,7 @@ class HtmlToDjot
             // Extract content, removing the backlink
             $content = $this->processFootnoteContent($li);
             if ($content !== '') {
-                $this->footnoteDefinitions[$label] = $content;
+                $this->footnoteDefinitions[$this->footnoteLabel($label)] = $content;
             }
         }
 
