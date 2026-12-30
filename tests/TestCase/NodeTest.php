@@ -4,7 +4,10 @@ declare(strict_types=1);
 
 namespace Djot\Test\TestCase;
 
+use Djot\Node\Block\Caption;
 use Djot\Node\Block\Paragraph;
+use Djot\Node\Block\Table;
+use Djot\Node\Block\TableRow;
 use Djot\Node\Inline\Text;
 use PHPUnit\Framework\TestCase;
 
@@ -191,5 +194,35 @@ class NodeTest extends TestCase
 
         $this->assertFalse($result);
         $this->assertCount(1, $paragraph->getChildren());
+    }
+
+    public function testTableCaptionIsANestedNodeAndIsCloned(): void
+    {
+        $table = new Table();
+        $table->appendChild(new TableRow());
+        $caption = new Caption();
+        $table->setCaption($caption);
+
+        $this->assertSame([$caption, $table->getChildren()[0]], $table->getNestedNodes());
+        $this->assertCount(1, $table->getChildren());
+
+        $this->assertNotSame($caption, (clone $table)->getCaption());
+
+        $table->removeCaption();
+        $this->assertSame($table->getChildren(), $table->getNestedNodes());
+    }
+
+    public function testTableIsTheParentOfItsCaption(): void
+    {
+        $table = new Table();
+        $caption = new Caption();
+        $table->setCaption($caption);
+        $this->assertSame($table, $caption->getParent());
+
+        $clone = clone $table;
+        $this->assertSame($clone, $clone->getCaption()?->getParent());
+
+        $table->removeCaption();
+        $this->assertNull($caption->getParent());
     }
 }
