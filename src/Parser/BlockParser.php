@@ -814,6 +814,25 @@ class BlockParser
     }
 
     /**
+     * Whether a line could open a fence, comment or code span that swallows a later line.
+     *
+     * Conservative: at the nesting limit nothing is parsed, so any candidate keeps master's output.
+     *
+     * @param array<int, string> $lines
+     */
+    protected function bodyMayOpenFenceOrComment(array $lines): bool
+    {
+        foreach ($lines as $line) {
+            $trimmed = ltrim($line);
+            if (preg_match('/^(?:~~~|:::|%%%)/', $trimmed) === 1 || strpbrk($trimmed, '{`') !== false) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /**
      * Recurse into block content, but cap nesting depth so pathologically
      * nested input degrades to literal text instead of overflowing the stack
      * (or exhausting memory). See MAX_NESTING_DEPTH.
@@ -826,6 +845,16 @@ class BlockParser
     protected function parseBlocks(Node $parent, array $lines, int $indent, ?array $lineMap = null): void
     {
         if ($this->nestingDepth >= self::MAX_NESTING_DEPTH) {
+            // A definition body still gives its trailing attribute line to the dd; no fence opens here.
+            $body = $this->definitionBody;
+            if (
+                $body !== null && $body['last'] !== null && $body['depth'] === $this->nestingDepth + 1
+                && $lines === $body['lines']
+                && !$this->bodyMayOpenFenceOrComment(array_slice($lines, 0, $body['last']))
+            ) {
+                $this->definitionBody['trailing'] = true;
+                $lines = array_slice($lines, 0, $body['last']);
+            }
             $text = implode("\n", $lines);
             if (trim($text) !== '') {
                 $paragraph = new Paragraph();
