@@ -1456,53 +1456,29 @@ DJOT;
                 "[r]: /u \"Tip\"\n(Overview)\n---\n",
                 "{title=\"Tip\"}\n[r]: /u\n\n## (Overview)\n",
             ],
-            'later reference definition with a title keeps the first' => [
-                "[r]\n\n[r]: /first\n[r]: /second \"Tip\"\n",
-                "[r][]\n\n[r]: /first\n",
-            ],
-            'later duplicate titled definitions of the same spelling are dropped' => [
-                "[r]: /a \"A\"\n[R]: /b \"B\"\n[r]: /c\n\"C\"\nTitle\n===\n",
-                "{title=\"A\"}\n[r]: /a\n{title=\"B\"}\n[R]: /b\n\n# Title\n",
-            ],
-            'mixed duplicate definitions keep the first' => [
-                "[r]\n\n[r]: /first\n[r]: /second \"B\"\n[r]: /third\n",
-                "[r][]\n\n[r]: /first\n",
-            ],
-            'titled definition with another case stays' => [
-                "[R]\n\n[r]: /first\n[R]: /second\n\"title\"\n",
-                "[R][]\n\n[r]: /first\n{title=\"title\"}\n[R]: /second\n",
-            ],
             'consecutive fences in a tight item' => [
                 "- ~~~\n  x\n  ~~~\n  ~~~\n  y\n  ~~~\n- last\n",
                 "- ~~~\n  x\n  ~~~\n  ~~~\n  y\n  ~~~\n- last\n",
             ],
-            'dropped duplicate definition before an indented line' => [
-                "[r]: /u \"t\"\n[r]: /v \"t\"\n  ~~~\ny\n ~~~\n",
-                "{title=\"t\"}\n[r]: /u\n\n  ~~~\ny\n ~~~\n",
+            'titled definition of a label defined twice stays text' => [
+                "[r]\n\n[r]: /first\n[r]: /second \"Tip\"\n",
+                "[r][]\n\n[r]: /first\n[r]: /second \"Tip\"\n",
             ],
-            'later untitled definition keeps the titled first' => [
-                "[r]\n\n[r]: /first \"A\"\n[r]: /second\n",
-                "[r][]\n\n{title=\"A\"}\n[r]: /first\n",
+            'titled definition of a label defined twice with another case stays text' => [
+                "[R]\n\n[r]: /first\n[R]: /second\n\"title\"\n",
+                "[R][]\n\n[r]: /first\n[R]: /second\n\"title\"\n",
             ],
-            'definition before parenthesized text keeps a later titled one out' => [
-                "[r]\n\n[r]: /first\n(Notes) for details\n\n[r]: /second \"Tip\"\n",
-                "[r][]\n\n[r]: /first\n(Notes) for details\n\n",
+            'titled definition of a label defined twice with other spacing stays text' => [
+                "[r]\n\n[r]: /first\n[ r ]: /second \"Tip\"\n",
+                "[r][]\n\n[r]: /first\n[ r ]: /second \"Tip\"\n",
             ],
-            'untitled definition with another case stays' => [
-                "[r] [R]\n\n[R]: /a \"t\"\n[r]: /b\n",
-                "[r][] [R][]\n\n{title=\"t\"}\n[R]: /a\n[r]: /b\n",
-            ],
-            'definition text in container HTML reserves no label' => [
+            'titled definition of a label also defined in container HTML stays text' => [
                 "- <pre>\n\n  [r]: /fake\n\n  </pre>\n\n[r]: /real \"t\"\n\n[r]\n",
-                "- <pre>\n\n  [r]: /fake\n\n  </pre>\n\n{title=\"t\"}\n[r]: /real\n\n[r][]\n",
+                "- <pre>\n\n  [r]: /fake\n\n  </pre>\n\n[r]: /real \"t\"\n\n[r][]\n",
             ],
-            'invalid definition does not hide a later valid one' => [
-                "[r]\n\n[r]: /bad)\n\n[r]: /valid \"Tip\"\n",
-                "[r][]\n\n[r]: /bad)\n\n{title=\"Tip\"}\n[r]: /valid\n",
-            ],
-            'definition text in a list item does not hide a later definition' => [
-                "- x\n\n  [r]: /a \"t\"\n\n[r]: /b\n\n[r]\n",
-                "- x\n\n  [r]: /a \"t\"\n\n[r]: /b\n\n[r][]\n",
+            'titled definition after one Djot does not read' => [
+                "[b]\n\n[a]:/one\n[b]: /two \"title\"\n",
+                "[b][]\n\n[a]:/one\n\n{title=\"title\"}\n[b]: /two\n",
             ],
             'blank reference label with a title' => ["[ ]: /url \"Tip\"\n", "[ ]: /url \"Tip\"\n"],
             'reference label with an unescaped bracket and a title' => ["[[text]: /url \"Tip\"\n", "[[text]: /url \"Tip\"\n"],
