@@ -2790,8 +2790,8 @@ class HtmlToDjot
 
             $value = $attr->value;
             if ($value === '') {
-                // Boolean attribute
-                $parts[] = $name;
+                // Boolean attribute, which has no bare form for every name
+                $parts[] = preg_match('/^[a-zA-Z][\w-]*$/D', $name) === 1 ? $name : $name . '=""';
             } else {
                 $parts[] = $name . '=' . $this->quoteAttributeValue($value);
             }

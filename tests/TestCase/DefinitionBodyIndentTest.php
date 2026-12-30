@@ -127,8 +127,8 @@ class DefinitionBodyIndentTest extends TestCase
                 "<dl>\n<dt>t</dt>\n<dd>\n<p>{title=“v”#d}\nhello</p>\n</dd>\n</dl>\n",
             ],
             'braced marker line keeps a lazy line after a multi-line attribute' => [
-                ": t\n\n  {_key=v}\n  {.foo\n   .bar}\nlazy\n",
-                "<dl>\n<dt>t</dt>\n<dd>\n<p>{_key=v}\n\nlazy</p>\n</dd>\n</dl>\n",
+                ": t\n\n  {_key v_}\n  {.foo\n   .bar}\nlazy\n",
+                "<dl>\n<dt>t</dt>\n<dd>\n<p><em>key v</em>\n\nlazy</p>\n</dd>\n</dl>\n",
             ],
             'closing line of a multi-line attribute is no dd attribute line' => [
                 ": t\n\n  {.note % comment\n  {#d}\n",

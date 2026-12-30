@@ -2199,6 +2199,7 @@ DJOT;
             'image' => ['<figure><img src="u" alt="a">' . $figcaption . '</figure>', "![a](u)\n\n{#c .x}\n^ cap\n"],
             'quote' => ['<figure><blockquote><p>q</p></blockquote>' . $figcaption . '</figure>', "> q\n\n{#c .x}\n^ cap\n"],
             'name with a dot' => ['<table><caption id="c" data-a.b="km">cap</caption><tr><td>a</td></tr></table>', "| a |\n\n{#c}\n^ cap\n"],
+            'empty value with a colon' => ['<table><caption xml:lang="">cap</caption><tr><td>a</td></tr></table>', "| a |\n\n{xml:lang=\"\"}\n^ cap\n"],
             'empty caption' => ['<table><caption class="x"> </caption><tr><td>a</td></tr></table>', "| a |\n"],
         ];
     }

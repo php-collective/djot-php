@@ -1489,8 +1489,8 @@ class BlockParser
                     return $i - $start + 1;
                 }
 
-                // Exclude _ * = + - ~ ^ which are braced inline markers (not block attributes)
-                if (!preg_match('/^[.#a-zA-Z0-9]/', $withoutComments)) {
+                // Exclude * = + ~ ^ which are braced inline markers (not block attributes)
+                if (!preg_match('/^[.#\w:-]/', $withoutComments)) {
                     return null;
                 }
                 $this->parseAttributeString($attrStr);
@@ -1599,11 +1599,11 @@ class BlockParser
         }
         $attrStr = trim(substr($line, 1, $attrEnd - 1));
 
-        // Exclude _ * = + - ~ ^ which are braced inline markers (not block attributes)
+        // Exclude * = + ~ ^ which are braced inline markers (not block attributes)
         // Comment-only blocks retain their Comment node; with a blank before the
         // comment (`{ %}`) the comment parser does not take the line, so it stays here.
         if (
-            !preg_match('/^[.#a-zA-Z0-9%]/', $attrStr)
+            !preg_match('/^[.#%\w:-]/', $attrStr)
             || (str_starts_with($line, '{%') && AttributeParser::parse($attrStr) === [])
         ) {
             return false;

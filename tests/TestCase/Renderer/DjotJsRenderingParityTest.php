@@ -96,4 +96,27 @@ class DjotJsRenderingParityTest extends TestCase
             (new DjotConverter())->convert("![a](u)\n\n{.x}\n^ cap\n"),
         );
     }
+
+    /**
+     * @return array<string, array{string, string}>
+     */
+    public static function attributeLineStarts(): array
+    {
+        return [
+            'colon' => ["{:c=f}\nT\n", "<p :c=\"f\">T</p>\n"],
+            'underscore' => ["{_f=b}\nT\n", "<p _f=\"b\">T</p>\n"],
+            'hyphen' => ["{-f=b}\nT\n", "<p -f=\"b\">T</p>\n"],
+            'over two lines' => ["{:c=f\n .x}\nT\n", "<p :c=\"f\" class=\"x\">T</p>\n"],
+            'emphasis' => ["{_f_}\nT\n", "<p><em>f</em>\nT</p>\n"],
+            'deletion' => ["{-f-}\nT\n", "<p><del>f</del>\nT</p>\n"],
+            'caption' => ["|a|\n\n{:c=f}\n^ x\n", "<table>\n<caption :c=\"f\">x</caption>\n<tr>\n<td>a</td>\n</tr>\n</table>\n"],
+            'in a quote' => ["> {_f=b}\nT\n", "<blockquote>\n</blockquote>\n<p>T</p>\n"],
+        ];
+    }
+
+    #[DataProvider('attributeLineStarts')]
+    public function testAttributeLineStart(string $djot, string $expected): void
+    {
+        $this->assertSame($expected, (new DjotConverter())->convert($djot));
+    }
 }
