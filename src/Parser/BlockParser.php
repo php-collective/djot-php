@@ -975,8 +975,8 @@ class BlockParser
                 // An opener every grammar rejects on a plain character is an ordinary paragraph, so the inline
                 // parser keeps its literal text; a quote or comment may still read as an inline attribute.
                 $extended = 'scan';
-                AttributeParser::scanLine($attrLines[$i], 1, $extended, true);
-                if ($state === 'fail' && $extended === 'fail' && strpbrk($attrLines[$i], "%\"'") === false) {
+                $stop = AttributeParser::scanLine($attrLines[$i], 1, $extended, true);
+                if ($state === 'fail' && $extended === 'fail' && strpbrk(substr($attrLines[$i], 0, (int)$stop + 1), "%\"'") === false) {
                     $i += $this->tryParseParagraph($parent, $lines, $i, $lineMap);
                     $this->stampSourceLine($parent, $childrenBefore, $sourceLine);
 

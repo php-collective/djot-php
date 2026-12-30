@@ -460,6 +460,14 @@ class HtmlToDjotRoundTripFixesTest extends TestCase
         $this->assertStringContainsString('<p title="a b">x</p>', $rendered);
     }
 
+    public function testItemAttributesStayOnItemBeforeMultilineParagraphAttribute(): void
+    {
+        $html = "<ul><li id=\"t\"><p title=\"a\n{x}\nb\">x</p></li></ul>";
+        $rendered = (new DjotConverter())->convert((new HtmlToDjot())->convert($html));
+
+        $this->assertSame("<ul>\n<li id=\"t\">\n<p title=\"a {x} b\">x</p>\n</li>\n</ul>\n", $rendered);
+    }
+
     public function testAttributedParagraphDoesNotLoosenItem(): void
     {
         $html = '<ul><li>a<dl><dt>t</dt><dd><p>d</p></dd></dl><p id="x">abc</p></li></ul>';

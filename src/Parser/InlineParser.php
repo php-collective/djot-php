@@ -1539,7 +1539,7 @@ class InlineParser
 
                 // Track anchor links for validation
                 if (preg_match('/^#(.+)$/', $url, $anchorMatch)) {
-                    $location = $this->warningLocation($pos, '[');
+                    $location = $this->warningLocation($pos, substr($text, $pos, $destinationEnd - $pos));
                     $this->blockParser->trackAnchorLink($anchorMatch[1], $location['line'], $location['column']);
                 }
 
@@ -1611,7 +1611,7 @@ class InlineParser
 
                     // Track anchor links for validation
                     if (preg_match('/^#(.+)$/', $refDef->url, $anchorMatch)) {
-                        $location = $this->warningLocation($pos, '[');
+                        $location = $this->warningLocation($pos, substr($text, $pos, $refEnd - $pos + 1));
                         $this->blockParser->trackAnchorLink($anchorMatch[1], $location['line'], $location['column']);
                     }
 

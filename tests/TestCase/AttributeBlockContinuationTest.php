@@ -208,6 +208,7 @@ class AttributeBlockContinuationTest extends TestCase
     public function testOpenerRejectedOnItsFirstLineKeepsLiteralPunctuation(): void
     {
         $this->assertSame("<p>{#a--!\nabc</p>\n", (new DjotConverter())->convert("{#a--!\nabc\n"));
+        $this->assertSame("<p>{#a--! it’s a test\nabc</p>\n", (new DjotConverter())->convert("{#a--! it's a test\nabc\n"));
     }
 
     public function testCustomBlockPatternSeesUnclosedAttributeOpener(): void

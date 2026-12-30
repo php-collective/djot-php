@@ -1794,7 +1794,8 @@ class HtmlToDjot
                     $firstLine = array_shift($firstPartLines);
                     // A continuation line that is one brace span would read as item
                     // attributes after a paragraph on the marker line, as on master.
-                    $offMarker = $offMarker || preg_grep('/^\s*\{[^{}]+\}\s*$/', $firstPartLines) !== [];
+                    $offMarker = $offMarker
+                        || preg_grep('/^\s*\{[^{}]+\}\s*$/', str_replace($this->attributeLineBreakMarker(), '', $firstPartLines)) !== [];
 
                     // A second space keeps content that ListParser would read as a task box (`[x]`, a
                     // one-character span) a plain item.
