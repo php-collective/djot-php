@@ -132,7 +132,7 @@ class DefinitionBodyIndentTest extends TestCase
             ],
             'closing line of a multi-line attribute is no dd attribute line' => [
                 ": t\n\n  {.note % comment\n  {#d}\n",
-                "<dl>\n<dt>t</dt>\n<dd>\n</dd>\n</dl>\n",
+                "<dl>\n<dt>t</dt>\n<dd>\n<p>{.note % comment\n</p>\n</dd>\n</dl>\n",
             ],
             'id with a non-ASCII letter is still a dd attribute line' => [
                 ": t\n\n  intro\n  {#café .note}\n",

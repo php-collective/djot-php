@@ -347,6 +347,14 @@ class BlockParser
      */
     private array $lazyColumns = [];
 
+    /**
+     * The attribute block opener continuesAttributeBlock() last measured: a key for it, its
+     * source column (null if unknown) and its leading whitespace.
+     *
+     * @var array{0: string, 1: int|null, 2: int}|null
+     */
+    private ?array $attributeOpener = null;
+
     public function __construct(
         bool $collectWarnings = false,
         bool $strictMode = false,
@@ -658,6 +666,7 @@ class BlockParser
         $this->anchorLinks = [];
         $this->headingIds = [];
         $this->lineOffset = 0;
+        $this->attributeOpener = null;
         $document = new Document();
 
         // Replace any NUL (U+0000) with the U+FFFD replacement character so a
@@ -977,17 +986,16 @@ class BlockParser
             }
 
             // Try to parse block attributes first
-            $attrConsumed = $this->tryParseBlockAttributes($lines, $i);
+            $attrConsumed = $this->tryParseBlockAttributes($lines, $i, null, $lineMap);
             $lead = strspn($line, ' ');
             if ($attrConsumed === null && $lead > 0 && ($line[$lead] ?? '') === '{') {
-                $attrConsumed = $this->tryParseBlockAttributes($this->dedentedLines($lines, $lead, $dedented), $i);
+                $attrConsumed = $this->tryParseBlockAttributes($this->dedentedLines($lines, $lead, $dedented), $i, $lines, $lineMap);
             }
             if ($attrConsumed !== null) {
                 $i += $attrConsumed;
 
                 continue;
             }
-
             // Source-line tracking (opt-in): remember where this block starts and
             // how many children the parent had, so newly appended blocks can be
             // stamped with `data-source-line` after the dispatch below.
@@ -1000,6 +1008,41 @@ class BlockParser
             if ($customConsumed !== null) {
                 $this->stampSourceLine($parent, $childrenBefore, $sourceLine);
                 $i += $customConsumed;
+
+                continue;
+            }
+
+            // djot.js reparses a rejected multi-line attribute block as a paragraph, its `{` literal.
+            if ($this->opensMultiLineAttributeBlock(substr($line, $lead))) {
+                // Its lines up to the one that rejected it continue that paragraph.
+                $attrLines = $lead > 0 ? $this->dedentedLines($lines, $lead, $dedented) : $lines;
+                // djot.js's own grammar decides where it rejected the block.
+                $state = 'scan';
+                AttributeParser::scanLine($attrLines[$i], 1, $state);
+                // An opener every grammar rejects on a plain character is an ordinary paragraph, so the inline
+                // parser keeps its literal text; a quote or comment may still read as an inline attribute.
+                $extended = 'scan';
+                $stop = AttributeParser::scanLine($attrLines[$i], 1, $extended, true);
+                if ($state === 'fail' && $extended === 'fail' && strpbrk(substr($attrLines[$i], 0, (int)$stop + 1), "%\"'") === false) {
+                    $i += $this->tryParseParagraph($parent, $lines, $i, $lineMap);
+                    $this->stampSourceLine($parent, $childrenBefore, $sourceLine);
+
+                    continue;
+                }
+                $taken = $state === 'fail' ? $i : $i + 1;
+                $this->attributeOpener = null;
+                while (
+                    $state !== 'fail' && isset($attrLines[$taken]) && $this->continuesAttributeBlock($attrLines, $i, $taken, $lines, $lineMap)
+                    && AttributeParser::scanLine($attrLines[$taken], 0, $state) === null
+                ) {
+                    $taken++;
+                }
+                // A whitespace-only line that rejected the block ends the paragraph as a blank line.
+                if (IndentationHelper::isBlankLine($attrLines[$taken] ?? '')) {
+                    $taken--;
+                }
+                $i += $this->tryParseParagraph($parent, $lines, $i, $lineMap, substr_replace($line, '\\', $lead, 0), $taken - $i + 1, $line);
+                $this->stampSourceLine($parent, $childrenBefore, $sourceLine);
 
                 continue;
             }
@@ -1322,8 +1365,10 @@ class BlockParser
      *
      * @param array<string> $lines
      * @param int $start
+     * @param array<string>|null $rawLines $lines before an indented opener was stripped.
+     * @param array<int, int>|null $lineMap
      */
-    protected function tryParseBlockAttributes(array $lines, int $start): ?int
+    protected function tryParseBlockAttributes(array $lines, int $start, ?array $rawLines = null, ?array $lineMap = null): ?int
     {
         $line = $lines[$start];
 
@@ -1358,31 +1403,56 @@ class BlockParser
             return 1;
         }
 
+        // A `{%` block is a comment block, see tryParseComment().
+        if (($line[1] ?? '') === '%') {
+            return null;
+        }
+
         // Try multi-line attributes: { on first line, } on a later line
         // Collect lines until we find the closing }
         $count = count($lines);
         $attrContent = substr($line, 1); // Remove opening {
         $sourceLines = [$line];
         $i = $start + 1;
+        // djot.js's attribute state machine finds the closing `}`, so one in a quoted value or comment does not end it.
+        $state = 'scan';
+        if (AttributeParser::scanLine($line, 1, $state, true) !== null) {
+            return null;
+        }
+        // djot.js's own grammar, without boolean keys: only a block it closes drops text after the `}`.
+        $strictState = 'scan';
+        AttributeParser::scanLine($line, 1, $strictState);
+        $this->attributeOpener = null;
 
         while ($i < $count) {
             $nextLine = $lines[$i];
             $sourceLines[] = $nextLine;
 
-            // Check if this line ends the attribute block
-            if (preg_match('/^(.*)\}\s*$/', $nextLine, $closeMatch)) {
-                $attrContent .= ' ' . $closeMatch[1];
+            if (!$this->continuesAttributeBlock($lines, $start, $i, $rawLines, $lineMap)) {
+                return null;
+            }
+
+            $end = AttributeParser::scanLine($nextLine, 0, $state, true);
+            $strictEnd = $strictState === 'fail' ? null : AttributeParser::scanLine($nextLine, 0, $strictState);
+            if ($end !== null) {
+                if (
+                    $state !== 'done'
+                    || (trim(substr($nextLine, $end + 1)) !== '' && ($strictState !== 'done' || $strictEnd !== $end))
+                ) {
+                    return null;
+                }
+                $attrContent .= ' ' . ltrim(substr($nextLine, 0, $end));
                 $attrStr = trim($attrContent);
-                if ($attrStr === '') {
+                if (!AttributeParser::isValid($attrStr)) {
+                    return null;
+                }
+                $withoutComments = trim(AttributeParser::removeComments($attrStr));
+                if ($withoutComments === '') {
                     return $i - $start + 1;
                 }
 
                 // Exclude _ * = + - ~ ^ which are braced inline markers (not block attributes)
-                // Exclude % which starts comments (handled by tryParseComment)
-                if (!preg_match('/^[.#a-zA-Z]/', $attrStr) || str_starts_with($attrStr, '%')) {
-                    return null;
-                }
-                if (!AttributeParser::isValid($attrStr)) {
+                if (!preg_match('/^[.#a-zA-Z]/', $withoutComments)) {
                     return null;
                 }
                 $this->parseAttributeString($attrStr);
@@ -1391,17 +1461,87 @@ class BlockParser
                 return $i - $start + 1;
             }
 
-            // Continuation line (must be indented)
-            if ($nextLine !== '' && strspn($nextLine, " \t") + $this->lostColumnsSince($lines, $start, $i) > 0) {
-                $attrContent .= ' ' . ltrim($nextLine);
-                $i++;
-            } else {
-                // Not a valid continuation
-                return null;
-            }
+            $attrContent .= ' ' . ltrim($nextLine);
+            $i++;
         }
 
         return null;
+    }
+
+    /**
+     * Whether $line opens an attribute block that runs past the line end in djot.js's grammar,
+     * a bare `{`, an open quoted value or comment included. `{%` opens a comment block instead.
+     */
+    private function opensMultiLineAttributeBlock(string $line): bool
+    {
+        if (($line[0] ?? '') !== '{' || ($line[1] ?? '') === '%') {
+            return false;
+        }
+        // `{-`, `{_` and the like open braced inline markup, not attributes.
+        if (preg_match('/^\{[ \t]*[-_*=+~^]/', $line) === 1) {
+            return false;
+        }
+        $state = 'scan';
+        if (AttributeParser::scanLine($line, 1, $state, true) === null) {
+            return true;
+        }
+
+        // Attributes that fail on this line and run past it would otherwise reach the inline parser, which may read them.
+        return $state === 'fail' && !str_contains($line, '}') && preg_match('/^\{[ \t]*(?:[.#][\w:-]|[a-zA-Z])/', $line) === 1;
+    }
+
+    /**
+     * Whether line $index is indented past the `{` that opens an attribute block on line $start,
+     * as every later line of the block, the closing one too, must be. Like djot.js this compares
+     * source columns, which container prefixes and stripped indentation would otherwise hide.
+     *
+     * @param array<string> $lines
+     * @param int $start
+     * @param int $index
+     * @param array<string>|null $rawLines $lines before an indented opener was stripped.
+     * @param array<int, int>|null $lineMap
+     */
+    private function continuesAttributeBlock(array $lines, int $start, int $index, ?array $rawLines = null, ?array $lineMap = null): bool
+    {
+        // A line its container left empty ends the block; a whitespace-only one may continue it.
+        if ($lines[$index] === '') {
+            return false;
+        }
+        $raw = $rawLines ?? $lines;
+        // Computed once per opener: a long opening line must not be rescanned for every continuation.
+        $key = ($this->sourceLineFor($lineMap, $start)) . ':' . strlen($raw[$start]);
+        if ($this->attributeOpener === null || $this->attributeOpener[0] !== $key) {
+            $this->attributeOpener = [$key, $this->attributeSourceColumn($raw[$start], $lineMap, $start), strspn($raw[$start], " \t")];
+        }
+        $opener = $this->attributeOpener[1];
+        $line = $opener === null ? null : $this->attributeSourceColumn($raw[$index], $lineMap, $index);
+        if ($opener !== null && $line !== null) {
+            return $line > $opener;
+        }
+
+        return strspn($raw[$index], " \t") > $this->attributeOpener[2];
+    }
+
+    /**
+     * The source column, in characters, where $line's text after its indentation starts, or
+     * null when $line is no suffix of its source line (or has none).
+     *
+     * @param string $line
+     * @param array<int, int>|null $lineMap
+     * @param int $index
+     */
+    private function attributeSourceColumn(string $line, ?array $lineMap, int $index): ?int
+    {
+        $source = $this->sourceLines[$this->sourceLineFor($lineMap, $index)] ?? null;
+        $text = ltrim($line, " \t");
+        if ($source === null || !str_ends_with($source, $text)) {
+            return null;
+        }
+
+        // djot.js counts UTF-16 code units: one per character, two for one outside the BMP.
+        $prefix = substr($source, 0, strlen($source) - strlen($text));
+
+        return strlen($prefix) - (int)preg_match_all('/[\x80-\xBF]/', $prefix) + (int)preg_match_all('/[\xF0-\xF7]/', $prefix);
     }
 
     /**
@@ -5246,6 +5386,8 @@ class BlockParser
      * @param int $start
      * @param array<int, int>|null $lineMap
      * @param string|null $firstLine
+     * @param int $takeLines Lines it takes up to a blank line, even where one would start a block.
+     * @param string|null $braceLine The first line as brace tracking reads it, if $firstLine escapes a brace.
      */
     protected function tryParseParagraph(
         Node $parent,
@@ -5253,6 +5395,8 @@ class BlockParser
         int $start,
         ?array $lineMap = null,
         ?string $firstLine = null,
+        int $takeLines = 1,
+        ?string $braceLine = null,
     ): int {
         $line = $firstLine ?? $lines[$start];
         // Strip leading whitespace from first line (matching JS reference)
@@ -5265,18 +5409,23 @@ class BlockParser
         // Track brace nesting incrementally. Re-scanning the whole (growing)
         // $content on every continuation line made paragraph parsing O(n^2) in
         // the number of lines; carrying the state forward keeps it linear.
-        $braceState = $this->scanBraceState($content, self::INITIAL_BRACE_STATE);
+        $braceState = $this->scanBraceState($braceLine !== null ? ltrim($braceLine) : $content, self::INITIAL_BRACE_STATE);
 
         while ($i < $count) {
             $nextLine = $lines[$i];
 
-            if (IndentationHelper::isBlankLine($nextLine) || $this->isDefinitionAttributeLine($lines, $i)) {
+            $taken = $i < $start + $takeLines;
+            // A whitespace-only line a rejected attribute block took is no blank line.
+            if (IndentationHelper::isBlankLine($nextLine) && (!$taken || $nextLine === '')) {
+                break;
+            }
+            if (!$taken && $this->isDefinitionAttributeLine($lines, $i)) {
                 break;
             }
 
             // An unclosed brace in the content so far suppresses block
             // interruption (e.g. `text{a=x` then `# not-a-heading`).
-            if ($braceState['depth'] <= 0 && $this->startsNewBlock($nextLine, $lines, $i)) {
+            if (!$taken && $braceState['depth'] <= 0 && $this->startsNewBlock($nextLine, $lines, $i)) {
                 break;
             }
 
