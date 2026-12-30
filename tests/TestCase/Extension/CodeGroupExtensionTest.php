@@ -76,6 +76,24 @@ DJOT;
         $this->assertStringContainsString('language-bash', $html);
     }
 
+    public function testLabelsBesideLineNumbers(): void
+    {
+        $languages = [];
+        $converter = new DjotConverter();
+        $converter->addExtension(new CodeGroupExtension(
+            highlighter: function (string $code, ?string $language) use (&$languages): string {
+                $languages[] = $language;
+
+                return $code;
+            },
+        ));
+        $html = $converter->convert("::: code-group\n``` php # [a.php]\nx\n```\n\n``` js #=5 [b.js]\ny\n```\n\n``` css #\nz\n```\n:::\n");
+
+        preg_match_all('/<label[^>]*>([^<]*)</', $html, $labels);
+        $this->assertSame(['a.php', 'b.js', 'css'], $labels[1]);
+        $this->assertSame(['php #', 'js #=5', 'css #'], $languages);
+    }
+
     public function testFirstTabSelectedByDefault(): void
     {
         $converter = new DjotConverter();
