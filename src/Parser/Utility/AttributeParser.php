@@ -150,15 +150,17 @@ class AttributeParser
      * as literal text.
      *
      * @param string $attrStr The attribute string (contents inside {})
+     * @param bool $anyShorthandName Accept any `.class` / `#id` name parse() takes, such as `#café`
      */
-    public static function isValid(string $attrStr): bool
+    public static function isValid(string $attrStr, bool $anyShorthandName = false): bool
     {
         $stripped = self::removeComments($attrStr);
 
         $name = '[a-zA-Z0-9_:-]+';
+        $shorthand = $anyShorthandName ? '[^\s.#=}]+' : $name;
         $token = '(?:'
-            . '\.' . $name
-            . '|#' . $name
+            . '\.' . $shorthand
+            . '|#' . $shorthand
             . '|' . $name . '="[^"\\\\]*+(?:\\\\.[^"\\\\]*+)*+"'
             . '|' . $name . "='[^'\\\\]*+(?:\\\\.[^'\\\\]*+)*+'"
             . '|' . $name . '=' . $name
