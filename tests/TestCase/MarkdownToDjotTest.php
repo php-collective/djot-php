@@ -1523,7 +1523,7 @@ DJOT;
             'paragraph after it' => ["[r]: /u \"t\"\n   text\n", "{title=\"t\"}\n[r]: /u\n\n   text\n"],
             'CRLF' => ["[r]: /u \"t\"\r\n", "{title=\"t\"}\r\n[r]: /u\r\n"],
             // Markdown takes the first definition of a label, Djot the last.
-            'label defined twice' => ["[r]: /u \"t\"\n[R]: /v\n", "{title=\"t\"}\n[r]: /u\n\n"],
+            'label defined twice' => ["[r]: /u \"t\"\n[R]: /v\n", "{title=\"t\"}\n[r]: /u\n\n{title=\"t\"}\n[R]: /u\n"],
             'label first defined in a quote' => [
                 "> [r]: /u\n\n[R]: /v \"t\"\n",
                 "> [r]: /u\n\n[R]: /v \"t\"\n",
@@ -1557,7 +1557,7 @@ DJOT;
             ],
             'references that differ only in case' => [
                 "[&eacute;]: /u\n\n[&Eacute;]: /v \"t\"\n",
-                "[é]: /u\n\n",
+                "[é]: /u\n\n[É]: /u\n",
             ],
             'escaped closing bracket in the label' => [
                 "[a\\]b]: /u \"t\"\n",
@@ -1681,6 +1681,30 @@ DJOT;
                 "[r]: /1\n[R]: /2\n\n[r] [R] [x][R]\n",
                 '<p><a href="/1">r</a> <a href="/1">R</a> <a href="/1">x</a></p>',
             ],
+            'defined twice, text below' => ["[r]: /1\n[r]: /2\n  text\n\n[r]\n", '<p>text</p><p><a href="/1">r</a></p>'],
+            'defined again in a quote' => [
+                "[r]: /1\n\n> [r]:/2\n\n[r]\n",
+                '<blockquote></blockquote><p><a href="/1">r</a></p>',
+            ],
+            'defined again in an item' => [
+                "[r]: /1\n\n- [R]: /2\n  text\n\n[r] [R]\n",
+                '<ul><li>text</li></ul><p><a href="/1">r</a> <a href="/1">R</a></p>',
+            ],
+            'example in HTML in an item' => [
+                "- <pre>\n\n  [r]: /1\n  </pre>\n\n[r]: /2\n\n[r]\n",
+                '<ul><li><p>&lt;pre&gt;</p><p>&lt;/pre&gt;</p></li></ul><p><a href="/2">r</a></p>',
+            ],
+            'example in an indented fence' => ["  ~~~\n\n[r]:/u\n  ~~~\n", '<pre><code>[r]:/u</code></pre>'],
+            'label over two lines' => ["[a b]: /1\n[A B]: /2\n\n[x][A\nB]\n", '<p><a href="/1">x</a></p>'],
+            'different case and a character reference' => [
+                "[a&amp;b]: /u\n\n[A&amp;B] [A&amp;B][]\n",
+                '<p><a href="/u">A&amp;B</a> <a href="/u">A&amp;B</a></p>',
+            ],
+            'image reference in a link with a title' => [
+                "[![i][r]](/u \"t\")\n\n[r]: /i\n",
+                '<p><a href="/u" title="t"><img alt="i" src="/i"></a></p>',
+            ],
+            'hyphen before a label' => ["-[r]: <https://e.x>\n", '<p>-[r]: <a href="https://e.x">https://e.x</a></p>'],
             'different case' => ["[x][R]\n\n[r]: /u\n", '<p><a href="/u">x</a></p>'],
             'different case, collapsed' => ["[R][]\n\n[r]: /u\n", '<p><a href="/u">R</a></p>'],
             'different case, shortcut' => ["[É]\n\n[é]: /u\n", '<p><a href="/u">É</a></p>'],
