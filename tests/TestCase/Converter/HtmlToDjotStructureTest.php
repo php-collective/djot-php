@@ -42,6 +42,23 @@ class HtmlToDjotStructureTest extends TestCase
                 "## [T](u){#i}\n\n[p *q*](u)",
                 '<p><a href="u">p <strong>q</strong></a></p>',
             ],
+            'text in a table outside its cells' => ['<table>x<tr><td>a</td><p>y</p></tr></table>', "x\n\ny\n\n| a |", '<p>x</p><p>y</p><table><tr><td>a</td></tr></table>'],
+            'form around rows' => ['<table><form><tr><td>a</td></tr></form></table>', '| a |', '<table><tr><td>a</td></tr></table>'],
+            'groups in a definition list' => [
+                '<dl><div><dt>a</dt><dd>b</dd></div><div><dt>c</dt><dd>d</dd></div></dl>',
+                ": a\n\n  b\n\n: c\n\n  d",
+                '<dl><dt>a</dt><dd><p>b</p></dd><dt>c</dt><dd><p>d</p></dd></dl>',
+            ],
+            'list in a term, and text outside it' => [
+                '<dl><dt>a<ul><li>x</li></ul></dt>y</dl>',
+                ": a\n\n  - x\n\n  y",
+                '<dl><dt>a</dt><dd><ul><li>x</li></ul><p>y</p></dd></dl>',
+            ],
+            'NUL in a tag' => ["<p>a</p><p title=\"x\0y\">b</p><p>c</p>", "a\n\n{title=xy}\nb\n\nc", '<p>a</p><p title="xy">b</p><p>c</p>'],
+            'noncharacter in a tag' => ["<p title=\"x\u{FFFF}y\">b</p><p>c</p>", "{title=xy}\nb\n\nc", '<p title="xy">b</p><p>c</p>'],
+            'empty element in a definition list' => ['<dl><dt>a</dt><dd>b</dd><p></p><dt>c</dt><dd>d</dd></dl>', ": a\n\n  b\n\n: c\n\n  d", '<dl><dt>a</dt><dd><p>b</p></dd><dt>c</dt><dd><p>d</p></dd></dl>'],
+            'declared charset' => ["<meta charset=\"iso-8859-1\"><p>\xE9</p>", "\u{E9}", "<p>\u{E9}</p>"],
+            'invalid byte in a tag' => ["<p>\u{E9}</p><p \xE9>b\xE9</p>", "\u{E9}\n\nb\u{E9}", "<p>\u{E9}</p><p>b\u{E9}</p>"],
             'link around blocks in a paragraph' => [
                 '<p><a href="u"><h2>T</h2><p>x</p></a></p>',
                 "## [T](u)\n\n[x](u)",
@@ -92,5 +109,44 @@ class HtmlToDjotStructureTest extends TestCase
         $html = (new DjotConverter(roundTripMode: true))->convert($djot);
 
         $this->assertSame($djot, (new HtmlToDjot(trustedRoundTrip: true))->convert($html));
+    }
+
+    #[DataProvider('deepProvider')]
+    public function testDeepNestingKeepsText(string $open): void
+    {
+        foreach ([60, 130, 1000] as $depth) {
+            $djot = (new HtmlToDjot())->convert(str_repeat($open, $depth) . 'inner<p>after</p>');
+
+            $this->assertStringContainsString('inner', $djot);
+            $this->assertStringContainsString('after', $djot);
+        }
+    }
+
+    /**
+     * @return array<string, array{string}>
+     */
+    public static function deepProvider(): array
+    {
+        return [
+            'lists' => ['<ul><li>'],
+            'tables' => ['<table><tr><td>'],
+            'tables with a body' => ['<table><tbody><tr><td>'],
+            'tables without cells' => ['<table>'],
+            'descriptions' => ['<dl><dd>'],
+            'terms' => ['<dl><dt>'],
+        ];
+    }
+
+    public function testDropsAttributesPastTheLimit(): void
+    {
+        $html = '<p';
+        for ($i = 0; $i < 3000; $i++) {
+            $html .= ' a' . $i . '="x>"';
+        }
+        $djot = (new HtmlToDjot())->convert($html . '>b</p><p>c</p>');
+
+        $this->assertStringContainsString('a999=', $djot);
+        $this->assertStringNotContainsString('a1000=', $djot);
+        $this->assertStringEndsWith("b\n\nc\n", $djot);
     }
 }

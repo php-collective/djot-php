@@ -54,6 +54,11 @@ class HtmlToDjot
     protected const MAX_HTML_DEPTH = 128;
 
     /**
+     * @var int
+     */
+    protected const MAX_ATTRIBUTES = 1000;
+
+    /**
      * Code block content, kept out of the text until cleanup() is done. Each block
      * stands as a `\x01<nonce><index>\x01` line; the nonce is random per call so
      * input text cannot forge one.
@@ -161,7 +166,7 @@ class HtmlToDjot
         $this->abbreviationDefinitions = [];
         $this->abbreviationMap = [];
 
-        $html = $this->escapeTextareaMarkup($html);
+        $html = $this->escapeTextareaMarkup($this->cleanInput($html));
 
         // Wrap in root element if needed
         if (!preg_match('/<(html|body|div)[^>]*>/i', $html)) {
@@ -173,6 +178,7 @@ class HtmlToDjot
 
         // Extract abbreviation definitions from template element (round-trip support)
         $this->extractAbbreviationDefinitions($doc);
+        $this->moveStrayContent($doc);
         $this->splitInlineAroundBlocks($doc);
 
         $djot = $this->processBlock($doc);
@@ -207,6 +213,153 @@ class HtmlToDjot
         $djot = $this->cleanup($djot);
 
         return $this->restoreAttributeLineBreaks($this->restoreCodeBlocks($djot));
+    }
+
+    /**
+     * Remove what makes libxml drop the rest of the document or take quadratic time.
+     */
+    protected function cleanInput(string $html): string
+    {
+        $html = str_replace(["\0", "\u{FFFE}", "\u{FFFF}"], '', $html);
+        // libxml decodes the charset of a `<meta>` itself.
+        if (preg_match('//u', $html) !== 1 && preg_match('/<meta\s[^>]*?charset\s*+=\s*+["\']?+(?!utf-?8)[a-z]/i', $html) !== 1) {
+            // Read invalid bytes as ISO-8859-1, as libxml does in text.
+            $html = (string)preg_replace_callback(
+                '/(?:[\x00-\x7F]++|[\xC2-\xDF][\x80-\xBF]|\xE0[\xA0-\xBF][\x80-\xBF]|[\xE1-\xEC\xEE\xEF][\x80-\xBF]{2}|\xED[\x80-\x9F][\x80-\xBF]'
+                . '|\xF0[\x90-\xBF][\x80-\xBF]{2}|[\xF1-\xF3][\x80-\xBF]{3}|\xF4[\x80-\x8F][\x80-\xBF]{2})++(*SKIP)(*FAIL)|[\x80-\xFF]/',
+                static fn (array $match): string => chr(0xC0 | ord($match[0]) >> 6) . chr(0x80 | ord($match[0]) & 0x3F),
+                $html,
+            );
+        }
+
+        // A tag this long is no real markup; the attributes past the limit are dropped.
+        return preg_replace_callback(
+            '/<[a-z](?:[^<>"\']++|"[^"]*+"|\'[^\']*+\')*+/i',
+            static function (array $match): string {
+                if (strlen($match[0]) < 2 * self::MAX_ATTRIBUTES) {
+                    return $match[0];
+                }
+                $attribute = '/[\s\/]++[^\s\/=]++(?:\s*+=\s*+(?:"[^"]*+"|\'[^\']*+\'|[^\s"\']++))?+/';
+                $count = preg_match_all($attribute, $match[0], $attributes, PREG_OFFSET_CAPTURE);
+
+                return $count > self::MAX_ATTRIBUTES ? substr($match[0], 0, $attributes[0][self::MAX_ATTRIBUTES][1]) : $match[0];
+            },
+            $html,
+        ) ?? $html;
+    }
+
+    /**
+     * Put content where Djot can hold it: what sits in a table outside its cells goes before the table, as in
+     * browsers, and what sits in a definition list outside its terms and descriptions into a description.
+     */
+    protected function moveStrayContent(DOMDocument $doc): void
+    {
+        $xpath = new DOMXPath($doc);
+        $found = $xpath->query('//table|//thead|//tbody|//tfoot|//tr|//dl');
+        foreach ($found === false ? [] : iterator_to_array($found) as $node) {
+            if (!$node instanceof DOMElement) {
+                continue;
+            }
+            if (strtolower($node->tagName) === 'dl') {
+                $this->moveIntoDescriptions($node);
+            } else {
+                $this->moveBeforeTable($node);
+            }
+        }
+    }
+
+    protected function moveBeforeTable(DOMElement $node): void
+    {
+        $table = $node;
+        while ($table instanceof DOMElement && strtolower($table->tagName) !== 'table') {
+            $table = $table->parentNode;
+        }
+        if (!$table instanceof DOMElement) {
+            return;
+        }
+        $parts = ['caption', 'colgroup', 'col', 'thead', 'tbody', 'tfoot', 'tr', 'td', 'th'];
+        $this->unwrapAround($node, $parts);
+        foreach (iterator_to_array($node->childNodes) as $child) {
+            if ($this->isStray($child, $parts)) {
+                $table->parentNode?->insertBefore($child, $table);
+            }
+        }
+    }
+
+    protected function moveIntoDescriptions(DOMElement $list): void
+    {
+        $this->unwrapAround($list, ['dt', 'dd']);
+        $description = null;
+        foreach (iterator_to_array($list->childNodes) as $child) {
+            $tag = $child instanceof DOMElement ? strtolower($child->tagName) : '';
+            if ($this->isStray($child, ['dt', 'dd'])) {
+                if (trim($child->textContent) === '' && !($child instanceof DOMElement && ($tag === 'img' || $child->getElementsByTagName('img')->length > 0))) {
+                    continue;
+                }
+                $description ??= $this->insertDescription($list, $child);
+                $description?->appendChild($child);
+            } elseif ($tag !== '') {
+                $description = null;
+            }
+            if ($tag !== 'dt') {
+                continue;
+            }
+            // A term is one line of text.
+            foreach (iterator_to_array($child->childNodes) as $content) {
+                $isBlock = $content instanceof DOMElement
+                    && in_array(strtolower($content->tagName), ['ul', 'ol', 'dl', 'table', 'blockquote', 'pre', 'figure'], true);
+                if ($description === null && $isBlock) {
+                    $description = $this->insertDescription($list, $child->nextSibling);
+                }
+                $description?->appendChild($content);
+            }
+        }
+    }
+
+    protected function insertDescription(DOMElement $list, ?DOMNode $before): ?DOMElement
+    {
+        $description = $list->ownerDocument?->createElement('dd') ?: null;
+        if ($description !== null) {
+            $list->insertBefore($description, $before);
+        }
+
+        return $description;
+    }
+
+    /**
+     * Take away a `<form>` around rows, or a `<div>` around a term and its description.
+     *
+     * @param \DOMElement $node
+     * @param array<string> $parts
+     */
+    protected function unwrapAround(DOMElement $node, array $parts): void
+    {
+        foreach (iterator_to_array($node->childNodes) as $child) {
+            if (!$child instanceof DOMElement || !$this->isStray($child, $parts)) {
+                continue;
+            }
+            foreach ($child->childNodes as $inner) {
+                if ($inner instanceof DOMElement && in_array(strtolower($inner->tagName), $parts, true)) {
+                    while ($child->firstChild !== null) {
+                        $node->insertBefore($child->firstChild, $child);
+                    }
+                    $node->removeChild($child);
+
+                    break;
+                }
+            }
+        }
+    }
+
+    /**
+     * @param \DOMNode $node
+     * @param array<string> $parts
+     */
+    protected function isStray(DOMNode $node, array $parts): bool
+    {
+        return $node instanceof DOMElement
+            ? !in_array(strtolower($node->tagName), [...$parts, 'script', 'style', 'noscript', 'template'], true)
+            : $node instanceof DOMText && trim($node->textContent) !== '';
     }
 
     /**

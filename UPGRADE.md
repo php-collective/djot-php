@@ -48,9 +48,9 @@ Nothing changes in how lists nest if you use `nestedListsWithoutBlankLine`, `blo
 - Closing `#` signs of a heading are removed, `___` is a thematic break, and `>text` is a quote.
 - A blank line now stands above a table, fence or break that follows text in a list item, so that list becomes loose.
 
-`HtmlToDjot` keeps text directly inside `<ul>` and `<ol>`, splits a link around blocks into one link per block, and writes the attributes of figures, rules and nested lists.
+`HtmlToDjot` keeps text directly inside `<ul>` and `<ol>`, splits a link around blocks into one link per block, and writes the attributes of figures, rules and nested lists. Text in a table outside its cells goes above the table, as in browsers. A `<div>` around `<dt>` and `<dd>` no longer hides them. Of a tag with more than 1000 attributes, only the first 1000 are read.
 
-`BbcodeToDjot` leaves `[code]` content and addresses untouched, nests lists and quotes, and escapes `*`, `_` and backticks in text.
+`BbcodeToDjot` leaves `[code]` content and addresses untouched, nests lists and quotes up to 100 levels, and escapes `*`, `_` and backticks in text. The first row of a table is now its header row.
 
 ### Behavior changes: renderers
 
