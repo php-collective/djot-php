@@ -114,6 +114,66 @@ class ContainerLazyLineTest extends TestCase
                 "1. - a\n\n    b\n *[AB]: x",
                 "<ol>\n<li>\n<ul>\n<li>\n<p>a</p>\n<p>b</p>\n</li>\n</ul>\n</li>\n</ol>\n<p>*[AB]: x</p>\n",
             ],
+            'fence of a marker-line sublist before a less indented line' => [
+                "- - a\n\n  - ~~~\n    code\n x",
+                "<ul>\n<li>\n<ul>\n<li>\n<p>a</p>\n</li>\n<li>\n<pre><code>code\n</code></pre>\n</li>\n</ul>\nx\n</li>\n</ul>\n",
+            ],
+            'heading indented by a tab in a definition' => [
+                ": t\n\n  \t# h\n  ~~~\nlazy",
+                "<dl>\n<dt>t</dt>\n<dd>\n<p># h\n~~~\nlazy</p>\n</dd>\n</dl>\n",
+            ],
+            'attribute line in a code span of a marker-line sublist' => [
+                "- - a\n    ```\n    {.c}\n    ```",
+                "<ul>\n<li>\n<ul>\n<li>\na\n<code>\n{.c}\n</code>\n</li>\n</ul>\n</li>\n</ul>\n",
+            ],
+            'link that starts like an abbreviation below a marker-line sublist' => [
+                "- - a\n\n  - # h\n    ---\n *[link](url)*",
+                "<ul>\n<li>\n<ul>\n<li>\n<p>a</p>\n</li>\n<li>\n<h1 id=\"h\">h</h1>\n<hr>\n</li>\n</ul>\n<strong><a href=\"url\">link</a></strong>\n</li>\n</ul>\n",
+            ],
         ];
+    }
+
+    #[DataProvider('provideOpenBlocks')]
+    public function testNestingModeKeepsOpenBlock(string $djot, string $expected): void
+    {
+        $this->assertSame($expected, (new DjotConverter(nestedBlocksInLists: true))->convert($djot));
+        $this->assertSame($expected, (new DjotConverter(blocksInterruptParagraphs: true))->convert($djot));
+    }
+
+    /**
+     * @return array<string, array{string, string}>
+     */
+    public static function provideOpenBlocks(): array
+    {
+        return [
+            'fence in a quote' => [
+                "- > ```\n  > code\n  > ```",
+                "<ul>\n<li>\n<blockquote>\n<pre><code>code\n</code></pre>\n</blockquote>\n</li>\n</ul>\n",
+            ],
+            'div in a quote' => [
+                "- > :::\n  > x\n  > :::",
+                "<ul>\n<li>\n<blockquote>\n<div>\n<p>x</p>\n</div>\n</blockquote>\n</li>\n</ul>\n",
+            ],
+            'fence in the quote of a task' => [
+                "- [ ] > ~~~\n  > q\n  # h",
+                "<ul class=\"task-list\">\n<li>\n<input disabled=\"\" type=\"checkbox\"/>\n<blockquote>\n<pre><code>q\n</code></pre>\n</blockquote>\n<h1 id=\"h\">h</h1>\n</li>\n</ul>\n",
+            ],
+            'text after a div in a quote' => [
+                "- > ::: note\n  > a\n  > :::\n  >\n  > b",
+                "<ul>\n<li>\n<blockquote>\n<div class=\"note\">\n<p>a</p>\n</div>\n<p>b</p>\n</blockquote>\n</li>\n</ul>\n",
+            ],
+            'nested divs with equal fences' => [
+                "- ::: a\n  ::: b\n  x\n  :::\n  :::\n\n- y",
+                "<ul>\n<li>\n<div class=\"a\">\n<div class=\"b\">\n<p>x</p>\n</div>\n</div>\n<div>\n</div>\n</li>\n<li>\n<p>y</p>\n</li>\n</ul>\n",
+            ],
+        ];
+    }
+
+    public function testFenceThatIsTextKeepsItsLines(): void
+    {
+        $this->assertSame(
+            "<ul>\n<li>\na\n~~~\n# b\n~~~\n</li>\n</ul>\n",
+            (new DjotConverter(blocksInterruptParagraphs: true))->convert("- a\n  ~~~\n  # b\n  ~~~"),
+        );
     }
 }

@@ -65,6 +65,11 @@ final class OpenTextScanner
 
     private int $fenceLength = 0;
 
+    /**
+     * Whether the open text of a list item holds a fence that did not end it. The lines up to its closer open no block.
+     */
+    private bool $inTextFence = false;
+
     private string $attributeState = '';
 
     /**
@@ -87,6 +92,10 @@ final class OpenTextScanner
     private int $lastBlank = -1;
 
     private int $maxContainers = 0;
+
+    private int $leftoverClosers = 0;
+
+    private bool $atLeftoverCloser = false;
 
     /**
      * Total width of the open containers while they are all list items and terms, else null.
@@ -146,6 +155,14 @@ final class OpenTextScanner
         return $this->leaf === 'text' || $this->leaf === 'heading';
     }
 
+    /**
+     * Whether a paragraph is open that an indented line without a quote marker belongs to.
+     */
+    public function hasUnquotedParagraph(): bool
+    {
+        return $this->leaf === 'text' && !in_array('quote', array_column($this->containers, 'type'), true);
+    }
+
     public function isInHeading(): bool
     {
         return $this->leaf === 'heading';
@@ -156,23 +173,74 @@ final class OpenTextScanner
         return $this->leaf === 'code';
     }
 
+    public function isInTextFence(): bool
+    {
+        return $this->inTextFence;
+    }
+
     public function isVerbatim(): bool
     {
         return $this->leaf === 'code' || $this->leaf === 'comment';
     }
 
     /**
-     * Whether a fence, comment or div is open that a blank line does not end.
+     * Whether a fence, comment or div is open that $line, the line after the ones read, does not leave.
      */
-    public function holdsBlankLine(): bool
+    public function holdsLine(string $line): bool
     {
+        $end = strlen($line);
+        $base = 0;
+        $pos = strspn($line, " \t");
         foreach ($this->containers as $container) {
-            if ($container['type'] === 'quote' || $container['type'] === 'div') {
-                return $container['type'] === 'div';
+            if ($container['type'] === 'div') {
+                return true;
+            }
+            if ($container['type'] === 'quote') {
+                if (!$this->isQuoteMarker($line, $pos)) {
+                    return false;
+                }
+                $base = min($pos + 2, $end);
+                $pos = $base + strspn($line, " \t", $base);
+            } elseif ($pos < $end) {
+                if ($this->columns($line, $base, $pos) <= $container['indent']) {
+                    return false;
+                }
+                $base = $this->skipColumns($line, $base, $pos, $container['width']);
             }
         }
 
         return $this->isVerbatim();
+    }
+
+    /**
+     * Whether $line has the markers of the open quote, if one is open.
+     */
+    public function continuesQuote(string $line): bool
+    {
+        $pos = strspn($line, " \t");
+        foreach ($this->containers as $container) {
+            if ($container['type'] === 'quote') {
+                return $this->isQuoteMarker($line, $pos);
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * Whether $line is the written closer of a div that the closer of a div around it has ended.
+     */
+    public function isLeftoverCloser(string $line): bool
+    {
+        return $this->leftoverClosers > 0 && preg_match('/^[ \t]*:{3,}[ \t]*$/', $line) === 1;
+    }
+
+    /**
+     * Whether such a closer is the last block. It opens an empty div.
+     */
+    public function isAtLeftoverCloser(): bool
+    {
+        return $this->atLeftoverCloser;
     }
 
     /**
@@ -242,6 +310,10 @@ final class OpenTextScanner
     private function scanLine(array $lines): void
     {
         $line = $lines[$this->scanned];
+        if (($this->leftoverClosers > 0 || $this->atLeftoverCloser) && !$this->isVerbatim()) {
+            $this->atLeftoverCloser = $this->isLeftoverCloser($line);
+            $this->leftoverClosers -= (int)$this->atLeftoverCloser;
+        }
         $end = strlen($line);
         $base = 0;
         $pos = strspn($line, " \t");
@@ -266,6 +338,8 @@ final class OpenTextScanner
                     ($line[$pos] ?? '') === ':' && $this->leaf !== 'code' && $this->leaf !== 'comment'
                     && $this->fences->isDivFenceCloser(substr($line, $pos), $container['length'])
                 ) {
+                    $inner = array_slice(array_column($this->containers, 'type'), $matched + 1);
+                    $this->leftoverClosers = count(array_keys($inner, 'div', true));
                     $this->closeTo($matched);
 
                     return;
@@ -332,12 +406,24 @@ final class OpenTextScanner
 
                 return false;
             }
+            if ($this->inTextFence) {
+                $this->inTextFence = !$this->closesFence(substr($line, $pos));
+
+                return true;
+            }
             if (
                 $this->textStart === 'term'
                 || ($this->textStart === 'item' && !$reachesContent)
                 || !($this->interruptsText)(substr($line, $base), $this->textStart === 'item')
                 || ($this->textStart !== 'item' && $this->hasOpenBrace($lines))
             ) {
+                $fence = $this->textStart === 'item' ? $this->fences->parseCodeFenceOpener(substr($line, $pos)) : null;
+                if ($fence !== null && ($this->interruptsText)('# ', true)) {
+                    $this->inTextFence = true;
+                    $this->fenceChar = $fence['char'];
+                    $this->fenceLength = $fence['length'];
+                }
+
                 return true;
             }
             $this->leaf = null;
@@ -415,6 +501,10 @@ final class OpenTextScanner
                 }
 
                 continue;
+            }
+            if ($char === '#' && strcspn($line, "\t", $base, $pos - $base) < $pos - $base) {
+                // The heading parser takes only spaces before the marker.
+                break;
             }
             $rest = substr($line, $pos);
             // `%%%` and `^ ` are text as a definition term and as an indented lazy line.
@@ -505,6 +595,7 @@ final class OpenTextScanner
     private function startText(int $offset, string $textStart = ''): void
     {
         $this->leaf = 'text';
+        $this->inTextFence = false;
         $this->textStart = $textStart;
         $this->captionDepth = null;
         $this->braces = ['depth' => 0, 'inQuote' => false, 'quoteChar' => '', 'pendingEscape' => false];
@@ -668,6 +759,7 @@ final class OpenTextScanner
             $this->measure();
         }
         $this->leaf = null;
+        $this->inTextFence = false;
     }
 
     private function open(string $type, int $indent, int $width, int $length = 0): void

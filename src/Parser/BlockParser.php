@@ -2402,6 +2402,9 @@ class BlockParser
                 // Content after blank line with indentation belongs to previous item
                 if ($bodyItem !== null) {
                     $bodyBlankLine = $leftSublist ? -1 : $this->sourceLineFor($lineMap, $i - 1);
+                    $scanner->scanTo($lines, $i);
+                    // A separator would become content of a fence the sublist leaves open.
+                    $needsBlankLine = !$leftSublist || !$scanner->isVerbatim();
                     $leftSublist = false;
                     // Collect all indented content at this new level
                     $subLines = [];
@@ -2474,9 +2477,11 @@ class BlockParser
                         $subLineCount--;
                     }
                     if ($subLines !== []) {
-                        $bodyLines[] = '';
-                        $bodyLineMap[] = $bodyBlankLine;
-                        $bodyRaw[] = false;
+                        if ($needsBlankLine) {
+                            $bodyLines[] = '';
+                            $bodyLineMap[] = $bodyBlankLine;
+                            $bodyRaw[] = false;
+                        }
                         foreach ($subLines as $subIndex => $subContent) {
                             $bodyLines[] = $subRaw[$subIndex] ?? $subContent;
                             $bodyLineMap[] = $subLineMap[$subIndex];
@@ -2567,22 +2572,24 @@ class BlockParser
             }
             // It reads the source lines from the marker on.
             $scanner = $this->openTextScanner($i - 1);
-            $plainParagraph = !$this->opensBlock($itemContent);
-            $paragraphCodeWidth = $plainParagraph
-                ? $this->codeSpanDelimiterAfterListLine($itemContent)
-                : 0;
+            // Whether the item's block, or the quote that held it, still takes marked lines.
+            $inOpenBlock = false;
+            $paragraphCodeWidth = $this->codeSpanDelimiterAfterListLine($itemContent);
+            if ($paragraphCodeWidth > 0) {
+                $scanner->scanTo($lines, $i);
+                $paragraphCodeWidth = $scanner->hasUnquotedParagraph() ? $paragraphCodeWidth : 0;
+            }
             while ($i < $count) {
                 $nextLine = $lines[$i];
 
                 if (IndentationHelper::isBlankLine($nextLine)) {
                     $scanner->scanTo($lines, $i);
-                    if (!$scanner->holdsBlankLine()) {
+                    if (!$scanner->holdsLine($nextLine) || $scanner->isAtLeftoverCloser()) {
                         break;
                     }
                     // Keep the spaces past the content column: a raw or code block shows them.
                     $itemLines[] = IndentationHelper::stripLeadingIndent($nextLine, $contentIndent);
                     $itemLineMap[] = $this->sourceLineFor($lineMap, $i);
-                    $plainParagraph = false;
                     $paragraphCodeWidth = 0;
                     $hasNonMarkerContinuation = true;
                     $i++;
@@ -2626,6 +2633,7 @@ class BlockParser
                 // Check for list item attributes (must be at content indent, be a standalone attribute block)
                 if (
                     !$scanner->isVerbatim()
+                    && !$scanner->isInTextFence()
                     && $nextIndent >= $contentIndent
                     && $this->termAttributeLine($nextTrimmed) !== null
                     && !$attributeInsideCode
@@ -2641,8 +2649,11 @@ class BlockParser
                 if ($nextIndent >= $contentIndent) {
                     // If the active list-nesting mode treats this indented line
                     // as a nested block, break out so normal nesting handles it.
+                    $inOpenBlock = $scanner->holdsLine($nextLine) || ($inOpenBlock && $scanner->continuesQuote($nextLine));
                     if (
-                        !$scanner->holdsBlankLine()
+                        !$inOpenBlock
+                        && !$scanner->isInTextFence()
+                        && !$scanner->isLeftoverCloser($nextLine)
                         && $this->allowsImmediateNestedBlock($nextTrimmed, $lines, $i)
                     ) {
                         break;
@@ -2665,24 +2676,9 @@ class BlockParser
                 } else {
                     $scanner->scanTo($lines, $i + 1);
                 }
-                if ($scanner->hasOpenText()) {
-                    if (!$wasOpen) {
-                        $plainParagraph = !$this->opensBlock($tracked);
-                    }
-                    if (!$plainParagraph) {
-                        $paragraphCodeWidth = 0;
-                    } elseif ($wasOpen && $paragraphCodeWidth > 0) {
-                        $paragraphCodeWidth = $this->codeSpanDelimiterAfterListLine(
-                            $tracked,
-                            $paragraphCodeWidth,
-                        );
-                    } else {
-                        $paragraphCodeWidth = $this->codeSpanDelimiterAfterListLine($tracked);
-                    }
-                } else {
-                    $plainParagraph = false;
-                    $paragraphCodeWidth = 0;
-                }
+                $paragraphCodeWidth = $scanner->hasUnquotedParagraph()
+                    ? $this->codeSpanDelimiterAfterListLine($tracked, $wasOpen ? $paragraphCodeWidth : 0)
+                    : 0;
                 $hasNonMarkerContinuation = true;
                 $i++;
             }
@@ -2774,7 +2770,7 @@ class BlockParser
                     $markerLineSublistParsed = true;
                     // An abbreviation definition would open here, while its indentation keeps it text outside.
                     $leftSublist = $i < $count && !IndentationHelper::isBlankLine($lines[$i])
-                        && !str_starts_with(ltrim($lines[$i], " \t"), '*[');
+                        && preg_match('/^[ \t]*\*\[[^\]]+\]:(?:[ \t]|$)/', $lines[$i]) !== 1;
                 }
             }
 
