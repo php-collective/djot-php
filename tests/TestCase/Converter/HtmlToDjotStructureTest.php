@@ -58,13 +58,6 @@ class HtmlToDjotStructureTest extends TestCase
             'noncharacter in a tag' => ["<p title=\"x\u{FFFF}y\">b</p><p>c</p>", "{title=xy}\nb\n\nc", '<p title="xy">b</p><p>c</p>'],
             'empty element in a definition list' => ['<dl><dt>a</dt><dd>b</dd><p></p><dt>c</dt><dd>d</dd></dl>', ": a\n\n  b\n\n: c\n\n  d", '<dl><dt>a</dt><dd><p>b</p></dd><dt>c</dt><dd><p>d</p></dd></dl>'],
             'declared charset' => ["<meta charset=\"iso-8859-1\"><p>\xE9</p>", "\u{E9}", "<p>\u{E9}</p>"],
-            'declared charset in http-equiv' => [
-                "<meta http-equiv=\"Content-Type\" content=\"text/html; charset=windows-1252\"><p>\x80 \xE9</p>",
-                "\u{20AC} \u{E9}",
-                "<p>\u{20AC} \u{E9}</p>",
-            ],
-            'declared multibyte charset' => ["<meta charset=\"shift_jis\"><p>\x82\xA0</p>", "\u{3042}", "<p>\u{3042}</p>"],
-            'declared 7-bit charset' => ["<meta charset=\"iso-2022-jp\"><p>\x1B\$B\$\"\x1B(B</p>", "\u{3042}", "<p>\u{3042}</p>"],
             'declared charset of a text in UTF-8' => ["<meta charset=\"iso-8859-1\"><p>\u{E9}</p>", "\u{E9}", "<p>\u{E9}</p>"],
             'unknown declared charset' => ["<meta charset=\"x-none\"><p>\xE9</p>", "\u{E9}", "<p>\u{E9}</p>"],
             'charset in a textarea' => [
@@ -72,17 +65,12 @@ class HtmlToDjotStructureTest extends TestCase
                 "\u{E9}\n\n\\<meta charset=windows-1252>",
                 "<p>\u{E9}</p><p>&lt;meta charset=windows-1252&gt;</p>",
             ],
-            'charset in a comment' => [
-                "<!-- <meta charset=shift_jis> --><meta charset=windows-1252><p>\x80</p>",
-                "\u{20AC}",
-                "<p>\u{20AC}</p>",
-            ],
-            'charset beside other attributes' => [
-                "<meta data-charset=iso-8859-1 title=\"a < b\" charset=windows-1252><p>\x80</p>",
-                "\u{20AC}",
-                "<p>\u{20AC}</p>",
-            ],
             'escape byte in a text in UTF-8' => ["<meta charset=iso-8859-1><!-- \x1B --><p>\u{E9}</p>", "\u{E9}", "<p>\u{E9}</p>"],
+            'declared Latin-1 with bytes that look like UTF-8' => [
+                "<meta charset=iso-8859-1><p>CAF\xC9\xA1 caf\xE9</p>",
+                "CAF\u{C9}\u{A1} caf\u{E9}",
+                "<p>CAF\u{C9}\u{A1} caf\u{E9}</p>",
+            ],
             'invalid byte in a tag' => ["<p>\u{E9}</p><p \xE9>b\xE9</p>", "\u{E9}\n\nb\u{E9}", "<p>\u{E9}</p><p>b\u{E9}</p>"],
             'link around blocks in a paragraph' => [
                 '<p><a href="u"><h2>T</h2><p>x</p></a></p>',
@@ -264,5 +252,48 @@ class HtmlToDjotStructureTest extends TestCase
     {
         $this->assertSame("\$`` `x` ``\n", (new HtmlToDjot())->convert('<span class="math inline">\(`x`\)</span>'));
         $this->assertSame("\$\$`a b`\n", (new HtmlToDjot())->convert("<span class=\"math display\">\\[a\nb\\]</span>"));
+    }
+
+    #[DataProvider('charsetProvider')]
+    public function testDecodesDeclaredCharset(string $html, string $djot, string $result): void
+    {
+        if (!function_exists('iconv')) {
+            $this->markTestSkipped('Needs ext-iconv.');
+        }
+
+        $this->testKeepsContentAndStructure($html, $djot, $result);
+    }
+
+    /**
+     * @return array<string, array{string, string, string}>
+     */
+    public static function charsetProvider(): array
+    {
+        return [
+            'declared charset in http-equiv' => [
+                "<meta http-equiv=\"Content-Type\" content=\"text/html; charset=windows-1252\"><p>\x80 \xE9</p>",
+                "\u{20AC} \u{E9}",
+                "<p>\u{20AC} \u{E9}</p>",
+            ],
+            'declared multibyte charset' => ["<meta charset=\"shift_jis\"><p>\x82\xA0</p>", "\u{3042}", "<p>\u{3042}</p>"],
+            'declared 7-bit charset' => ["<meta charset=\"iso-2022-jp\"><p>\x1B\$B\$\"\x1B(B</p>", "\u{3042}", "<p>\u{3042}</p>"],
+            'charset in a comment' => [
+                "<!-- <meta charset=shift_jis> --><meta charset=windows-1252><p>\x80</p>",
+                "\u{20AC}",
+                "<p>\u{20AC}</p>",
+            ],
+            'charset beside other attributes' => [
+                "<meta data-charset=iso-8859-1 title=\"a < b\" charset=windows-1252><p>\x80</p>",
+                "\u{20AC}",
+                "<p>\u{20AC}</p>",
+            ],
+            'quoted charset in http-equiv' => [
+                "<meta http-equiv=\"Content-Type\" content='text/html; charset=\"windows-1252\"'><p>\x80</p>",
+                "\u{20AC}",
+                "<p>\u{20AC}</p>",
+            ],
+            'character reference in the charset' => ["<meta charset=\"windows&#45;1252\"><p>\x80</p>", "\u{20AC}", "<p>\u{20AC}</p>"],
+            'alias of a 7-bit charset' => ["<meta charset=csISO2022JP><p>\x1B\$B\$\"\x1B(B</p>", "\u{3042}", "<p>\u{3042}</p>"],
+        ];
     }
 }

@@ -234,7 +234,7 @@ class HtmlToDjot
             $html = (string)preg_replace_callback(
                 '/(?:[\x00-\x7F]++|[\xC2-\xDF][\x80-\xBF]|\xE0[\xA0-\xBF][\x80-\xBF]|[\xE1-\xEC\xEE\xEF][\x80-\xBF]{2}|\xED[\x80-\x9F][\x80-\xBF]'
                 . '|\xF0[\x90-\xBF][\x80-\xBF]{2}|[\xF1-\xF3][\x80-\xBF]{3}|\xF4[\x80-\x8F][\x80-\xBF]{2})++(*SKIP)(*FAIL)|[\x80-\xFF]/',
-                static fn (array $match): string => chr(0xC0 | ord($match[0]) >> 6) . chr(0x80 | ord($match[0]) & 0x3F),
+                $this->decodeLatin1Byte(...),
                 $html,
             );
         }
@@ -274,28 +274,43 @@ class HtmlToDjot
             foreach ($found as $set) {
                 $values += [strtolower($set[1][0]) => $set[2] ?? ['', 0]];
             }
-            $isContentType = strtolower(trim($values['http-equiv'][0] ?? '', "\"' \t\r\n")) === 'content-type';
-            [$value, $offset] = $values['charset'] ?? ($isContentType ? $values['content'] ?? ['', 0] : ['', 0]);
-            $name = isset($values['charset']) ? '/^["\'\s]*+\K[\w:.-]++/' : '/charset\s*+=\s*+\K[\w:.-]++/i';
-            if (preg_match($name, $value, $declared, PREG_OFFSET_CAPTURE) !== 1) {
+            $text = static fn (string $name): string => html_entity_decode(trim($values[$name][0] ?? '', '"\''), ENT_QUOTES | ENT_HTML5);
+            $source = isset($values['charset']) ? 'charset' : 'content';
+            $pattern = $source === 'charset' ? '/^\s*+\K[\w:.-]++/' : '/charset\s*+=\s*+["\']?+\s*+\K[\w:.-]++/i';
+            if (
+                ($source === 'content' && strtolower(trim($text('http-equiv'))) !== 'content-type')
+                || preg_match($pattern, $text($source), $declared) !== 1
+            ) {
                 return $match[0];
             }
-            $charset ??= $declared[0][0];
+            $charset ??= $declared[0];
+            $value = $source === 'charset' ? '"utf-8"' : '"text/html; charset=utf-8"';
 
-            return substr_replace($match[0], 'utf-8', $offset + $declared[0][1], strlen($declared[0][0]));
+            return substr_replace($match[0], $value, $values[$source][1], strlen($values[$source][0]));
         });
         if ($charset === null || preg_match('/^utf-?8$/i', $charset) === 1) {
             return $renamed;
         }
 
         // Valid UTF-8 is no other charset, except for the 7-bit ones that switch with an escape byte.
-        $isEscaped = stripos($charset, 'iso-2022-') === 0 && str_contains($html, "\x1B");
+        $isEscaped = preg_match('/^(?:cs)?iso-?2022/i', $charset) === 1 && str_contains($html, "\x1B");
         if (!$isEscaped && preg_match('//u', $html) === 1) {
             return $renamed;
+        }
+        if (preg_match('/^(?:iso-?8859-?1|latin-?1)$/i', $charset) === 1) {
+            return (string)preg_replace_callback('/[\x80-\xFF]/', $this->decodeLatin1Byte(...), $renamed);
         }
         $decoded = function_exists('iconv') ? @iconv($charset, 'UTF-8', $renamed) : false;
 
         return $decoded === false ? $renamed : $decoded;
+    }
+
+    /**
+     * @param array<int, string> $match
+     */
+    protected function decodeLatin1Byte(array $match): string
+    {
+        return chr(0xC0 | ord($match[0]) >> 6) . chr(0x80 | ord($match[0]) & 0x3F);
     }
 
     /**
