@@ -31,6 +31,18 @@ class HeadingContinuationIndentTest extends TestCase
                 "#\n  cont\n",
                 "<section id=\"cont\">\n<h1>cont</h1>\n</section>\n",
             ],
+            'multi-line comment after a heading' => [
+                "# h\n{%x\n y%}\n",
+                "<section id=\"h\">\n<h1>h</h1>\n</section>\n",
+            ],
+            'indented multi-line comment after a heading' => [
+                "# h\n  {%x\n   y\n   z%}\n",
+                "<section id=\"h\">\n<h1>h</h1>\n</section>\n",
+            ],
+            'two multi-line comments after a heading' => [
+                "## h\n{%x\n y%}\n{%z\n w%}\n",
+                "<section id=\"h\">\n<h2>h</h2>\n</section>\n",
+            ],
         ];
     }
 

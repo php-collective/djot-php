@@ -31,6 +31,7 @@ use Djot\Node\Document;
 use Djot\Node\Inline\HardBreak;
 use Djot\Node\Inline\Image;
 use Djot\Node\Inline\Link;
+use Djot\Node\Inline\SoftBreak;
 use Djot\Node\Inline\Text;
 use Djot\Node\Node;
 use Djot\Parser\Block\FencedBlockParser;
@@ -1783,6 +1784,12 @@ class BlockParser
             $inlineLineMap = array_map(fn (int $line): int => $line + $this->lineOffset, $contentLines);
         }
         $this->inlineParser->parse($heading, trim($content), $inlineLineMap[0] ?? $start, $inlineLineMap);
+        // A comment on the last continuation lines leaves only the line break before it.
+        $children = $heading->getChildren();
+        while ($children !== [] && end($children) instanceof SoftBreak) {
+            array_pop($children);
+            $heading->removeChildAt(count($children));
+        }
         $this->applyPendingAttributes($heading);
         $parent->appendChild($heading);
 
