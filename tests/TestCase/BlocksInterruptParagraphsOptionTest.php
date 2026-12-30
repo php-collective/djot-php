@@ -350,4 +350,39 @@ class BlocksInterruptParagraphsOptionTest extends TestCase
         $this->assertStringContainsString('<h1>h</h1>', $result);
         $this->assertStringContainsString('<ul>', $result);
     }
+
+    public function testItemThatStartsWithABlockTakesTheNextLinesOfIt(): void
+    {
+        $cases = [
+            "- > a\n  > b" => "<blockquote>\n<p>a\nb</p>\n</blockquote>\n",
+            "- | a |\n  |---|\n  | b |" => "<table>\n<tr>\n<th>a</th>\n</tr>\n<tr>\n<td>b</td>\n</tr>\n</table>\n",
+            "- # a\n  # b" => "<h1 id=\"a-b\">a\nb</h1>\n",
+            "- - a\n  - b" => "<ul>\n<li>\na\n</li>\n<li>\nb\n</li>\n</ul>\n",
+        ];
+        foreach ($cases as $djot => $html) {
+            foreach ([[], ['blocksInterruptParagraphs' => true], ['nestedBlocksInLists' => true], ['significantNewlines' => true], ['nestedListsWithoutBlankLine' => true]] as $options) {
+                $this->assertSame("<ul>\n<li>\n$html</li>\n</ul>\n", (new DjotConverter(...$options))->convert($djot), $djot . ' ' . key($options));
+            }
+        }
+    }
+
+    public function testSublistAfterParagraphBelowSublist(): void
+    {
+        $this->assertSame(
+            "<ul>\n<li>\n<ul>\n<li>\na\n</li>\n</ul>\n^ x\n<ul>\n<li>\nb\n</li>\n</ul>\n</li>\n</ul>\n",
+            (new DjotConverter(nestedListsWithoutBlankLine: true))->convert("- - a\n  ^ x\n  - b"),
+        );
+    }
+
+    public function testTildeFenceInterrupts(): void
+    {
+        $code = "<pre><code class=\"language-php\">x\n</code></pre>\n";
+        foreach (['blocksInterruptParagraphs', 'significantNewlines'] as $option) {
+            $converter = new DjotConverter(...[$option => true]);
+
+            $this->assertSame("<p>Demo</p>\n" . $code, $converter->convert("Demo\n~~~php\nx\n~~~"));
+            $this->assertSame("<ul>\n<li>\nDemo\n$code</li>\n</ul>\n", $converter->convert("- Demo\n  ~~~php\n  x\n  ~~~"));
+            $this->assertSame("<p>a\n~~b</p>\n", $converter->convert("a\n~~b"));
+        }
+    }
 }

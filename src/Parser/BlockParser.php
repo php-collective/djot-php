@@ -3033,7 +3033,6 @@ class BlockParser
                 // Check for list item attributes (must be at content indent, be a standalone attribute block)
                 if (
                     !$scanner->isVerbatim()
-                    && !$scanner->isInTextFence()
                     && $nextIndent >= $contentIndent
                     && $this->termAttributeLine($nextTrimmed) !== null
                     && !$attributeInsideCode
@@ -3052,8 +3051,8 @@ class BlockParser
                     $inOpenBlock = $scanner->holdsLine($nextLine) || ($inOpenBlock && $scanner->continuesQuote($nextLine));
                     if (
                         !$inOpenBlock
-                        && !$scanner->isInTextFence()
                         && !$scanner->isLeftoverCloser($nextLine)
+                        && !$this->continuesItemBlock($scanner, $markerLineSublist, $itemLines, $nextLine)
                         && $this->allowsImmediateNestedBlock($nextTrimmed, $lines, $i)
                     ) {
                         break;
@@ -5719,7 +5718,7 @@ class BlockParser
      * In this mode, more elements can interrupt paragraphs:
      * - Block quotes (>)
      * - Ordered lists (1. 2. etc)
-     * - Code fences (```)
+     * - Code fences (``` or ~~~)
      * - Fenced divs (:::)
      *
      * @param string $line The continuation line being inspected
@@ -5778,8 +5777,9 @@ class BlockParser
                 // Block quotes (single-line and lazily-wrapped quotes interrupt).
                 return true;
             case '`':
-                // Code fences: `{3,}
-                return isset($line[1], $line[2]) && $line[1] === '`' && $line[2] === '`';
+            case '~':
+                // Code fences: `{3,} or ~{3,}
+                return isset($line[1], $line[2]) && $line[1] === $first && $line[2] === $first;
             case ':':
                 return $this->fencedBlockParser->parseDivFenceOpener($line) !== null;
             case '%':
@@ -5814,10 +5814,8 @@ class BlockParser
      * - nestedListsWithoutBlankLine: list markers only (compact sublists), the
      *   narrow subset that always nests a sublist marker without lookahead.
      * - blocksInterruptParagraphs: any block interrupts the item's lead
-     *   paragraph, mirroring top-level interruption including the lone-marker
-     *   lookahead. A list is a block, so sublists are covered here too (the
-     *   lookahead folds an ambiguous lone "- x" / "> x" in as continuation),
-     *   which makes nestedListsWithoutBlankLine a subset of this behavior.
+     *   paragraph as at the top level. Sublists are covered too, except an empty
+     *   marker and a list that starts with a number other than 1.
      *
      * @param string $trimmed The left-trimmed candidate line.
      * @param array<string> $lines All lines being parsed (lookahead context).
@@ -5846,6 +5844,29 @@ class BlockParser
         }
 
         return false;
+    }
+
+    /**
+     * Whether an indented line belongs to the block that the item's first line opened.
+     *
+     * @param \Djot\Parser\Block\OpenTextScanner $scanner
+     * @param bool $isSublist Whether that block is a list
+     * @param array<string> $itemLines Lines of the item so far
+     * @param string $line
+     */
+    private function continuesItemBlock(OpenTextScanner $scanner, bool $isSublist, array $itemLines, string $line): bool
+    {
+        $trimmed = ltrim($line);
+        if ($isSublist) {
+            return $scanner->isInSublist() && $this->listParser->parseListItemMarker($trimmed) !== null;
+        }
+
+        return match ($trimmed[0] ?? '') {
+            '>' => $scanner->continuesQuote($line),
+            '#' => $scanner->isInHeading(),
+            '|' => $this->tableParser->isTableRow(trim($itemLines[count($itemLines) - 1])),
+            default => false,
+        };
     }
 
     /**

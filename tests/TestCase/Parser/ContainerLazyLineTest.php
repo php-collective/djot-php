@@ -177,10 +177,10 @@ class ContainerLazyLineTest extends TestCase
         ];
     }
 
-    public function testFenceThatIsTextKeepsItsLines(): void
+    public function testTildeFenceInAnItemKeepsItsLines(): void
     {
         $this->assertSame(
-            "<ul>\n<li>\na\n~~~\n# b\n~~~\n</li>\n</ul>\n",
+            "<ul>\n<li>\na\n<pre><code># b\n</code></pre>\n</li>\n</ul>\n",
             (new DjotConverter(blocksInterruptParagraphs: true))->convert("- a\n  ~~~\n  # b\n  ~~~"),
         );
     }

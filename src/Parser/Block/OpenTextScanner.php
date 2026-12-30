@@ -66,11 +66,6 @@ final class OpenTextScanner
 
     private int $fenceLength = 0;
 
-    /**
-     * Whether the open text of a list item holds a fence that did not end it. The lines up to its closer open no block.
-     */
-    private bool $inTextFence = false;
-
     private string $attributeState = '';
 
     /**
@@ -279,11 +274,6 @@ final class OpenTextScanner
         return $this->leaf === 'code';
     }
 
-    public function isInTextFence(): bool
-    {
-        return $this->inTextFence;
-    }
-
     public function isVerbatim(): bool
     {
         return $this->leaf === 'code' || $this->leaf === 'comment';
@@ -310,6 +300,14 @@ final class OpenTextScanner
         }
 
         return false;
+    }
+
+    /**
+     * Whether a list inside the first item is open.
+     */
+    public function isInSublist(): bool
+    {
+        return ($this->containers[1]['type'] ?? '') === 'item';
     }
 
     /**
@@ -531,24 +529,12 @@ final class OpenTextScanner
 
                 return false;
             }
-            if ($this->inTextFence) {
-                $this->inTextFence = !$this->closesFence(substr($line, $pos));
-
-                return true;
-            }
             if (
                 $this->textStart === 'term'
                 || ($this->textStart === 'item' && !$reachesContent)
                 || !($this->interruptsText)(substr($line, $base), $this->textStart === 'item')
                 || ($this->textStart !== 'item' && $this->hasOpenBrace($lines))
             ) {
-                $fence = $this->textStart === 'item' ? $this->fences->parseCodeFenceOpener(substr($line, $pos)) : null;
-                if ($fence !== null && ($this->interruptsText)('# ', true)) {
-                    $this->inTextFence = true;
-                    $this->fenceChar = $fence['char'];
-                    $this->fenceLength = $fence['length'];
-                }
-
                 return true;
             }
             $this->leaf = null;
@@ -724,7 +710,6 @@ final class OpenTextScanner
     {
         $this->leaf = 'text';
         $this->paragraph++;
-        $this->inTextFence = false;
         $this->textStart = $textStart;
         $this->captionDepth = null;
         $this->braces = ['depth' => 0, 'inQuote' => false, 'quoteChar' => '', 'pendingEscape' => false];
@@ -889,7 +874,6 @@ final class OpenTextScanner
             $this->measure();
         }
         $this->leaf = null;
-        $this->inTextFence = false;
     }
 
     /**

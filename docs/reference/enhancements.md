@@ -308,7 +308,7 @@ These are optional parser modes that deviate from spec behavior for specific use
 
 **Status:** Implemented in djot-php (opt-in)
 
-Lets a block element interrupt a paragraph without a preceding blank line. This applies both to top-level paragraphs and to a list item's lead paragraph, so an indented non-list block (blockquote, heading, fenced code, or thematic break) nests inside the item without a blank line. It does not nest sublists - use [Nested Lists Without Blank Line Mode](#nested-lists-without-blank-line-mode) for that.
+Lets a block element interrupt a paragraph without a preceding blank line. This applies both to top-level paragraphs and to a list item's lead paragraph, so an indented block (sublist, blockquote, heading, fenced code, or thematic break) nests inside the item without a blank line. Only a list that starts with a number other than 1 needs [Nested Lists Without Blank Line Mode](#nested-lists-without-blank-line-mode).
 
 **Enable via:**
 ```php
