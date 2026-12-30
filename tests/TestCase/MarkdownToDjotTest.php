@@ -1342,10 +1342,6 @@ DJOT;
     {
         return [
             'setext heading after a reference definition' => ["[r]: /u\nTitle\n---\n", "[r]: /u\n\n## Title\n"],
-            'setext heading after reference definitions with titles' => [
-                "[a]: /a 'A'\n[b]: <b> (B)\nTitle\n===\n",
-                "{title=\"A\"}\n[a]: /a\n{title=\"B\"}\n[b]: b\n\n# Title\n",
-            ],
             'setext heading after a list, indented less than the item' => ["- item\n\n Title\n ---\n", "- item\n\n## Title\n"],
             'setext heading after a fence with an indented closer' => ["~~~\ncode\n  ~~~\n\nTitle\n===\n", "~~~\ncode\n  ~~~\n\n# Title\n"],
             'indented code after a heading' => ["# Heading\n\t# comment\n", "# Heading\n\n```\n# comment\n```\n"],
@@ -1382,13 +1378,6 @@ DJOT;
             'two setext headings after a reference definition' => ["[r]: /u\nFirst\n===\nSecond\n---\n", "[r]: /u\n\n# First\n\n## Second\n"],
             'shorter run in a fence' => ["````\na\n```\n````\nT\n=\n", "````\na\n```\n````\n\n# T\n"],
             'setext heading after a footnote and a thematic break' => ["* * *\n\n[^1]: note\n\n  Title\n  ---\n", "* * *\n\n[^1]: note\n\n## Title\n"],
-            'reference definition with a title' => ["[x][r]\n\n[r]: /u \"t\"\n", "[x][r]\n\n{title=\"t\"}\n[r]: /u\n"],
-            'reference definitions with titles in other quotes' => [
-                "[a]: /a 'A | &amp; \\\\\"'\n[b]: <b>\n(B)\nTitle\n---\n",
-                "{title=\"A | & \\\\\\\"\"}\n[a]: /a\n{title=\"B\"}\n[b]: b\n\n## Title\n",
-            ],
-            'reference title on the next line' => ["Text\n\n[r]: /u\n\"t\"\n", "Text\n\n{title=\"t\"}\n[r]: /u\n"],
-            'empty reference title' => ["[r]: /u \"\"\n", "[r]: /u\n"],
             'indented code after a spaced thematic break' => ["* * *\n\n    Title\n    ---\n", "* * *\n\n```\nTitle\n---\n```\n"],
             'indented code after a wide ordered item' => ["100. item\n\n    *literal*\n", "100. item\n\n```\n*literal*\n```\n"],
             'quote marker indented too far to continue' => ["   > Title\n    > ---\n", "   > Title\n    > ---\n"],
@@ -1397,30 +1386,18 @@ DJOT;
             'two setext headings in a list item' => ["- First\n  ===\n  Second\n  ---\n", "- # First\n\n  ## Second\n"],
             'setext heading on a nested item before a sibling' => ["- parent\n  - Title\n    ===\n  - plain\n", "- parent\n\n  - # Title\n  - plain\n"],
             'tab-indented paragraph in a list item' => ["- item\n\n\tcode\n", "- item\n\n\tcode\n"],
-            'reference definition with a character reference and an escape' => [
-                "[r]: /a?b=1&amp;c=2\\_d \"Tip\"\n",
-                "{title=\"Tip\"}\n[r]: /a?b=1&c=2_d\n",
-            ],
-            'reference definition before an indented paragraph' => ["[r]: /u \"Tip\"\n  paragraph\n", "{title=\"Tip\"}\n[r]: /u\n\n  paragraph\n"],
-            'escaped quote in a reference title' => ["[r]: /u \"a \\\"q\\\" b\"\n", "{title=\"a \\\"q\\\" b\"}\n[r]: /u\n"],
             'indented code after a paragraph that left the list' => ["- item\n\n Text\n\n    *literal*\n", "- item\n\n Text\n\n```\n*literal*\n```\n"],
             'setext heading in a tight parenthesis list' => ["1) first\n2) Title\n   ---\n3) next\n", "1) first\n2) ## Title\n3) next\n"],
             'indented code marker after a wide ordered item' => ["100. item\n\n    - *literal*\n", "100. item\n\n```\n- *literal*\n```\n"],
-            'reference destination with a space and an escaped reference' => [
-                "[r]: /a&#32;b\\&amp;c&#92;_d \"Tip\"\n",
-                "{title=\"Tip\"}\n[r]: /a%20b&amp;c\\_d\n",
-            ],
             'tab-indented nested list' => ["- parent\n\n\t10. child\n\t11. sibling\n", "- parent\n\n\t10. child\n\t11. sibling\n"],
             'setext heading on a nested sibling after a continuation line' => [
                 "- parent\n  - first\n    continuation\n  - Title\n    ===\n",
                 "- parent\n\n  - first\n    continuation\n  - # Title\n",
             ],
-            'uppercase hexadecimal reference in a destination' => ["[r]: /a&#X41;bc \"Tip\"\n", "{title=\"Tip\"}\n[r]: /aAbc\n"],
             'setext heading after a fenced nested item' => [
                 "- parent\n  - ~~~\n    code\n    ~~~\n  - Title\n    ===\n  - plain\n",
                 "- parent\n\n  - ~~~\n    code\n    ~~~\n  - # Title\n  - plain\n",
             ],
-            'seven-digit hexadecimal reference stays' => ["[r]: /a&#X0000041;b \"Tip\"\n", "{title=\"Tip\"}\n[r]: /a&#X0000041;b\n"],
             'setext heading on an outer sibling after a closed nested item' => [
                 "- parent\n  - ~~~\n    code\n    ~~~\n  more\n- Title\n  ===\n",
                 "- parent\n\n  - ~~~\n    code\n    ~~~\n  more\n- # Title\n",
@@ -1440,8 +1417,6 @@ DJOT;
                 "[r]: /foo) \"Tip\"\n[other]: /valid \"Title\"\n",
                 "[r]: /foo) \"Tip\"\n[other]: /valid \"Title\"\n",
             ],
-            'escaped angle bracket ends a bare destination' => ["[r]: /url\\> \"Tip\"\n", "{title=\"Tip\"}\n[r]: /url>\n"],
-            'numeric references in a reference title' => ["[r]: /u \"&#X41; &#x0000041;\"\n", "{title=\"A &#x0000041;\"}\n[r]: /u\n"],
             'indented list marker at the root is code' => ["    - example\n    *literal*\n", "```\n- example\n*literal*\n```\n"],
             'quote outside the list item' => ["- item\n\n  > Title\n> ---\n", "- item\n\n  > Title\n> ---\n"],
             'pre element in a block quote' => ["> <pre>\n>\n> Title\n> ---\n> </pre>\n", "> <pre>\n>\n> Title\n> ---\n> </pre>\n"],
@@ -1452,40 +1427,12 @@ DJOT;
             'setext heading after a wide ordered item' => ["1. item\n\n  Title\n  ---\n", "1. item\n\n## Title\n"],
             'setext heading indented inside a list item' => ["- item\n\n    Title\n    ---\n", "- item\n\n  ## Title\n"],
             'setext heading before a sibling item' => ["- Title\n  ===\n- plain\n", "- # Title\n- plain\n"],
-            'parenthesized line after a reference definition with a title' => [
-                "[r]: /u \"Tip\"\n(Overview)\n---\n",
-                "{title=\"Tip\"}\n[r]: /u\n\n## (Overview)\n",
-            ],
             'consecutive fences in a tight item' => [
                 "- ~~~\n  x\n  ~~~\n  ~~~\n  y\n  ~~~\n- last\n",
                 "- ~~~\n  x\n  ~~~\n  ~~~\n  y\n  ~~~\n- last\n",
             ],
-            'titled definition of a label defined twice stays text' => [
-                "[r]\n\n[r]: /first\n[r]: /second \"Tip\"\n",
-                "[r][]\n\n[r]: /first\n[r]: /second \"Tip\"\n",
-            ],
-            'titled definition of a label defined twice with another case stays text' => [
-                "[R]\n\n[r]: /first\n[R]: /second\n\"title\"\n",
-                "[R][]\n\n[r]: /first\n[R]: /second\n\"title\"\n",
-            ],
-            'titled definition of a label defined twice with other spacing stays text' => [
-                "[r]\n\n[r]: /first\n[ r ]: /second \"Tip\"\n",
-                "[r][]\n\n[r]: /first\n[ r ]: /second \"Tip\"\n",
-            ],
-            'titled definition of a label also defined in container HTML stays text' => [
-                "- <pre>\n\n  [r]: /fake\n\n  </pre>\n\n[r]: /real \"t\"\n\n[r]\n",
-                "- <pre>\n\n  [r]: /fake\n\n  </pre>\n\n[r]: /real \"t\"\n\n[r][]\n",
-            ],
-            'titled definition after one Djot does not read' => [
-                "[b]\n\n[a]:/one\n[b]: /two \"title\"\n",
-                "[b][]\n\n[a]:/one\n\n{title=\"title\"}\n[b]: /two\n",
-            ],
             'blank reference label with a title' => ["[ ]: /url \"Tip\"\n", "[ ]: /url \"Tip\"\n"],
             'reference label with an unescaped bracket and a title' => ["[[text]: /url \"Tip\"\n", "[[text]: /url \"Tip\"\n"],
-            'titled reference label with emphasis' => [
-                "[x][*text*]\n\n[*text*]: /url\n\"Tip\"\n",
-                "[x][_text_]\n\n{title=\"Tip\"}\n[_text_]: /url\n",
-            ],
             'quoted underline below a quote in a nested item' => [
                 "- parent\n  - child\n  > title\n> ---\n",
                 "- parent\n\n  - child\n\n  > title\n> ---\n",
@@ -1503,27 +1450,6 @@ DJOT;
         $this->converter->convert(str_repeat("- a\n\n  b\n", 4000));
         $this->converter->convert(str_repeat("> a\n", 16000));
         $this->assertLessThan(5.0, microtime(true) - $start);
-    }
-
-    public function testLongReferenceTitleIsConverted(): void
-    {
-        $title = str_repeat('a', 10000);
-
-        $this->assertSame("{title=\"$title\"}\n[r]: /u\n", $this->converter->convert("[r]: /u \"$title\"\n"));
-    }
-
-    public function testLongTitledReferenceDestinationIsConverted(): void
-    {
-        $destination = 'data:image/png;base64,' . str_repeat('QUJD', 1000000);
-
-        $this->assertSame("{title=\"t\"}\n[r]: $destination\n", $this->converter->convert("[r]: $destination \"t\"\n"));
-    }
-
-    public function testReferenceTitleReachesTheLink(): void
-    {
-        $djot = $this->converter->convert("[x][r]\n\n[r]: /u 'a | b'\n");
-
-        $this->assertSame("<p><a href=\"/u\" title=\"a | b\">x</a></p>\n", (new DjotConverter())->convert($djot));
     }
 
     #[DataProvider('rareBlockHtmlProvider')]
