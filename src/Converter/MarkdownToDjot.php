@@ -409,7 +409,7 @@ class MarkdownToDjot
                 continue;
             }
 
-            $titled = !$isLiteral && !$isContainerLiteral && !$inHtmlBlock && (!$inParagraph || $afterReferenceDefinition)
+            $titled = !$isLiteral && !($isContainerLiteral && ctype_space($line[0] ?? '')) && !$inHtmlBlock && (!$inParagraph || $afterReferenceDefinition)
                 ? $this->titledDefinition($lines, $i)
                 : null;
             if ($titled !== null) {
@@ -780,7 +780,9 @@ class MarkdownToDjot
             preg_match('/^(?<indent> {0,3})(?<label>\[(?!\^)(?:\\\\.|[^\[\]\\\\])++\]:)[ \t]*(?<url><(?:\\\\[^\s]|[^<>\s\\\\])*+>|[^\s<]\S*)(?<rest>.*)$/', $lines[$start], $match) !== 1
             || !$this->balancedDestination($match['url'])
             || !$this->validReferenceLabel($match['label'])
-            || ($this->definitionCounts[$this->definitionKey(substr($match['label'], 1, -2))] ?? 0) !== 1
+            // Djot ends a label at the first `]`, escaped or not.
+            || str_contains($match['label'], '\\]')
+            || !$this->isDefinedOnce(substr($match['label'], 1, -2))
         ) {
             return null;
         }
@@ -1892,16 +1894,19 @@ class MarkdownToDjot
     }
 
     /**
-     * Fill $definitionCounts. Only lines in a closed top-level fence are surely no definitions.
+     * Fill $definitionCounts. Only lines in a closed top-level fence are surely no definitions, and
+     * after an indented fence line, which may sit in a list item, no fence is sure.
      */
     protected function countDefinitions(string $markdown): void
     {
         $fence = null;
+        $isSure = true;
         $fenced = [];
         $keys = [];
         foreach (explode("\n", $markdown) as $line) {
-            if ($fence === null && preg_match('/^(?:`{3,}(?=[^`]*$)|~{3,})/', $line, $match) === 1) {
-                $fence = $match[0];
+            if ($fence === null && preg_match('/^( {0,3})(`{3,}(?=[^`]*$)|~{3,})/', $line, $match) === 1) {
+                $isSure = $isSure && $match[1] === '';
+                $fence = $isSure ? $match[2] : null;
             } elseif (
                 $fence !== null && preg_match('/^ {0,3}(`{3,}|~{3,})\s*$/', $line, $match) === 1
                 && str_starts_with($match[1], $fence)
@@ -1909,22 +1914,51 @@ class MarkdownToDjot
                 $fence = null;
                 $fenced = [];
             } elseif (preg_match('/^(?:[\s>*+-]|\d{1,9}[.)])*+\[((?:\\\\.|[^\]\\\\])++)\]:/', $line, $match) === 1) {
-                if ($fence === null) {
-                    $keys[] = $this->definitionKey($match[1]);
-                } else {
-                    $fenced[] = $this->definitionKey($match[1]);
+                foreach ($this->definitionKeys($match[1]) as $key) {
+                    if ($fence === null) {
+                        $keys[] = $key;
+                    } else {
+                        $fenced[] = $key;
+                    }
                 }
             }
         }
         $this->definitionCounts = array_count_values([...$keys, ...$fenced]);
     }
 
-    /**
-     * One key for all labels that may become the same Djot label.
-     */
-    protected function definitionKey(string $label): string
+    protected function isDefinedOnce(string $label): bool
     {
-        return $this->normalizeReferenceLabel($this->unescapeMarkdown($label));
+        foreach ($this->definitionKeys($label) as $key) {
+            if (($this->definitionCounts[$key] ?? 0) !== 1) {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    /**
+     * The label as Markdown compares it and as it reads in Djot, where character references are decoded.
+     *
+     * @return array<string>
+     */
+    protected function definitionKeys(string $label): array
+    {
+        $decoded = preg_replace_callback(
+            '/\\\\.|&(?:#[0-9]+|#x[0-9A-Fa-f]+|[A-Za-z][A-Za-z0-9]+);/s',
+            fn (array $match): string => $match[0][0] === '\\'
+                ? $match[0]
+                : $this->escapeDecodedEntity(html_entity_decode($match[0], ENT_QUOTES | ENT_HTML5, 'UTF-8')),
+            $label,
+        ) ?? $label;
+
+        $keys = [];
+        foreach (['m ' . $label, 'd ' . $decoded] as $form) {
+            $form = $this->normalizeReferenceLabel($form);
+            $keys[] = function_exists('mb_convert_case') ? mb_convert_case($form, MB_CASE_FOLD, 'UTF-8') : $form;
+        }
+
+        return $keys;
     }
 
     protected function escapeDecodedEntity(string $text): string

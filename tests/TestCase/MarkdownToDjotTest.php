@@ -1538,6 +1538,26 @@ DJOT;
             ],
             'escaped closing angle bracket' => ["[r]: </u\\> \"t\"\n", "[r]: </u\\> \"t\"\n"],
             'escaped angle bracket in the destination' => ["[r]: </u\\>> \"t\"\n", "{title=\"t\"}\n[r]: /u>\n"],
+            'after HTML in a quote' => [
+                "> <pre>\n\n[r]: /u \"t\"\n",
+                "> <pre>\n\n{title=\"t\"}\n[r]: /u\n",
+            ],
+            'labels that differ by an escape' => [
+                "[a\\!b]: /u \"t\"\n\n[a!b]: /v \"w\"\n",
+                "{title=\"t\"}\n[a\\!b]: /u\n\n{title=\"w\"}\n[a!b]: /v\n",
+            ],
+            'label defined before indented fences' => [
+                " ~~~\n~~~\n\n[r]: /u\n\n~~~\n ~~~\n\n[r]: /v \"t\"\n",
+                " ~~~\n\n~~~\n\n[r]: /u\n\n~~~\n\n ~~~\n\n[r]: /v \"t\"\n",
+            ],
+            'references that differ only in case' => [
+                "[&eacute;]: /u\n\n[&Eacute;]: /v \"t\"\n",
+                "[é]: /u\n\n[É]: /v \"t\"\n",
+            ],
+            'escaped closing bracket in the label' => [
+                "[a\\]b]: /u \"t\"\n",
+                "[a\\]b]: /u \"t\"\n",
+            ],
             'text after the title' => ["[r]: /u \"t\" x\n", "[r]: /u \"t\" x\n"],
             'inside a paragraph' => ["p\n[r]: /u \"t\"\n", "p\n[r]: /u \"t\"\n"],
             'inside a fence' => ["```\n[r]: /u \"t\"\n```\n", "```\n[r]: /u \"t\"\n```\n"],
