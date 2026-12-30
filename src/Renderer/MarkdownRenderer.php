@@ -99,13 +99,6 @@ class MarkdownRenderer implements RendererInterface
     private const LINE_START = "\x00";
 
     /**
-     * What the parser writes for an escaped space.
-     *
-     * @var string
-     */
-    private const NBSP_PLACEHOLDER = "\u{E000}";
-
-    /**
      * Marker of the list block rendered right before the current node, null if another block came between.
      */
     private ?string $precedingListMarker = null;
@@ -1153,7 +1146,7 @@ class MarkdownRenderer implements RendererInterface
         // A Unicode space or the placeholder of an escaped space, which is written as U+00A0.
         foreach ([2, 3] as $length) {
             $before = substr($outline, max(0, $offset - $length), min($offset, $length));
-            if ($before === self::NBSP_PLACEHOLDER || preg_match('/^\p{Z}$/u', $before) === 1) {
+            if ($before === StringUtil::NBSP_PLACEHOLDER || preg_match('/^\p{Z}$/u', $before) === 1) {
                 return true;
             }
         }
