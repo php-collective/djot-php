@@ -6,6 +6,7 @@ namespace Djot\Performance;
 
 use Djot\Renderer\HeadingIdTracker;
 use Djot\Util\StringUtil;
+use Djot\Util\UrlSafety;
 
 /**
  * Conservative, allocation-light HTML facade for an unambiguous core subset.
@@ -1066,15 +1067,15 @@ final class BorrowedHtmlLayout
     private function externalLinkAttributes(string $href): string
     {
         $external = $this->events['externalLinks'];
-        if ($external === null || preg_match('#^https?://#i', $href) !== 1) {
+        if ($external === null || preg_match('/^https?:/', UrlSafety::normalize($href)) !== 1) {
             return '';
         }
-        $host = parse_url($href, PHP_URL_HOST);
-        if (!is_string($host)) {
+        $host = UrlSafety::host($href);
+        if ($host === null || $host === '') {
             return '';
         }
         foreach ($external['internalHosts'] as $internalHost) {
-            if (strtolower($internalHost) === strtolower($host)) {
+            if (UrlSafety::normalizeHost($internalHost) === $host) {
                 return '';
             }
         }

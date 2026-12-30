@@ -94,6 +94,8 @@ use Djot\Util\StringUtil;
  */
 class MermaidExtension implements ExtensionInterface
 {
+    use FilteredAttributesTrait;
+
     protected bool $roundTripMode = false;
 
     /**
@@ -114,11 +116,12 @@ class MermaidExtension implements ExtensionInterface
     {
         // Check for round-trip mode from HTML renderer
         $renderer = $converter->getRenderer();
-        if ($renderer instanceof HtmlRenderer) {
-            $this->roundTripMode = $renderer->isRoundTripMode();
+        if (!$renderer instanceof HtmlRenderer) {
+            return;
         }
+        $this->roundTripMode = $renderer->isRoundTripMode();
 
-        $converter->on('render.code_block', function (RenderEvent $event): void {
+        $converter->on('render.code_block', function (RenderEvent $event) use ($renderer): void {
             $node = $event->getNode();
             if (!$node instanceof CodeBlock) {
                 return;
@@ -128,6 +131,7 @@ class MermaidExtension implements ExtensionInterface
                 return;
             }
 
+            $this->attributeRenderer = $renderer;
             $html = $this->renderMermaid($node);
             $event->setHtml($html);
         });
@@ -142,7 +146,7 @@ class MermaidExtension implements ExtensionInterface
 
         // Build CSS classes
         $classes = [$this->cssClass];
-        foreach ($node->getClassList() as $class) {
+        foreach ($this->filteredClassList($node) as $class) {
             if (!in_array($class, $classes, true)) {
                 $classes[] = $class;
             }
@@ -253,16 +257,6 @@ class MermaidExtension implements ExtensionInterface
      */
     protected function buildExtraAttributes(CodeBlock $node): string
     {
-        $excluded = ['class'];
-        $attrs = '';
-
-        foreach ($node->getAttributes() as $name => $value) {
-            if (in_array($name, $excluded, true)) {
-                continue;
-            }
-            $attrs .= ' ' . StringUtil::escapeHtml((string)$name) . '="' . StringUtil::escapeHtml((string)$value) . '"';
-        }
-
-        return $attrs;
+        return $this->filteredAttributes($node, ['class']);
     }
 }

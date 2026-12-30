@@ -7,6 +7,7 @@ namespace Djot\Extension;
 use Djot\DjotConverter;
 use Djot\Event\RenderEvent;
 use Djot\Node\Inline\Link;
+use Djot\Util\UrlSafety;
 
 /**
  * Adds target and rel attributes to external links
@@ -61,33 +62,33 @@ class ExternalLinksExtension implements ExtensionInterface
                 return;
             }
 
-            $node->setAttribute('target', $this->target);
+            $node->setFoldedAttribute('target', $this->target);
 
             $rel = $this->rel;
             if ($this->nofollow && !str_contains($rel, 'nofollow')) {
                 $rel .= ' nofollow';
             }
-            $node->setAttribute('rel', trim($rel));
+            // Values from the document or a profile stay, but `opener` would undo `noopener`.
+            $values = preg_split('/\s+/', $rel . ' ' . $node->getFoldedAttribute('rel'), -1, PREG_SPLIT_NO_EMPTY) ?: [];
+            $values = array_filter($values, static fn (string $value): bool => strtolower($value) !== 'opener');
+            $node->setFoldedAttribute('rel', implode(' ', array_unique($values)));
         });
     }
 
     protected function isExternalUrl(string $url): bool
     {
-        // Only http:// and https:// URLs are considered for external handling
-        if (!preg_match('#^https?://#i', $url)) {
+        // Only http: and https: URLs are considered for external handling
+        if (preg_match('/^https?:/', UrlSafety::normalize($url)) !== 1) {
             return false;
         }
 
-        // Extract host from URL
-        $host = parse_url($url, PHP_URL_HOST);
-        if ($host === null || $host === false) {
+        $host = UrlSafety::host($url);
+        if ($host === null || $host === '') {
             return false;
         }
 
-        // Check against internal hosts
-        $host = strtolower($host);
         foreach ($this->internalHosts as $internalHost) {
-            if (strtolower($internalHost) === $host) {
+            if (UrlSafety::normalizeHost($internalHost) === $host) {
                 return false;
             }
         }

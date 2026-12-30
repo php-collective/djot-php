@@ -41,6 +41,10 @@ $html = $converter->convert($userInput);
 
 Safe mode also normalizes URL schemes by stripping ASCII control characters and whitespace before comparison, preventing bypass attempts like `java\tscript:` or `java\x0bscript:`.
 
+The attributes that the bundled extensions write (admonitions, tabs, code groups, Mermaid blocks, semantic spans) pass the same filter, including your own blocked attributes. If you write HTML in a render event listener, use `HtmlRenderer::renderAttributesExcluding($node, [...])` instead of printing `$node->getAttributes()`.
+
+With custom schemes (`setAllowedSchemes()`, `setDangerousSchemes()`), the URL attributes `background`, `cite`, `href`, `longdesc`, `ping`, `src` and `srcset` are checked too, on every element.
+
 In addition, djot-php escapes all rendered HTML attribute values in attribute context, so quotes inside link destinations, titles, image alt text, and code-block language info cannot break out into new HTML attributes.
 
 ## Strict Mode
@@ -58,6 +62,25 @@ Strict mode additionally:
 - Strips raw HTML entirely (instead of escaping)
 - Blocks `style` attribute (prevents CSS-based attacks like `expression()`, `-moz-binding`)
 
+## Markdown, Plain Text and ANSI Output
+
+Safe mode also works with the Markdown renderer. Without it, raw HTML in the document goes into the Markdown as it is, and most Markdown readers pass it on.
+
+```php
+$converter = DjotConverter::markdown()->setSafeMode(true);
+```
+
+| Content | Without safe mode | Safe mode | Strict mode |
+|---------|-------------------|-----------|-------------|
+| Raw HTML block | Passed through | Code block | Removed |
+| Raw inline HTML | Passed through | Inline code | Removed |
+| Links and images with a blocked scheme | Emptied | Emptied, also for your own schemes | Same |
+| Math that a reader without math could take as HTML, a link or a URL | Written as it is | Inline math with backticks: `` $`a<b`$ `` | Same |
+
+Text is escaped in every mode. Node attributes are not written in Markdown, apart from titles.
+
+The plain text and ANSI renderers have no safe mode, and `setSafeMode()` does nothing there. They write no HTML, remove control characters from the document text and leave out URLs with a dangerous scheme (`javascript`, `vbscript`, `data`, `file`); custom schemes of a `SafeMode` do not apply. The ANSI renderer shows raw blocks as dimmed text. Escape plain text before you put it into an HTML page.
+
 ## Custom Configuration
 
 Configure Safe Mode for specific needs:
@@ -65,16 +88,15 @@ Configure Safe Mode for specific needs:
 ```php
 use Djot\SafeMode;
 
-$safeMode = new SafeMode(
-    // URL schemes to block
-    blockedSchemes: ['javascript', 'vbscript', 'data', 'file'],
+$safeMode = SafeMode::defaults()
+    // Only these URL schemes, besides relative URLs
+    ->setAllowedSchemes(['https', 'mailto'])
 
-    // Attributes to strip
-    blockedAttributes: ['onclick', 'onload', 'onerror', 'onmouseover'],
+    // Attributes to strip, besides everything that starts with "on"
+    ->setBlockedAttributes(['srcdoc', 'formaction', 'style', 'id'])
 
-    // How to handle raw HTML: 'escape', 'strip', or 'allow'
-    rawHtmlHandling: 'escape',
-);
+    // How to handle raw HTML: escape, strip, or allow
+    ->setRawHtmlMode(SafeMode::RAW_HTML_ESCAPE);
 
 $converter = new DjotConverter(safeMode: $safeMode);
 ```

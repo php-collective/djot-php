@@ -178,20 +178,23 @@ $policy = LinkPolicy::unrestricted()
     ->addRelAttribute('ugc');
 
 // Only allow specific domains
-$policy = LinkPolicy::create()
-    ->allowDomains(['example.com', 'docs.example.com']);
+$policy = LinkPolicy::allowlist(['example.com', 'docs.example.com']);
 
 // Block specific domains
-$policy = LinkPolicy::create()
-    ->denyDomains(['spam.com', 'malware.site']);
+$policy = LinkPolicy::unrestricted()
+    ->setDeniedDomains(['spam.com', 'malware.site']);
 
 // Block dangerous schemes
-$policy = LinkPolicy::create()
-    ->denySchemes(['javascript', 'data', 'file']);
+$policy = LinkPolicy::unrestricted()
+    ->setDeniedSchemes(['javascript', 'data', 'file']);
 
 $profile = new Profile();
 $profile->setLinkPolicy($policy);
 ```
+
+A policy reads a URL the way a browser does. `/\example.com`, `https:example.com` and `https://EXAMPLE%2Ecom.` all count as `example.com`, and `ftp:` and `ws:` URLs have a host too. With `LinkPolicy::internalOnly()` or an allowlist of domains, a URL without a host, such as `sms:123`, needs its scheme in `setAllowedSchemes()`; `mailto:` and `tel:` are always allowed.
+
+Install `ext-intl` if you use domains with letters outside ASCII, or a list of denied domains. Without it, `münchen.de` and `xn--mnchen-3ya.de` are different names, and a denied domain written with letters such as `ⓔ` is not found.
 
 ## Feature Reasons
 

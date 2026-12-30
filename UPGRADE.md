@@ -60,6 +60,35 @@ Nothing changes in how lists nest if you use `nestedListsWithoutBlankLine`, `blo
 - `PlainTextRenderer` prints `[x]` and `[ ]` for task items.
 - `AnsiRenderer` keeps the indentation of code on the first line of the output.
 
+### Behavior changes: filters
+
+Safe mode:
+
+- Attributes on admonitions, tabs, code groups, Mermaid blocks and semantic spans go through the same filter as all other attributes. Event handlers, `srcdoc`, `formaction` and URLs with a blocked scheme are gone from them. Strict mode also removes `style`.
+- Attribute names you block with `SafeMode::setBlockedAttributes()` match in any letter case, also for attributes an extension builds itself.
+- Safe mode works with `MarkdownRenderer`: raw HTML is written as code, or removed in strict mode, and math that could be read as a tag, link or URL is written as `` $`a<b`$ ``. Display math becomes inline math in that case. `new DjotConverter(renderer: $renderer, safeMode: true)` used to ignore `safeMode`. It now applies it to an `HtmlRenderer` or `MarkdownRenderer`.
+- `bin/djot --safe` applies to `--format markdown`.
+
+Profiles and link policies:
+
+- Table captions are filtered like other content. If you allow only some node types, add `caption` to keep captions. When a table is turned into text, its caption text stays.
+- A profile without abbreviations removes their definitions from round-trip output as well.
+- `LinkPolicy` finds the host a browser would open. `/\example.com`, `https:example.com` and `ftp://example.com` are external.
+- With `LinkPolicy::internalOnly()` or an allowlist of domains, a URL without a host, such as `sms:123`, needs its scheme in `setAllowedSchemes()`. `mailto:` and `tel:` still pass.
+- `setAllowInternal(false)` also covers relative URLs that start with a name, such as `page.html`.
+- `ExternalLinksExtension` keeps other `rel` values of a link. `nofollow ugc` from the comment profile is no longer lost.
+
+Markdown output:
+
+- Text that Markdown would read as a tag, autolink, link or footnote is escaped in more places. If a paragraph holds a tag as text or code, or a link as code, a space separates it from a bare URL directly before it.
+- A line break inside inline code becomes a space where the next line would start a block.
+
+`HtmlToDjot`:
+
+- Text in line blocks is escaped.
+- Without `trustedRoundTrip: true`, round-trip attributes are used only if Djot syntax can hold their value as plain text. Other characters in a footnote label become `-`, with a number if that label is taken.
+- An unknown `data-marker` gives the default list marker.
+
 ### Subclasses of `BlockParser`
 
 These protected methods used to get an indented block with its indentation already removed from `$lines`. They now get the lines as written:
@@ -80,6 +109,11 @@ These protected methods are gone:
 
 - `MarkdownToDjot`: `countDefinitions()`, `isDefinedOnce()` and `indentedCode()`
 - `BbcodeToDjot`: `convertLists()`, `convertQuotes()` and `parseQuotesWithDepth()`, replaced by `convertContainers()`
+
+### Subclasses of extensions, and table captions
+
+- The protected method `SemanticSpanExtension::renderAttributes()` is gone. Extensions that write attributes can use `FilteredAttributesTrait`.
+- `Table::getNestedNodes()` returns the caption too. Code that walks a document through `getChildren()` still does not see captions.
 
 ## Upgrading to 0.1.38
 

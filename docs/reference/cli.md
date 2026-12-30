@@ -52,7 +52,7 @@ Enable safe mode for untrusted content:
 ./vendor/bin/djot convert document.djot --safe=strict
 ```
 
-Safe mode applies to HTML output. The `ansi`, `text` and `markdown` formats
+Safe mode applies to HTML and Markdown output. The `ansi`, `text` and `markdown` formats
 always remove terminal control characters from the document text: C0 controls
 other than tab and newline, DEL, and C1 controls (U+0080 to U+009F). A document
 cannot set the window title, emit hyperlinks or clear the screen through them.

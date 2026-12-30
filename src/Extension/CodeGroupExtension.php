@@ -76,6 +76,8 @@ use Djot\Util\StringUtil;
  */
 class CodeGroupExtension implements ResettableExtensionInterface
 {
+    use FilteredAttributesTrait;
+
     /**
      * Counter for generating unique group IDs
      */
@@ -216,6 +218,7 @@ class CodeGroupExtension implements ResettableExtensionInterface
      */
     protected function renderCodeGroup(Div $wrapper, array $codeBlocks, HtmlRenderer $renderer): string
     {
+        $this->attributeRenderer = $renderer;
         $this->groupCounter++;
         $tracker = $renderer->getHeadingIdTracker();
         $groupId = $tracker->uniqueId($this->idPrefix . '-' . $this->groupCounter);
@@ -381,7 +384,7 @@ class CodeGroupExtension implements ResettableExtensionInterface
         $classes = [$this->wrapperClass];
 
         // Add any additional classes from the original div (except 'code-group')
-        foreach ($wrapper->getClassList() as $class) {
+        foreach ($this->filteredClassList($wrapper) as $class) {
             if ($class !== 'code-group' && !in_array($class, $classes, true)) {
                 $classes[] = $class;
             }
@@ -389,14 +392,6 @@ class CodeGroupExtension implements ResettableExtensionInterface
 
         $attrs = ' class="' . StringUtil::escapeHtml(implode(' ', $classes)) . '"';
 
-        // Copy other attributes (except class)
-        foreach ($wrapper->getAttributes() as $name => $value) {
-            if ($name === 'class') {
-                continue;
-            }
-            $attrs .= ' ' . StringUtil::escapeHtml((string)$name) . '="' . StringUtil::escapeHtml((string)$value) . '"';
-        }
-
-        return $attrs;
+        return $attrs . $this->filteredAttributes($wrapper, ['class']);
     }
 }

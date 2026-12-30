@@ -54,6 +54,16 @@ abstract class Node
         return $this->children;
     }
 
+    /**
+     * The nodes a tree walk has to visit below this one: the children and content kept elsewhere, such as a table caption.
+     *
+     * @return array<\Djot\Node\Node>
+     */
+    public function getNestedNodes(): array
+    {
+        return $this->children;
+    }
+
     public function getParent(): ?Node
     {
         return $this->parent;
@@ -185,6 +195,19 @@ abstract class Node
                 unset(self::$classMemberships[$this]);
             }
         }
+    }
+
+    /**
+     * Set an attribute and drop the same name in other letter case, which would win over it.
+     */
+    public function setFoldedAttribute(string $name, string $value): void
+    {
+        foreach (array_keys($this->attributes) as $key) {
+            if ((string)$key !== $name && strtolower((string)$key) === $name) {
+                $this->removeAttribute((string)$key);
+            }
+        }
+        $this->setAttribute($name, $value);
     }
 
     public function getAttribute(string $key): ?string

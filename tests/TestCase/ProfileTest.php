@@ -6,7 +6,10 @@ namespace Djot\Test\TestCase;
 
 use Djot\DjotConverter;
 use Djot\Exception\ProfileViolationException;
+use Djot\Extension\CodeGroupExtension;
+use Djot\Filter\ProfileFilter;
 use Djot\LinkPolicy;
+use Djot\Node\Block\Table;
 use Djot\NodeType;
 use Djot\Profile;
 use Djot\ProfileViolation;
@@ -1191,5 +1194,96 @@ DJOT;
         $this->assertStringContainsString('Before', $html);
         $this->assertStringContainsString('After', $html);
         $this->assertFalse($converter->hasProfileViolations());
+    }
+
+    public function testProfileAppliesToTableCaption(): void
+    {
+        $djot = "| a |\n^ cap `<b>`{=html} _e_";
+
+        $converter = new DjotConverter(profile: Profile::article());
+        $this->assertStringContainsString('<caption>cap &lt;b&gt; <em>e</em></caption>', $converter->convert($djot));
+        $this->assertSame('raw_inline', $converter->getProfileViolations()[0]->nodeType);
+
+        $converter = new DjotConverter(profile: Profile::article()->onDisallowed(Profile::ACTION_STRIP));
+        $this->assertStringNotContainsString('<b>', $converter->convert($djot));
+        $this->assertStringNotContainsString('<caption>', $converter->convert("| a |\n^ `<b>`{=html}"));
+
+        $converter = new DjotConverter(profile: Profile::article()->denyBlock(['caption']));
+        $this->assertStringContainsString('<caption>cap  &lt;b&gt;   e</caption>', $converter->convert($djot));
+
+        $converter = new DjotConverter(profile: Profile::comment());
+        $this->assertStringContainsString('cap', $converter->convert($djot));
+    }
+
+    public function testCaptionKeepsItsTableWhenFilteringThrows(): void
+    {
+        $document = (new DjotConverter())->parse("| a |\n^ x `<b>`{=html}");
+        $table = $document->getChildren()[0];
+        $this->assertInstanceOf(Table::class, $table);
+
+        foreach ([Profile::article(), Profile::article()->denyBlock(['caption'])] as $profile) {
+            try {
+                (new ProfileFilter())->filter($document, $profile->onDisallowed(Profile::ACTION_ERROR));
+                $this->fail('No exception');
+            } catch (ProfileViolationException) {
+                $this->assertSame($table, $table->getCaption()?->getParent());
+            }
+        }
+    }
+
+    public function testFilteredCaptionBelongsToItsTable(): void
+    {
+        $profiles = [Profile::full(), Profile::article(), Profile::full()->denyBlock(['caption'])];
+        foreach ($profiles as $profile) {
+            $document = (new ProfileFilter())->filter((new DjotConverter())->parse("| a |\n^ cap _e_"), $profile);
+            $table = $document->getChildren()[0];
+            $this->assertInstanceOf(Table::class, $table);
+            $this->assertSame($table, $table->getCaption()?->getParent());
+        }
+    }
+
+    public function testRoundTripSourceFollowsTheProfile(): void
+    {
+        $djot = "::: code-group\n*b* `<b>`{=html}\n\n```php\nx\n```\n:::";
+
+        $converter = new DjotConverter(profile: Profile::article()->denyInline(['strong']));
+        $converter->getHtmlRenderer()->setRoundTripMode(true);
+        $converter->addExtension(new CodeGroupExtension());
+        $html = $converter->convert($djot);
+
+        $this->assertStringNotContainsString('{=html}', $html);
+        $this->assertStringNotContainsString('*b*', $html);
+
+        $converter = new DjotConverter(profile: Profile::full());
+        $converter->getHtmlRenderer()->setRoundTripMode(true);
+        $converter->addExtension(new CodeGroupExtension());
+        $this->assertStringContainsString("*b* `&lt;b&gt;`{=html}\n", $converter->convert($djot));
+    }
+
+    public function testRoundTripOutputHasNoDefinitionsOfDeniedAbbreviations(): void
+    {
+        $djot = "ABC\n\n*[ABC]: Long";
+
+        foreach ([true, false] as $allowed) {
+            $profile = $allowed ? Profile::article() : Profile::article()->denyInline(['abbreviation']);
+            $converter = new DjotConverter(profile: $profile, roundTripMode: true);
+            $this->assertSame($allowed, str_contains($converter->convert($djot), 'Long'));
+        }
+    }
+
+    public function testLinkPolicyAppliesToTableCaption(): void
+    {
+        $djot = "| a |\n^ [x](https://example.org) ![i](https://example.org/i)";
+
+        $converter = new DjotConverter(profile: Profile::full()->setLinkPolicy(LinkPolicy::internalOnly()));
+        $this->assertStringContainsString('<caption>x [img: i]</caption>', $converter->convert($djot));
+        $this->assertCount(2, $converter->getProfileViolations());
+
+        $policy = LinkPolicy::unrestricted()->setRelAttributes(['nofollow']);
+        $converter = new DjotConverter(profile: Profile::full()->setLinkPolicy($policy));
+        $this->assertStringContainsString('<a href="https://example.org" rel="nofollow">x</a>', $converter->convert($djot));
+
+        $this->expectException(ProfileViolationException::class);
+        (new DjotConverter(profile: Profile::article()->onDisallowed(Profile::ACTION_ERROR)))->convert("| a |\n^ `<b>`{=html}");
     }
 }

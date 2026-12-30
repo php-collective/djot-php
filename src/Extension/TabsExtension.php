@@ -180,6 +180,8 @@ use Djot\Util\StringUtil;
  */
 class TabsExtension implements ResettableExtensionInterface
 {
+    use FilteredAttributesTrait;
+
     /**
      * Output mode: 'css' for CSS-only, 'aria' for ARIA with JS
      *
@@ -276,7 +278,7 @@ class TabsExtension implements ResettableExtensionInterface
 
             $label = $this->extractLabel($child);
             $selected = $child->hasAttribute('selected');
-            $id = $child->hasAttribute('id') ? (string)$child->getAttribute('id') : null;
+            $id = $child->hasAttribute('id') && $renderer->isAttributeAllowed('id') ? (string)$child->getAttribute('id') : null;
 
             // Render the tab content using the renderer directly
             $content = $this->renderTabContent($child, $renderer);
@@ -372,6 +374,7 @@ class TabsExtension implements ResettableExtensionInterface
      */
     protected function renderCssTabs(Div $wrapper, array $tabs, HtmlRenderer $renderer): string
     {
+        $this->attributeRenderer = $renderer;
         $this->tabSetCounter++;
         $tracker = $renderer->getHeadingIdTracker();
         $setId = $tracker->uniqueId($this->idPrefix . '-' . $this->tabSetCounter);
@@ -424,6 +427,7 @@ class TabsExtension implements ResettableExtensionInterface
      */
     protected function renderAriaTabs(Div $wrapper, array $tabs, HtmlRenderer $renderer): string
     {
+        $this->attributeRenderer = $renderer;
         $this->tabSetCounter++;
         $tracker = $renderer->getHeadingIdTracker();
         $setId = $tracker->uniqueId($this->idPrefix . '-' . $this->tabSetCounter);
@@ -489,7 +493,7 @@ class TabsExtension implements ResettableExtensionInterface
         $classes = [$this->wrapperClass];
 
         // Add any additional classes from the original div (except 'tabs')
-        foreach ($wrapper->getClassList() as $class) {
+        foreach ($this->filteredClassList($wrapper) as $class) {
             if ($class !== 'tabs' && !in_array($class, $classes, true)) {
                 $classes[] = $class;
             }
@@ -501,15 +505,7 @@ class TabsExtension implements ResettableExtensionInterface
             $attrs .= ' role="' . $role . '"';
         }
 
-        // Copy other attributes (except class)
-        foreach ($wrapper->getAttributes() as $name => $value) {
-            if ($name === 'class') {
-                continue;
-            }
-            $attrs .= ' ' . StringUtil::escapeHtml((string)$name) . '="' . StringUtil::escapeHtml((string)$value) . '"';
-        }
-
-        return $attrs;
+        return $attrs . $this->filteredAttributes($wrapper, ['class']);
     }
 
     /**
