@@ -58,6 +58,15 @@ class HtmlToDjotStructureTest extends TestCase
             'noncharacter in a tag' => ["<p title=\"x\u{FFFF}y\">b</p><p>c</p>", "{title=xy}\nb\n\nc", '<p title="xy">b</p><p>c</p>'],
             'empty element in a definition list' => ['<dl><dt>a</dt><dd>b</dd><p></p><dt>c</dt><dd>d</dd></dl>', ": a\n\n  b\n\n: c\n\n  d", '<dl><dt>a</dt><dd><p>b</p></dd><dt>c</dt><dd><p>d</p></dd></dl>'],
             'declared charset' => ["<meta charset=\"iso-8859-1\"><p>\xE9</p>", "\u{E9}", "<p>\u{E9}</p>"],
+            'declared charset in http-equiv' => [
+                "<meta http-equiv=\"Content-Type\" content=\"text/html; charset=windows-1252\"><p>\x80 \xE9</p>",
+                "\u{20AC} \u{E9}",
+                "<p>\u{20AC} \u{E9}</p>",
+            ],
+            'declared multibyte charset' => ["<meta charset=\"shift_jis\"><p>\x82\xA0</p>", "\u{3042}", "<p>\u{3042}</p>"],
+            'declared 7-bit charset' => ["<meta charset=\"iso-2022-jp\"><p>\x1B\$B\$\"\x1B(B</p>", "\u{3042}", "<p>\u{3042}</p>"],
+            'declared charset of a text in UTF-8' => ["<meta charset=\"iso-8859-1\"><p>\u{E9}</p>", "\u{E9}", "<p>\u{E9}</p>"],
+            'unknown declared charset' => ["<meta charset=\"x-none\"><p>\xE9</p>", "\u{E9}", "<p>\u{E9}</p>"],
             'invalid byte in a tag' => ["<p>\u{E9}</p><p \xE9>b\xE9</p>", "\u{E9}\n\nb\u{E9}", "<p>\u{E9}</p><p>b\u{E9}</p>"],
             'link around blocks in a paragraph' => [
                 '<p><a href="u"><h2>T</h2><p>x</p></a></p>',

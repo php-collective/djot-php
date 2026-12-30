@@ -228,8 +228,8 @@ class HtmlToDjot
     protected function cleanInput(string $html): string
     {
         $html = str_replace(["\0", "\u{FFFE}", "\u{FFFF}"], '', $html);
-        // libxml decodes the charset of a `<meta>` itself.
-        if (preg_match('//u', $html) !== 1 && preg_match('/<meta\s[^>]*?charset\s*+=\s*+["\']?+(?!utf-?8)[a-z]/i', $html) !== 1) {
+        $html = $this->decodeDeclaredCharset($html);
+        if (preg_match('//u', $html) !== 1) {
             // Read invalid bytes as ISO-8859-1, as libxml does in text.
             $html = (string)preg_replace_callback(
                 '/(?:[\x00-\x7F]++|[\xC2-\xDF][\x80-\xBF]|\xE0[\xA0-\xBF][\x80-\xBF]|[\xE1-\xEC\xEE\xEF][\x80-\xBF]{2}|\xED[\x80-\x9F][\x80-\xBF]'
@@ -253,6 +253,25 @@ class HtmlToDjot
             },
             $html,
         ) ?? $html;
+    }
+
+    /**
+     * Read the charset of a `<meta>` here, since libxml follows it only before 2.14.
+     */
+    protected function decodeDeclaredCharset(string $html): string
+    {
+        $pattern = '/(<meta\s[^<>]*?charset\s*+=\s*+["\']?+)(?!utf-?8\b)([a-z][\w:.-]*+)/i';
+        if (preg_match($pattern, $html, $match) !== 1) {
+            return $html;
+        }
+
+        // Valid UTF-8 is no other charset, except for the 7-bit ones that switch with an escape byte.
+        if (preg_match('//u', $html) !== 1 || str_contains($html, "\x1B")) {
+            $decoded = function_exists('iconv') ? @iconv($match[2], 'UTF-8', $html) : false;
+            $html = $decoded === false ? $html : $decoded;
+        }
+
+        return preg_replace($pattern, '$1utf-8', $html) ?? $html;
     }
 
     /**
