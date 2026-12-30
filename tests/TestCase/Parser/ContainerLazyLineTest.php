@@ -102,6 +102,18 @@ class ContainerLazyLineTest extends TestCase
                 "- a\n  {=b=}",
                 "<ul>\n<li>\na\n<mark>b</mark>\n</li>\n</ul>\n",
             ],
+            'less indented line below a marker-line sublist' => [
+                "- - a\n\n   b\n |t|u|",
+                "<ul>\n<li>\n<ul>\n<li>\n<p>a</p>\n<p>b</p>\n</li>\n</ul>\n<table>\n<tr>\n<td>t</td>\n<td>u</td>\n</tr>\n</table>\n</li>\n</ul>\n",
+            ],
+            'less indented text after a fence in a marker-line sublist' => [
+                "1. - a\n\n    ~~~\n x",
+                "<ol>\n<li>\n<ul>\n<li>\n<p>a</p>\n<pre><code></code></pre>\n</li>\n</ul>\nx\n</li>\n</ol>\n",
+            ],
+            'indented abbreviation definition below a marker-line sublist' => [
+                "1. - a\n\n    b\n *[AB]: x",
+                "<ol>\n<li>\n<ul>\n<li>\n<p>a</p>\n<p>b</p>\n</li>\n</ul>\n</li>\n</ol>\n<p>*[AB]: x</p>\n",
+            ],
         ];
     }
 }

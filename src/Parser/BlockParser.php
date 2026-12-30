@@ -2360,6 +2360,8 @@ class BlockParser
         $i = $start;
         $count = count($lines);
         $lastItemHadBlankAfter = false;
+        // Set when a sublist on the marker line took the blank lines before the current line.
+        $leftSublist = false;
         $firstItem = true; // Track first item to use listInfo directly
         // An item's blocks are parsed in one piece when the item ends, so a
         // container its first block opens (a definition, a note) keeps the
@@ -2396,10 +2398,11 @@ class BlockParser
             }
 
             // Check for indented continuation (after blank line = nested content)
-            if ($lastItemHadBlankAfter && $currentIndent > $baseIndent) {
+            if (($lastItemHadBlankAfter || $leftSublist) && $currentIndent > $baseIndent) {
                 // Content after blank line with indentation belongs to previous item
                 if ($bodyItem !== null) {
-                    $bodyBlankLine = $this->sourceLineFor($lineMap, $i - 1);
+                    $bodyBlankLine = $leftSublist ? -1 : $this->sourceLineFor($lineMap, $i - 1);
+                    $leftSublist = false;
                     // Collect all indented content at this new level
                     $subLines = [];
                     $subLineMap = [];
@@ -2548,6 +2551,7 @@ class BlockParser
             $itemLineMap = [$listItemSourceLine];
             $i++;
             $lastItemHadBlankAfter = false;
+            $leftSublist = false;
             $hasNonMarkerContinuation = false;
 
             /** @var string $markerAttrs */
@@ -2768,6 +2772,9 @@ class BlockParser
                     $i = $consumedThrough;
                     $hasNonMarkerContinuation = true;
                     $markerLineSublistParsed = true;
+                    // An abbreviation definition would open here, while its indentation keeps it text outside.
+                    $leftSublist = $i < $count && !IndentationHelper::isBlankLine($lines[$i])
+                        && !str_starts_with(ltrim($lines[$i], " \t"), '*[');
                 }
             }
 
