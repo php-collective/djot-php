@@ -1688,7 +1688,7 @@ class BlockParser
         $indentLen = strlen($fenceInfo['indent']);
         if (
             preg_match('/\s/', $info) === 1
-            && !(preg_match('/^(?:[^\s\[]+\s*)?\[[^\]]+\]$/', $info) === 1
+            && !(preg_match(FencedBlockParser::SPACED_INFO, $info) === 1
                 && isset($lines[$start + 1]))
         ) {
             return null;

@@ -25,6 +25,14 @@ class FencedBlockParser
     protected const WHITESPACE = " \t\n\r\v\f";
 
     /**
+     * The info strings with spaces that open a code block: a language with line numbers (`#`, `#=5`),
+     * a `[label]`, or both. djot.js allows no spaces.
+     *
+     * @var string
+     */
+    public const SPACED_INFO = '/^(?:(?:[^\s\[]+\s*)?\[[^\]]+\]|[^\s\[]+\s+#(?:=\d+)?(?:\s*\[[^\]]+\])?)$/';
+
+    /**
      * Check if a line opens a code block fence.
      *
      * @param string $line The line to check
@@ -54,7 +62,7 @@ class FencedBlockParser
         }
         if (
             preg_match('/\s/', $info) === 1
-            && preg_match('/^(?:[^\s\[]+\s*)?\[[^\]]+\]$/', $info) !== 1
+            && preg_match(self::SPACED_INFO, $info) !== 1
         ) {
             return null;
         }

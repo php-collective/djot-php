@@ -627,6 +627,26 @@ This is expanded by default.
 
 ---
 
+### Line Numbers and Labels in Code Block Headers
+
+**Status:** Implemented in djot-php
+
+A code block header can have more than the language:
+
+| Header | Meaning |
+|--------|---------|
+| ```` ``` php # ```` | line numbers |
+| ```` ``` php #=5 ```` | line numbers, starting at 5 |
+| ```` ``` php [config.php] ```` | label, for example a file name |
+| ```` ``` php # [config.php] ```` | both |
+
+The parser keeps the whole header as the language of the `CodeBlock` node. Your highlighter decides
+what to do with it. [CodeGroupExtension](/extensions/#codegroupextension) uses the label for its tabs.
+
+With any other text after the language, the line does not open a code block. djot.js accepts only the language.
+
+---
+
 ### Fenced Comment Blocks
 
 **Related:** [jgm/djot#67](https://github.com/jgm/djot/issues/67)
