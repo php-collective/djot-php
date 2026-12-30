@@ -27,7 +27,7 @@ use JsonException;
  * This extension only parses and semantically marks citation groups. Proper
  * bibliography processing remains the responsibility of an external engine.
  */
-class CitationsExtension implements ExtensionInterface, BeforeRenderExtensionInterface
+class CitationsExtension implements BeforeParseExtensionInterface, BeforeRenderExtensionInterface
 {
     protected ?InlineParser $inlineParser = null;
 
@@ -61,6 +61,11 @@ class CitationsExtension implements ExtensionInterface, BeforeRenderExtensionInt
         );
     }
 
+    public function beforeParse(): void
+    {
+        $this->nextCitationId = 1;
+    }
+
     public function beforeRender(Document $document): Document
     {
         if ($this->resolver === null) {
@@ -73,6 +78,11 @@ class CitationsExtension implements ExtensionInterface, BeforeRenderExtensionInt
         $this->collectCitationSpans($document, $spans, $groups);
         if ($groups === []) {
             return $document;
+        }
+
+        // Citations in resolved text must not reuse an id of the document, which may not be the last one parsed.
+        foreach (array_keys($groups) as $id) {
+            $this->nextCitationId = max($this->nextCitationId, (int)substr($id, strlen('citation-')) + 1);
         }
 
         $resolvedById = $resolver(array_values($groups), $document);
@@ -169,7 +179,7 @@ class CitationsExtension implements ExtensionInterface, BeforeRenderExtensionInt
      */
     protected function collectCitationSpans(Node $node, array &$spans, array &$groups): void
     {
-        foreach ($node->getChildren() as $child) {
+        foreach ($node->getNestedNodes() as $child) {
             if ($child instanceof Span && $child->hasAttribute('data-citation-items')) {
                 $spans[] = $child;
                 $group = $this->decodeCitationGroup($child->getAttribute('data-citation-items'));

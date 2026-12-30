@@ -396,4 +396,24 @@ class MentionsExtensionTest extends TestCase
             $converter->convert('[see @bob and #php](/u)'),
         );
     }
+
+    public function testNoMentionInsideEmailAddress(): void
+    {
+        $converter = new DjotConverter();
+        $converter->addExtension(new MentionsExtension());
+
+        $this->assertSame("<p>me@example.org and me_@example.org</p>\n", $converter->convert('me@example.org and me_@example.org'));
+        $this->assertStringContainsString('(<a href="/users/view/bob"', $converter->convert('(@bob)'));
+    }
+
+    public function testResolverSeesTableCaption(): void
+    {
+        $converter = new DjotConverter();
+        $converter->addExtension(new MentionsExtension(resolver: static fn (SocialLinkResolverInput $input): string => '/u/' . $input->name));
+
+        $this->assertStringContainsString(
+            '<caption>by <a href="/u/bob" data-username="bob" class="mention">@bob</a></caption>',
+            $converter->convert("| A |\n^ by @bob"),
+        );
+    }
 }

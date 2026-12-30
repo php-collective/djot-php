@@ -41,13 +41,6 @@ class ListParser
     ];
 
     /**
-     * Characters used in roman numerals (lowercase)
-     *
-     * @var string
-     */
-    protected const ROMAN_CHARS = 'ivxlcdm';
-
-    /**
      * Parse a list item marker from a line.
      *
      * @param string $line The line to parse
@@ -343,113 +336,6 @@ class ListParser
     }
 
     /**
-     * Disambiguate between roman numeral and alphabetical list styles.
-     *
-     * For single-letter markers that could be either roman (i, v, x, l, c, d, m)
-     * or alphabetical, looks ahead at subsequent items to determine the style.
-     *
-     * @param array<string, mixed> $listInfo The parsed list info with ambiguous flag
-     * @param array<string> $lines All lines being parsed
-     * @param int $start Starting line index
-     *
-     * @return array<string, mixed> Updated list info with resolved style
-     */
-    public function disambiguateListStyle(array $listInfo, array $lines, int $start): array
-    {
-        $marker = $listInfo['marker'];
-        $firstMarkerLetter = null;
-        $firstIsLower = null;
-
-        // Extract the letter from the first marker for comparison
-        if (preg_match('/^([ivxlcdmIVXLCDM])/', $lines[$start], $m)) {
-            $firstMarkerLetter = strtolower($m[1]);
-            $firstIsLower = ctype_lower($m[1]);
-        } elseif (preg_match('/^\(([ivxlcdmIVXLCDM])\)/', $lines[$start], $m)) {
-            $firstMarkerLetter = strtolower($m[1]);
-            $firstIsLower = ctype_lower($m[1]);
-        }
-
-        $hasMultiCharRoman = false;
-        $hasNonRomanLetter = false;
-        $allSameLetter = true;
-        $lineCount = count($lines);
-
-        // Look ahead at subsequent items
-        for ($i = $start + 1; $i < $lineCount; $i++) {
-            $line = $lines[$i];
-
-            // Stop at blank lines or non-list content
-            if (trim($line) === '') {
-                continue;
-            }
-
-            // Check if this line is a list item with the same marker type
-            $itemInfo = $this->parseListItemMarker($line);
-            if ($itemInfo === null || $itemInfo['marker'] !== $marker) {
-                break;
-            }
-
-            // Extract the marker text (preserve original case for comparison)
-            $markerTextRaw = null;
-            if ($marker === '()') {
-                if (preg_match('/^\(([^)]+)\)/', $line, $m)) {
-                    $markerTextRaw = $m[1];
-                }
-            } else {
-                if (preg_match('/^([a-zA-Z]+)[.)]/', $line, $m)) {
-                    $markerTextRaw = $m[1];
-                }
-            }
-
-            if ($markerTextRaw === null) {
-                break;
-            }
-
-            // Check if case matches - different case means different list style
-            $itemIsLower = ctype_lower($markerTextRaw[0]);
-            if ($firstIsLower !== null && $itemIsLower !== $firstIsLower) {
-                break;
-            }
-
-            $markerText = strtolower($markerTextRaw);
-
-            // Check for multi-character roman numerals
-            if (strlen($markerText) > 1 && preg_match('/^[ivxlcdm]+$/', $markerText)) {
-                $hasMultiCharRoman = true;
-
-                break;
-            }
-
-            // Check if it's a letter not used in roman numerals
-            if (strlen($markerText) === 1 && !str_contains(self::ROMAN_CHARS, $markerText)) {
-                $hasNonRomanLetter = true;
-
-                break;
-            }
-
-            // Check if all letters are the same
-            if ($firstMarkerLetter !== null && $markerText !== $firstMarkerLetter) {
-                $allSameLetter = false;
-            }
-        }
-
-        // Decision logic
-        if ($hasMultiCharRoman) {
-            return $listInfo;
-        }
-
-        if ($hasNonRomanLetter) {
-            $listInfo['start'] = $listInfo['alpha_start'];
-            $listInfo['style'] = $listInfo['alpha_style'];
-            unset($listInfo['ambiguous'], $listInfo['alpha_start'], $listInfo['alpha_style']);
-
-            return $listInfo;
-        }
-
-        return $listInfo;
-    }
-
-    /**
      * Convert roman numeral string to integer.
      *
      * @param string $roman Roman numeral string (uppercase)
@@ -545,6 +431,11 @@ class ListParser
         }
 
         if ($listStyle === $itemStyle) {
+            return true;
+        }
+
+        // The list may still turn alphabetic if all its markers so far are ambiguous.
+        if (!empty($listInfo['ambiguous']) && $itemStyle === ($listInfo['alpha_style'] ?? null)) {
             return true;
         }
 

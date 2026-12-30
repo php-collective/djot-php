@@ -1090,7 +1090,7 @@ final class BorrowedHtmlLayout
 
     private function escape(string $text): string
     {
-        $escaped = htmlspecialchars($text, ENT_NOQUOTES | ENT_HTML5, 'UTF-8');
+        $escaped = htmlspecialchars($text, ENT_NOQUOTES | ENT_SUBSTITUTE | ENT_HTML5, 'UTF-8');
 
         return str_replace([StringUtil::NBSP_PLACEHOLDER, "\u{00A0}"], '&nbsp;', $escaped);
     }

@@ -365,6 +365,8 @@ class InlineParser
      */
     private array $singleQuoteOpeners = [];
 
+    private bool $inLink = false;
+
     protected int $lastQuoteEnd = -1;
 
     protected string $lastQuoteContext = '';
@@ -382,6 +384,9 @@ class InlineParser
      * Example - @mentions:
      * ```php
      * $parser->addInlinePattern('/@([a-zA-Z0-9_]+)/', function($match, $groups, $parser) {
+     *     if ($parser->isInsideLink()) {
+     *         return new Text($match);
+     *     }
      *     $link = new Link('https://example.com/users/' . $groups[1]);
      *     $link->appendChild(new Text('@' . $groups[1]));
      *     return $link;
@@ -622,9 +627,12 @@ class InlineParser
         $this->inlineDepth++;
         $previousOrigin = $this->textOrigin;
         $this->textOrigin = $origin;
+        $outerInLink = $this->inLink;
+        $this->inLink = $outerInLink || $parent instanceof Link;
         try {
             $this->parseInlinesImpl($parent, $text);
         } finally {
+            $this->inLink = $outerInLink;
             $this->textOrigin = $previousOrigin;
             $this->colonQuoteText = $outerColonQuoteText;
             $this->colonQuoteEdges = $outerColonQuoteEdges;
@@ -680,6 +688,16 @@ class InlineParser
     public function isParsing(): bool
     {
         return $this->inlineDepth > 0;
+    }
+
+    /**
+     * Whether the text being parsed is the text of a link.
+     *
+     * A custom pattern that creates links should return a `Text` node then, because HTML links cannot nest.
+     */
+    public function isInsideLink(): bool
+    {
+        return $this->inLink;
     }
 
     /**
@@ -1213,6 +1231,8 @@ class InlineParser
     {
         if ($this->cachedAbbreviations !== $abbreviations) {
             $keys = array_map(static fn (string|int $key): string => (string)$key, array_keys($abbreviations));
+            // Invalid UTF-8 can match nothing in the /u patterns below and would break them.
+            $keys = array_values(array_filter($keys, static fn (string $key): bool => preg_match('//u', $key) === 1));
             $this->wordAbbreviations = $this::class === self::class;
             foreach ($keys as $key) {
                 if (preg_match('/^[A-Za-z0-9]+$/D', $key) !== 1) {
@@ -1222,7 +1242,7 @@ class InlineParser
                 }
             }
             $this->abbreviationMatcher = null;
-            $this->abbreviationPatternValid = true;
+            $this->abbreviationPatternValid = $keys !== [];
             if (!$this->wordAbbreviations) {
                 usort($keys, static fn (string $a, string $b): int => strlen($b) - strlen($a));
                 $escaped = array_map(static fn (string $key): string => preg_quote($key, '/'), $keys);
@@ -1232,15 +1252,7 @@ class InlineParser
                     && @preg_match($this->abbreviationPattern, '') === false
                 ) {
                     $this->abbreviationPatternValid = false;
-                    $validKeys = !in_array('', $keys, true);
-                    foreach ($keys as $key) {
-                        if (preg_match('//u', $key) !== 1) {
-                            $validKeys = false;
-
-                            break;
-                        }
-                    }
-                    if ($validKeys) {
+                    if (!in_array('', $keys, true)) {
                         try {
                             $this->abbreviationMatcher = new AbbreviationMatcher($keys);
                         } catch (LengthException) {
@@ -1311,9 +1323,9 @@ class InlineParser
         }
 
         foreach ($this->customPatterns as $pattern => $callback) {
-            // Cache the anchored pattern (use \G to match at offset position)
             if (!isset($this->anchoredPatternCache[$pattern])) {
-                $this->anchoredPatternCache[$pattern] = '/\G' . substr($pattern, 1, -1) . '/';
+                // Without NO_START_OPT the JIT searches the rest of the text for a required character at every position.
+                $this->anchoredPatternCache[$pattern] = '/(*NO_START_OPT)' . substr($pattern, 1, -1) . '/A';
             }
 
             // Use offset parameter to avoid substr() allocation
@@ -1627,7 +1639,9 @@ class InlineParser
                 }
 
                 $refDef = $this->blockParser->getReference($ref);
-                if ($refDef !== null) {
+                $location = $this->warningLocation($pos, substr($text, $pos, $refEnd - $pos + 1));
+                $expands = $refDef !== null && $this->blockParser->mayExpandReference($refDef, $ref, $location['line'], $location['column'], true);
+                if ($refDef !== null && $expands) {
                     // Track reference usage for validation
                     $this->blockParser->markReferenceUsed($ref, $this->currentLine);
 
@@ -1638,7 +1652,6 @@ class InlineParser
 
                     // Track anchor links for validation
                     if (preg_match('/^#(.+)$/', $refDef->url, $anchorMatch)) {
-                        $location = $this->warningLocation($pos, substr($text, $pos, $refEnd - $pos + 1));
                         $this->blockParser->trackAnchorLink($anchorMatch[1], $location['line'], $location['column']);
                     }
 
@@ -1665,8 +1678,9 @@ class InlineParser
                 }
 
                 // Reference not found - create link without href (null) and warn
-                $location = $this->warningLocation($pos, substr($text, $pos, $refEnd - $pos + 1));
-                $this->blockParser->addUndefinedReferenceWarning($ref, $location['line'], $location['column'], true);
+                if ($refDef === null) {
+                    $this->blockParser->addUndefinedReferenceWarning($ref, $location['line'], $location['column'], true);
+                }
 
                 $link = new Link(null);
                 // Store reference info for round-trip support
@@ -1897,6 +1911,12 @@ class InlineParser
                 if ($char === '`') {
                     $end = $this->findVerbatimEnd($text, $i);
                     if ($end !== null) {
+                        // A raw format is no opener of a highlight.
+                        if (($text[$i - 1] ?? '') !== '$' && preg_match('/\G\{=[a-zA-Z0-9-]+\}/', $text, $format, 0, $end) === 1) {
+                            $i = $end + strlen($format[0]) - 1;
+
+                            continue;
+                        }
                         $attributesEnd = $this->attachedAttributesEnd($text, $end);
                         $delimiterCount += $attributesEnd > $end ? 1 : 0;
                         $i = $attributesEnd - 1;

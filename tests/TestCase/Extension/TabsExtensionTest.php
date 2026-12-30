@@ -4,11 +4,40 @@ declare(strict_types=1);
 
 namespace Djot\Test\TestCase\Extension;
 
+use Djot\Converter\HtmlToDjot;
 use Djot\DjotConverter;
+use Djot\Event\RenderEvent;
+use Djot\Extension\AdmonitionExtension;
+use Djot\Extension\AsciiHeadingIdsExtension;
+use Djot\Extension\AutolinkExtension;
+use Djot\Extension\CitationsExtension;
+use Djot\Extension\CodeGroupExtension;
+use Djot\Extension\DefaultAttributesExtension;
+use Djot\Extension\ExternalLinksExtension;
+use Djot\Extension\FigureGroupExtension;
+use Djot\Extension\FrontmatterExtension;
+use Djot\Extension\HeadingLevelShiftExtension;
+use Djot\Extension\HeadingPermalinksExtension;
+use Djot\Extension\HeadingReferenceExtension;
+use Djot\Extension\InlineFootnotesExtension;
+use Djot\Extension\LineBlockDivExtension;
+use Djot\Extension\MentionsExtension;
+use Djot\Extension\MermaidExtension;
+use Djot\Extension\SemanticSpanExtension;
+use Djot\Extension\SmartQuotesExtension;
 use Djot\Extension\TableOfContentsExtension;
 use Djot\Extension\TabsExtension;
+use Djot\Node\Block\Heading;
+use Djot\Node\Document;
+use Djot\Node\Node;
+use Djot\Profile;
 use Djot\Renderer\HtmlRenderer;
+use Djot\SafeMode;
+use Djot\Transform\TransformerInterface;
+use Djot\Util\DivSource;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
+use WeakReference;
 
 class TabsExtensionTest extends TestCase
 {
@@ -655,11 +684,10 @@ DJOT;
 
         $html = $converter->convert($djot);
 
-        // Should only process tab divs, ignore other content
         $this->assertStringContainsString('>Tab 1</label>', $html);
         $this->assertStringContainsString('>Tab 2</label>', $html);
-        // Non-tab content should be ignored
-        $this->assertStringNotContainsString('intro text', $html);
+        $this->assertStringContainsString('intro text', $html);
+        $this->assertStringContainsString('A paragraph between tabs.', $html);
     }
 
     public function testClassMergingWithAttributes(): void
@@ -942,5 +970,523 @@ DJOT;
         $this->assertStringContainsString('data-djot-src="', $html);
         // The reconstructed djot should contain the table
         $this->assertStringContainsString('| Header 1 | Header 2 |', $html);
+    }
+
+    public function testContentBesideTheTabsIsKept(): void
+    {
+        $djot = ":::: tabs\nIntro\n\n::: tab\n### A\n\na\n:::\n\nBetween\n\n::: tab\n### B\n\nb\n:::\n\nAfter\n::::";
+
+        $converter = new DjotConverter();
+        $converter->addExtension(new TabsExtension());
+        $html = $converter->convert($djot);
+        $this->assertStringStartsWith("<div class=\"tabs\">\n<p>Intro</p>\n<input", $html);
+        $this->assertStringEndsWith("<p>b</p>\n</div>\n<p>Between</p>\n<p>After</p>\n</div>\n", $html);
+
+        $converter = new DjotConverter();
+        $converter->addExtension(new TabsExtension(mode: TabsExtension::MODE_ARIA));
+        $html = $converter->convert($djot);
+        $this->assertStringStartsWith("<div class=\"tabs\" role=\"tablist\">\n<p>Intro</p>\n<button", $html);
+        $this->assertStringEndsWith("<p>b</p>\n</div>\n<p>Between</p>\n<p>After</p>\n</div>\n", $html);
+    }
+
+    public function testRoundTripKeepsContentBesideTheTabs(): void
+    {
+        $converter = new DjotConverter();
+        $converter->getHtmlRenderer()->setRoundTripMode(true);
+        $converter->addExtension(new TabsExtension());
+
+        $html = $converter->convert(":::: tabs\nIntro\n\n::: tab\n### A\n\na\n:::\n\nAfter\n::::");
+        $djot = (new HtmlToDjot(trustedRoundTrip: true))->convert($html);
+
+        $this->assertSame(":::: tabs\nIntro\n\n::: tab\n### A\n\na\n:::\n\nAfter\n::::\n", $djot);
+    }
+
+    public function testRoundTripKeepsLabelHeadingBelowText(): void
+    {
+        $converter = new DjotConverter();
+        $converter->getHtmlRenderer()->setRoundTripMode(true);
+        $converter->addExtension(new TabsExtension());
+
+        $html = $converter->convert(":::: tabs\n::: tab\ntext\n\n### Title\n:::\n::::");
+
+        $this->assertStringContainsString('### Title', (new HtmlToDjot(trustedRoundTrip: true))->convert($html));
+    }
+
+    public function testLabelKeepsCodeAndMath(): void
+    {
+        $converter = new DjotConverter();
+        $converter->addExtension(new TabsExtension());
+
+        $html = $converter->convert(":::: tabs\n::: tab\n### Use `npm` $`x` :a: ![i](u) \\*now\n\ntext\n:::\n::::");
+
+        $this->assertStringContainsString('>Use npm x :a: i *now</label>', $html);
+    }
+
+    public function testRoundTripKeepsTableCaption(): void
+    {
+        $converter = new DjotConverter();
+        $converter->getHtmlRenderer()->setRoundTripMode(true);
+        $converter->addExtension(new TabsExtension());
+
+        $html = $converter->convert(":::: tabs\n::: tab\n### A\n\n| a |\n|---|\n| b |\n^ Cap *c*\n:::\n::::");
+
+        $this->assertStringContainsString("| b |\n^ Cap *c*\n", (new HtmlToDjot(trustedRoundTrip: true))->convert($html));
+    }
+
+    public function testLeftoverCloserAddsNoEmptyDiv(): void
+    {
+        $converter = new DjotConverter();
+        $converter->addExtension(new TabsExtension());
+
+        $html = $converter->convert(":::: tabs\n::: tab\n### A\n::: b\nx\n:::\n:::\n::::");
+
+        $this->assertStringContainsString("<div class=\"b\">\n<p>x</p>\n</div>", $html);
+        $this->assertStringNotContainsString('<div>', $html);
+    }
+
+    public function testRoundTripCountsHeadingsOnce(): void
+    {
+        $toc = new TableOfContentsExtension();
+        $converter = new DjotConverter();
+        $converter->getHtmlRenderer()->setRoundTripMode(true);
+        $converter->addExtension($toc);
+        $converter->addExtension(new TabsExtension());
+        $converter->addExtension(new HeadingReferenceExtension());
+
+        $html = $converter->convert(":::: tabs\n# Intro\n\n[[Intro]]\n\n::: tab\n### A\n\n## In\n\n[[In]]\n:::\n::::");
+
+        $this->assertSame(['Intro', 'In'], array_column($toc->getToc(), 'text'));
+        $this->assertStringContainsString('<a href="#Intro" class="heading-ref"', $html);
+        $this->assertStringContainsString('<a href="#In" class="heading-ref"', $html);
+    }
+
+    public function testRoundTripKeepsMarkupOfTheLabel(): void
+    {
+        $label = '### Run `*literal*` *b* a\\*b\\* [l](u)';
+        $converter = new DjotConverter();
+        $converter->getHtmlRenderer()->setRoundTripMode(true);
+        $converter->addExtension(new TabsExtension());
+
+        $html = $converter->convert(":::: tabs\n::: tab\n$label\n\nx\n:::\n::::");
+        $djot = (new HtmlToDjot(trustedRoundTrip: true))->convert($html);
+
+        $this->assertStringContainsString('class="tabs-label">Run *literal* b a*b* l</label>', $html);
+        $this->assertStringContainsString($label . "\n", $djot);
+        $this->assertSame($html, $converter->convert($djot));
+    }
+
+    public function testRoundTripFencesAreLongerThanTheOnesInside(): void
+    {
+        $converter = new DjotConverter();
+        $converter->getHtmlRenderer()->setRoundTripMode(true);
+        $converter->addExtension(new TabsExtension());
+
+        $html = $converter->convert("::::: tabs\n:::: tab\n### A\n\n::: note\nn\n:::\n\ny\n::::\n\n:::: tab\n### B\n\nz\n::::\n:::::");
+        $this->assertSame(2, substr_count($html, 'tabs-panel'));
+
+        $this->assertSame($html, $converter->convert((new HtmlToDjot(trustedRoundTrip: true))->convert($html)));
+    }
+
+    /**
+     * @return array<string, array{string, string}>
+     */
+    public static function roundTripLabelProvider(): array
+    {
+        $end = "\n\nx[^b] [y][d]\n:::\n::::\n\n[^a]: A\n\n[^b]: B\n\n[d]: https://example.com";
+        // Without the last fence the source is rebuilt.
+        $open = "\n\nx[^b]\n:::\n\n[^a]: A\n\n[^b]: B";
+
+        return [
+            'footnote' => ['### Label[^a]' . $end, 'Label'],
+            'footnote, rebuilt' => ['### Label[^a]' . $open, 'Label'],
+            'reference' => ['### [Docs][d]' . $end, 'Docs'],
+            'math' => ['### Run $`x^2`' . $end, 'Run x^2'],
+            'math, rebuilt' => ['### Run $`x^2`' . $open, 'Run x^2'],
+            'kept markup, rebuilt' => ['### _a_ *b* `c*` [d](u)' . $open, 'a b c* d'],
+            'plain text, rebuilt' => ['### {=h=} \\*x\\* :s: a:b -- "q"... \\-\\-' . $open, "h *x* :s: a:b \u{2013} \u{201C}q\u{201D}\u{2026} --"],
+        ];
+    }
+
+    #[DataProvider('roundTripLabelProvider')]
+    public function testRoundTripModeDoesNotChangeThePage(string $tab, string $label): void
+    {
+        $page = static function (string $djot, bool $roundTrip, string $mode): string {
+            $converter = new DjotConverter(roundTripMode: $roundTrip);
+            $converter->addExtension(new TabsExtension(mode: $mode));
+
+            return $converter->convert($djot);
+        };
+        $visible = static fn (string $html): string => (string)preg_replace('/ data-djot-[a-z-]+="[^"]*"/', '', $html);
+
+        foreach ([TabsExtension::MODE_CSS, TabsExtension::MODE_ARIA] as $mode) {
+            $djot = ":::: tabs\n::: tab\n" . $tab;
+            $plain = $page($djot, false, $mode);
+            $html = $page($djot, true, $mode);
+            $this->assertStringContainsString('>' . $label . '</', $plain);
+            $this->assertSame($plain, $visible($html));
+            $this->assertStringContainsString('href="#fnref1"', $html);
+
+            $back = (new HtmlToDjot(trustedRoundTrip: true))->convert($html);
+            $this->assertSame($plain, $visible($page($back, true, $mode)));
+        }
+    }
+
+    public function testRebuiltSourceKeepsTablesAndDefinitionLists(): void
+    {
+        $converter = new DjotConverter(roundTripMode: true);
+        $converter->addExtension(new TabsExtension());
+
+        $html = $converter->convert(":::: tabs\n::: tab\n### L\n\n: Term\n\n  Desc\n\n| [a][d] | b |\n|:--|--:|\n| c | d |\n^ cap [e][d]\n:::\n::::\n\n[d]: https://example.com");
+        $djot = (new HtmlToDjot(trustedRoundTrip: true))->convert($html);
+
+        $this->assertStringContainsString('<dt>Term</dt>', $html);
+        $this->assertStringContainsString('| [a](https://example.com) |', $djot);
+        $this->assertSame(
+            preg_replace('/ data-djot-[a-z-]+="[^"]*"/', '', $html),
+            preg_replace('/ data-djot-[a-z-]+="[^"]*"/', '', $converter->convert($djot)),
+        );
+    }
+
+    public function testSafeModeKeepsRawHtmlOutOfTheSource(): void
+    {
+        $converter = new DjotConverter(roundTripMode: true, safeMode: true);
+        $converter->addExtension(new TabsExtension());
+
+        $this->assertStringNotContainsString('{=html}', $converter->convert(":::: tabs\n::: tab\n### L\n\n`<b>`{=html}\n:::\n::::"));
+    }
+
+    #[DataProvider('dependentSourceProvider')]
+    public function testSourceIsRebuiltUnlessItHoldsItsDefinitions(string $body, string $outside, string $expected): void
+    {
+        foreach ([[":::: tabs\n::: tab\n### A\n\n", "\n:::\n::::"], ["::: code-group\n", "\n\n```\nx\n```\n:::"]] as [$open, $close]) {
+            $converter = new DjotConverter();
+            $converter->getHtmlRenderer()->setRoundTripMode(true);
+            $converter->addExtension(new TabsExtension());
+            $converter->addExtension(new CodeGroupExtension());
+
+            $html = $converter->convert($open . $body . $close . "\n\n" . $outside);
+            $djot = (new HtmlToDjot(trustedRoundTrip: true))->convert($html);
+
+            $this->assertStringContainsString($expected, $djot);
+            preg_match_all('/<a href="[^"]*"/', $html, $links);
+            preg_match_all('/<a href="[^"]*"/', $converter->convert($djot), $again);
+            $this->assertSame($links[0], $again[0]);
+        }
+    }
+
+    /**
+     * @return array<string, array{string, string, string}>
+     */
+    public static function dependentSourceProvider(): array
+    {
+        return [
+            'definition inside' => ["[a][d]\n\n[d]: /url", '', "[a][d]\n\n[d]: /url"],
+            'collapsed reference' => ["[abc][]\n\n[abc]: /url", '', "[abc][]\n\n[abc]: /url"],
+            'quoted definition' => ["> [a][d]\n>\n> [d]: /url", '', "> [a][d]\n>\n> [d]: /url"],
+            'definition outside' => ['[a][d]', '[d]: /url', '[a](/url)'],
+            'definition in a code example' => ["[a][d]\n\n```\n[d]: /url\n```", '[d]: /url', '[a](/url)'],
+            'later definition outside' => ["[a][d]\n\n[d]: /one", '[d]: /two', '[a](/two)'],
+            'footnote inside' => ["x[^n]\n\n[^n]: [a][d]\n\n[d]: /url", '', "x[^n]\n\n[^n]: [a][d]\n\n[d]: /url"],
+            'footnote inside with a definition outside' => ["x[^n] [b][e]\n\n[e]: /e\n\n[^n]: [a][d]", '[d]: /url', "x[^n] [b](/e)\n"],
+            'abbreviation outside' => ["ABC [a][d]\n\n[d]: /url", '*[ABC]: Alpha', 'ABC [a](/url)'],
+            'reference to a heading' => ["[H][] [b][e]\n\n[e]: /e", '# H', '[H](#H) [b](/e)'],
+        ];
+    }
+
+    public function testFilteredFootnoteStaysOutOfTheSource(): void
+    {
+        foreach (["[^a]: *removed*\n:::\n::::", "[^a]: *removed*\n:::\n::::\n\n[^a]: *x* kept"] as $end) {
+            $converter = new DjotConverter(
+                profile: Profile::full()->denyInline(['strong'])->onDisallowed(Profile::ACTION_STRIP),
+            );
+            $converter->getHtmlRenderer()->setRoundTripMode(true);
+            $converter->addExtension(new TabsExtension());
+
+            $html = $converter->convert(":::: tabs\n::: tab\n### A\n\nx[^a]\n\n" . $end);
+
+            $this->assertStringContainsString('data-djot-src=', $html);
+            $this->assertStringNotContainsString('removed', $html);
+        }
+    }
+
+    public function testUrlPolicyAppliesToRebuiltLabelsAndContent(): void
+    {
+        $converter = new DjotConverter();
+        $converter->getHtmlRenderer()->setRoundTripMode(true)->setSafeMode((new SafeMode())->setAllowedSchemes(['https']));
+        $converter->addExtension(new TabsExtension());
+        $converter->addExtension(new CodeGroupExtension());
+
+        $html = $converter->convert(
+            ":::: tabs\n::: tab\n### [Docs](http://example.org)\n\n[Docs](http://example.org)\n:::\n::::\n\n"
+            . "::: code-group\n[Docs](http://example.org)\n\n```\nx\n```\n\n{onclick=\"x()\"}\n> q\n:::",
+        );
+
+        $this->assertStringContainsString("### [Docs]()\n\n[Docs]()", $html);
+        $this->assertStringContainsString("::: code-group\n[Docs]()", $html);
+        $this->assertStringNotContainsString('http://example.org', $html);
+        $this->assertStringNotContainsString('onclick', $html);
+    }
+
+    public function testDangerousUrlStaysOutOfTheSource(): void
+    {
+        $converter = new DjotConverter();
+        $converter->getHtmlRenderer()->setRoundTripMode(true);
+        $converter->addExtension(new CodeGroupExtension());
+
+        $this->assertStringNotContainsString(
+            'javascript:',
+            $converter->convert("::: code-group\n[a](javascript:x)\n\n```\nx\n```\n:::"),
+        );
+    }
+
+    public function testTransformedDocumentGetsANewSource(): void
+    {
+        $converter = new DjotConverter();
+        $converter->getHtmlRenderer()->setRoundTripMode(true);
+        $converter->addExtension(new CodeGroupExtension());
+        $document = $converter->transform(
+            $converter->parse("::: code-group\nsecret\n\n```\nx\n```\n:::"),
+            new class implements TransformerInterface {
+                public function transform(Document $document): Document
+                {
+                    $group = $document->getChildren()[0];
+                    $group->removeChild($group->getChildren()[0]);
+
+                    return $document;
+                }
+            },
+        );
+
+        $this->assertStringNotContainsString('secret', $converter->render($document));
+    }
+
+    public function testAutolinkWithoutAllowedUrlKeepsItsText(): void
+    {
+        $converter = new DjotConverter();
+        $converter->getHtmlRenderer()->setRoundTripMode(true)->setSafeMode((new SafeMode())->setAllowedSchemes(['https']));
+        $converter->addExtension(new CodeGroupExtension());
+
+        $html = $converter->convert("::: code-group\n<http://example.org> <https://example.org>\n\n```\nx\n```\n:::\n\n<http://example.org>");
+        $djot = (new HtmlToDjot(trustedRoundTrip: true))->convert($html);
+
+        $this->assertStringContainsString("::: code-group\n[http://example.org]() <https://example.org>", $djot);
+        $this->assertStringEndsWith("\n[http://example.org]()\n", $djot);
+    }
+
+    public function testRebuiltSourceHoldsNothingOfOtherExtensions(): void
+    {
+        $content = "## Title\n\n*b* [k]{kbd} [e](https://example.org) [a][out] x[n _e_]{.fn} [[Head]] y[^1]\n\n"
+            . "::: note\n### In\n\np *q*\n:::\n\n- i\n\n| h |\n|---|\n| c |\n^ cap";
+        $djot = "# Head\n\n:::: code-group\n$content\n\n```php\nx\n```\n::::\n\n"
+            . "::::: tabs\n$content\n\n:::: tab\n### L *l*\n\n$content\n::::\n:::::\n\n[out]: /u\n\n[^1]: note *n*";
+        $groups = [new TabsExtension(), new CodeGroupExtension()];
+        $others = [
+            new DefaultAttributesExtension(array_fill_keys(
+                ['strong', 'emphasis', 'heading', 'paragraph', 'link', 'table', 'list', 'list_item', 'span'],
+                ['class' => 'added', 'data-added' => '1'],
+            )),
+            new AdmonitionExtension(),
+            new AsciiHeadingIdsExtension(),
+            new AutolinkExtension(),
+            new CitationsExtension(),
+            new ExternalLinksExtension(),
+            new FigureGroupExtension(),
+            new FrontmatterExtension(),
+            new HeadingLevelShiftExtension(),
+            new HeadingPermalinksExtension(),
+            new InlineFootnotesExtension(),
+            new LineBlockDivExtension(),
+            new MentionsExtension(),
+            new MermaidExtension(),
+            new SemanticSpanExtension(),
+            new SmartQuotesExtension('en'),
+            new TableOfContentsExtension(position: 'top'),
+        ];
+        $sources = static function (string $html): array {
+            preg_match_all('/<div class="(?:tabs|code-group)[^>]*data-djot-src="([^"]*)"/', $html, $matches);
+
+            return $matches[1];
+        };
+
+        $results = [];
+        foreach ([$groups, [...$groups, ...$others], [...$others, ...$groups]] as $extensions) {
+            $converter = new DjotConverter();
+            $converter->getHtmlRenderer()->setRoundTripMode(true);
+            $converter->addExtension(new HeadingReferenceExtension());
+            foreach ($extensions as $extension) {
+                $converter->addExtension($extension);
+            }
+            $document = $converter->parse($djot);
+            $html = $converter->render($document);
+            $page = static fn (string $html): string => (string)preg_replace('/ data-djot-src="[^"]*"/', '', $html);
+            $this->assertSame($page($html), $page($converter->render($document)));
+            $results[] = $sources($html);
+        }
+
+        $this->assertCount(2, $results[0]);
+        $this->assertStringContainsString("## Title\n\n*b* [k]{kbd} [e](https://example.org) [a](/u)", $results[0][0]);
+        $this->assertSame($results[0], $results[1]);
+        $this->assertSame($results[0], $results[2]);
+    }
+
+    public function testPermalinkStaysOutOfTheRebuiltSource(): void
+    {
+        $converter = new DjotConverter();
+        $converter->getHtmlRenderer()->setRoundTripMode(true);
+        $converter->addExtension(new TabsExtension());
+        $converter->addExtension(new CodeGroupExtension());
+        $converter->addExtension(new HeadingPermalinksExtension());
+
+        $html = $converter->convert(
+            "::: code-group\n## Title\n\n[a][out]\n\n```php\nx\n```\n:::\n\n"
+            . ":::: tabs\n::: tab\n### L\n\n## Title\n\n## Title\n\n[a][out]\n:::\n::::\n\n[out]: /u",
+        );
+        $djot = (new HtmlToDjot(trustedRoundTrip: true))->convert($html);
+
+        $this->assertStringContainsString("::: code-group\n## Title\n\n[a](/u)", $djot);
+        $this->assertStringContainsString("### L\n\n## Title\n\n## Title\n\n[a](/u)", $djot);
+        foreach (['Title', 'Title-1', 'Title-2'] as $id) {
+            $this->assertStringContainsString('<h2 id="' . $id . '"', $html);
+            $this->assertStringContainsString('<a href="#' . $id . '" class="permalink"', $html);
+        }
+    }
+
+    public function testHeadingIdAskedForByAnEarlierListenerIsKept(): void
+    {
+        foreach (["::: code-group\n## Title\n\n[a][out]\n\n```php\nx\n```\n:::", ":::: tabs\n::: tab\n### L\n\n## Title\n\n[a][out]\n:::\n::::"] as $group) {
+            $converter = new DjotConverter();
+            $converter->getHtmlRenderer()->setRoundTripMode(true);
+            $converter->on('render.div', function (RenderEvent $event) use ($converter): void {
+                $ask = function (Node $node) use (&$ask, $converter): void {
+                    if ($node instanceof Heading) {
+                        $converter->getHeadingIdTracker()->getIdForHeading($node);
+                    }
+                    array_map($ask, $node->getChildren());
+                };
+                $ask($event->getNode());
+            });
+            $converter->addExtension(new CodeGroupExtension());
+            $converter->addExtension(new TabsExtension());
+
+            $html = $converter->convert($group . "\n\n[Title][]\n\n[out]: /u");
+            $this->assertStringContainsString('<h2 id="Title">', $html);
+            $this->assertStringContainsString('<a href="#Title"', $html);
+        }
+    }
+
+    public function testNestedGroupsAreCopiedOnce(): void
+    {
+        $words = '[a][out] ' . str_repeat('_word_ ', 3000);
+        $codeGroups = $tabs = $end = $tabsEnd = '';
+        for ($depth = 35; $depth > 0; $depth--) {
+            $fence = str_repeat(':', 2 * $depth + 2);
+            $codeGroups .= $fence . " code-group\n```php\nx\n```\n\n";
+            $end = $fence . "\n" . $end;
+            $tabs .= $fence . " tabs\n" . substr($fence, 1) . " tab\n### L\n\n";
+            $tabsEnd = substr($fence, 1) . "\n" . $fence . "\n" . $tabsEnd;
+        }
+        $sources = [
+            str_repeat("```php\nx\n```\n\n", 35) . $words . "\n\n[out]: /u",
+            $codeGroups . $words . "\n\n" . $end . "\n[out]: /u",
+            $tabs . $words . "\n\n" . $tabsEnd . "\n[out]: /u",
+        ];
+
+        $peaks = [];
+        foreach ($sources as $source) {
+            $converter = new DjotConverter();
+            $converter->getHtmlRenderer()->setRoundTripMode(true);
+            $converter->addExtension(new CodeGroupExtension());
+            $converter->addExtension(new TabsExtension());
+            $document = $converter->parse($source);
+            gc_collect_cycles();
+            $before = memory_get_usage();
+            memory_reset_peak_usage();
+            $converter->render($document);
+            $peaks[] = memory_get_peak_usage() - $before;
+        }
+
+        // One deep copy per level needs far more than this.
+        $this->assertLessThan($peaks[0] + 20_000_000, $peaks[1]);
+        $this->assertLessThan($peaks[0] + 20_000_000, $peaks[2]);
+    }
+
+    public function testNestedGroupsKeepTheirSource(): void
+    {
+        $inner = "::: code-group\n``` js\ny\n```\n\n[a](/u) *b* &lt;\n:::";
+        $tabs = ":::: tabs\n::: tab\n### L\n\n- [b](/u)\n:::\n::::";
+        $converter = new DjotConverter();
+        $converter->getHtmlRenderer()->setRoundTripMode(true);
+        $converter->addExtension(new CodeGroupExtension());
+        $converter->addExtension(new TabsExtension());
+        $html = $converter->convert(
+            "::::: code-group\n``` php\nx\n```\n\n" . str_replace(['](/u)', ':::'], ['][out]', '::::'], $inner)
+            . "\n\n> " . str_replace(["\n", '](/u)'], ["\n> ", '][out]'], $tabs) . "\n:::::\n\n[out]: /u",
+        );
+
+        $this->assertSame(
+            ":::: code-group\n``` php\nx\n```\n\n" . $inner . "\n\n> " . str_replace(["\n> \n", "\n"], ["\n>\n", "\n> "], $tabs) . "\n::::\n",
+            preg_replace('/^> *$/m', '> ', (new HtmlToDjot(trustedRoundTrip: true))->convert($html)),
+        );
+    }
+
+    #[DataProvider('enclosingFenceProvider')]
+    public function testFenceIsLongerThanThoseOfNestedGroups(string $djot): void
+    {
+        $convert = static function (string $djot, bool $roundTrip): string {
+            $converter = new DjotConverter();
+            $converter->getHtmlRenderer()->setRoundTripMode($roundTrip);
+            $converter->addExtension(new CodeGroupExtension());
+            $converter->addExtension(new TabsExtension());
+
+            return $converter->convert($djot);
+        };
+        $result = (new HtmlToDjot(trustedRoundTrip: true))->convert($convert($djot, true));
+
+        $this->assertSame($convert($djot, false), $convert($result, false));
+    }
+
+    /**
+     * @return array<string, array{string}>
+     */
+    public static function enclosingFenceProvider(): array
+    {
+        $group = "::: code-group\n```php\nx\n```\n:::";
+        $panel = ":::: tab\n### One\n\n$group\n\nafter [a][out]\n::::";
+        $code = "\n\n```js\ny\n```\n";
+        $deep = "::::: code-group\n:::: note\n$group\n\nafter one [a][out]\n::::\n\nafter two$code:::::";
+
+        return [
+            'code group in tabs in a code group' => [":::::: code-group\n::::: tabs\n$panel\n:::::$code::::::\n\n[out]: /u"],
+            'code group in tabs' => ["::::: tabs\n$panel\n:::::\n\n[out]: /u"],
+            'three deep' => ["::::::: code-group\n:::::: note\n$deep\n\nafter three\n::::::\n\nafter four$code:::::::\n\n[out]: /u"],
+            'three deep in tabs' => ["::::::: tabs\n:::::: tab\n### One\n\n$deep\n\nafter three\n::::::\n:::::::\n\n[out]: /u"],
+        ];
+    }
+
+    public function testRendererOfARebuiltSourceIsFreedAtOnce(): void
+    {
+        $renderer = (new DivSource())->renderer(new HtmlRenderer());
+        $reference = WeakReference::create($renderer);
+        unset($renderer);
+
+        $this->assertNull($reference->get());
+    }
+
+    public function testTabsWithoutPanelAreNotCopied(): void
+    {
+        $peaks = [];
+        foreach (['note', 'tabs'] as $class) {
+            $converter = new DjotConverter();
+            $converter->getHtmlRenderer()->setRoundTripMode(true);
+            $converter->addExtension(new TabsExtension());
+            $document = $converter->parse("::: $class\n[a][out] " . str_repeat('_word_ ', 10000) . "\n:::\n\n[out]: /u");
+            gc_collect_cycles();
+            $before = memory_get_usage();
+            memory_reset_peak_usage();
+            $converter->render($document);
+            $peaks[] = memory_get_peak_usage() - $before;
+        }
+
+        $this->assertLessThan($peaks[0] + 1_000_000, $peaks[1]);
     }
 }

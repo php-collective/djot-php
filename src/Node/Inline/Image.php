@@ -27,7 +27,7 @@ class Image extends InlineNode
         return $this->referenceLabel;
     }
 
-    public function setReferenceLabel(string $label): void
+    public function setReferenceLabel(?string $label): void
     {
         $this->referenceLabel = $label;
     }

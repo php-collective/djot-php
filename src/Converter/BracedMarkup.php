@@ -22,7 +22,8 @@ final class BracedMarkup
     public static function escape(string $markup, ?string $text = null): string
     {
         $text ??= $markup;
-        if (preg_match('/^\{[-_][\w:-]*=/', $text) !== 1 || !AttributeParser::isValid(substr($text, 1, -1))) {
+        // With the space, isValid() answers for other readers: it takes no `-a=b-` for attributes itself.
+        if (preg_match('/^\{[-_][\w:-]*=/', $text) !== 1 || !AttributeParser::isValid(substr($text, 1, -1) . ' ')) {
             return $markup;
         }
         $at = (int)strpos($markup, '=');

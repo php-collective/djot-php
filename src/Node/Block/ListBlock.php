@@ -68,6 +68,15 @@ class ListBlock extends BlockNode
         return $this->style;
     }
 
+    /**
+     * @internal
+     */
+    public function setNumbering(int $start, string $style): void
+    {
+        $this->start = $start;
+        $this->style = $style;
+    }
+
     public function getType(): string
     {
         return 'list';

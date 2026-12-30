@@ -184,9 +184,12 @@ $policy = LinkPolicy::allowlist(['example.com', 'docs.example.com']);
 $policy = LinkPolicy::unrestricted()
     ->setDeniedDomains(['spam.com', 'malware.site']);
 
-// Block dangerous schemes
+// Only allow links inside the site
+$policy = LinkPolicy::internalOnly();
+
+// Block schemes. This replaces the default list: javascript, vbscript, data, file
 $policy = LinkPolicy::unrestricted()
-    ->setDeniedSchemes(['javascript', 'data', 'file']);
+    ->setDeniedSchemes(['javascript', 'vbscript', 'data', 'file', 'ftp']);
 
 $profile = new Profile();
 $profile->setLinkPolicy($policy);

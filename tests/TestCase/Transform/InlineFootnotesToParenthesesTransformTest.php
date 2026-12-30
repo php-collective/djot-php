@@ -6,6 +6,7 @@ namespace Djot\Test\TestCase\Transform;
 
 use Djot\DjotConverter;
 use Djot\Extension\InlineFootnotesExtension;
+use Djot\Renderer\PlainTextRenderer;
 use Djot\Transform\InlineFootnotesToParenthesesTransform;
 use PHPUnit\Framework\TestCase;
 
@@ -50,5 +51,14 @@ class InlineFootnotesToParenthesesTransformTest extends TestCase
 
         $this->assertStringContainsString('role="doc-noteref"', $htmlOutput);
         $this->assertStringContainsString('role="doc-endnotes"', $htmlOutput);
+    }
+
+    public function testTableCaption(): void
+    {
+        $converter = new DjotConverter(renderer: new PlainTextRenderer());
+        $document = $converter->parse("| A |\n^ Cap[note]{.fn}");
+
+        $this->assertSame("A\nCap (note)\n", $converter->render((new InlineFootnotesToParenthesesTransform())->transform($document)));
+        $this->assertSame("A\nCapnote\n", $converter->render($document));
     }
 }

@@ -346,10 +346,10 @@ services:
     # Or create custom safe mode
     app.djot.safe_mode.custom:
         class: Djot\SafeMode
-        factory: ['Djot\SafeMode', 'create']
-        arguments:
-            $blockedSchemes: ['javascript', 'vbscript', 'data']
-            $blockedAttributes: ['onclick', 'onerror', 'onload']
+        factory: ['Djot\SafeMode', 'defaults']
+        calls:
+            - setDangerousSchemes: [['javascript', 'vbscript', 'data', 'file', 'ftp']]
+            - setBlockedAttributes: [['srcdoc', 'formaction', 'style']]
 
     App\Djot\DjotConverterFactory:
         arguments:

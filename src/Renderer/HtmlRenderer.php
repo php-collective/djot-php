@@ -34,6 +34,7 @@ use Djot\Node\Inline\Emphasis;
 use Djot\Node\Inline\EscapedText;
 use Djot\Node\Inline\FootnoteRef;
 use Djot\Node\Inline\HardBreak;
+use Djot\Node\Inline\HeadingReference;
 use Djot\Node\Inline\Highlight;
 use Djot\Node\Inline\Image;
 use Djot\Node\Inline\Insert;
@@ -52,6 +53,8 @@ use Djot\Node\Node;
 use Djot\Renderer\Utility\AbbreviationBudgetTrait;
 use Djot\Renderer\Utility\EventDispatcherTrait;
 use Djot\SafeMode;
+use Djot\Util\DivSource;
+use Djot\Util\HeadingReferenceMarkers;
 use Djot\Util\StringUtil;
 use Djot\Util\UrlSafety;
 
@@ -118,6 +121,21 @@ class HtmlRenderer implements RendererInterface
      */
     private const URL_ATTRIBUTES = ['background', 'cite', 'href', 'longdesc', 'ping', 'src', 'srcset'];
 
+    /**
+     * Attributes that extensions fill with text, so `Data: Types` is no URL there.
+     *
+     * @var array<int, string>
+     */
+    private const TEXT_ATTRIBUTES = [
+        'data-djot-heading-ref',
+        'data-djot-heading-ref-display',
+        'data-wikilink',
+        'data-citation-id',
+        'data-citation-keys',
+    ];
+
+    private ?Closure $headingReferenceResolver = null;
+
     public function __construct(protected bool $xhtml = false)
     {
         $this->sharedRenderContext = new RenderContext();
@@ -166,6 +184,7 @@ class HtmlRenderer implements RendererInterface
             Strong::class => 'renderStrong',
             Link::class => 'renderLink',
             Mention::class => 'renderLink',
+            HeadingReference::class => 'renderHeadingReference',
             Image::class => 'renderImage',
             Code::class => 'renderCode',
             RawInline::class => 'renderRawInline',
@@ -330,13 +349,55 @@ class HtmlRenderer implements RendererInterface
         return $number;
     }
 
+    /**
+     * @internal For HeadingReferenceExtension.
+     *
+     * @param \Closure(\Djot\Node\Document): (\Closure(\Djot\Node\Inline\HeadingReference): ?string) $resolver
+     *     Called when a render starts. What it returns gives the heading id of a reference when the render ends.
+     */
+    public function setHeadingReferenceResolver(Closure $resolver): void
+    {
+        $this->headingReferenceResolver = $resolver;
+    }
+
+    /**
+     * @internal For the extensions that store the source of a div.
+     */
+    public function getDivSource(): DivSource
+    {
+        return $this->getRenderContext()->divSource ??= new DivSource();
+    }
+
+    /**
+     * @internal
+     */
+    public function setDivSource(DivSource $divSource): static
+    {
+        $this->sharedRenderContext->divSource = $divSource;
+
+        return $this;
+    }
+
     public function render(Document $document): string
+    {
+        try {
+            return $this->renderDocument($document);
+        } finally {
+            $this->sharedRenderContext->releaseNodes();
+        }
+    }
+
+    private function renderDocument(Document $document): string
     {
         return $this->withRenderContext(
             $this->sharedRenderContext,
             function () use ($document): string {
                 $this->sharedRenderContext->reset();
                 $this->resetAbbreviationBudget($document->getSourceLength());
+                $references = $this->headingReferenceResolver === null
+                    ? null
+                    : new HeadingReferenceMarkers(($this->headingReferenceResolver)($document));
+                $this->sharedRenderContext->headingReferences = $references;
 
                 $html = $this->renderDocumentWithSections($document);
 
@@ -347,7 +408,7 @@ class HtmlRenderer implements RendererInterface
                     $html .= $this->renderFootnotesSection();
                 }
 
-                return $html;
+                return $references === null ? $html : $references->replace($html);
             },
         );
     }
@@ -532,7 +593,7 @@ class HtmlRenderer implements RendererInterface
             $this->getRenderContext()->headingIdTracker->trackId($id);
         }
 
-        foreach ($node->getChildren() as $child) {
+        foreach ($node->getNestedNodes() as $child) {
             $this->trackIdFromNode($child);
         }
     }
@@ -573,6 +634,18 @@ class HtmlRenderer implements RendererInterface
     }
 
     protected function renderNode(Node $node): string
+    {
+        $references = $node instanceof HeadingReference ? $this->getRenderContext()->headingReferences : null;
+        if ($node instanceof HeadingReference && $references !== null) {
+            $url = $references->add($node);
+
+            return "<$url>" . $this->renderNodeWithEvents($node->withDestination($url)) . "</$url>";
+        }
+
+        return $this->renderNodeWithEvents($node);
+    }
+
+    private function renderNodeWithEvents(Node $node): string
     {
         // Only dispatch events if listeners are registered (avoid object allocation)
         if ($this->hasAnyListeners()) {
@@ -799,7 +872,7 @@ class HtmlRenderer implements RendererInterface
             }
             // Preserve marker for round-trip (only if non-default and round-trip mode enabled)
             if ($this->roundTripMode && $marker !== null && $marker !== '.') {
-                $olAttrs .= ' data-marker="' . htmlspecialchars($marker, ENT_COMPAT | ENT_HTML5, 'UTF-8') . '"';
+                $olAttrs .= ' data-marker="' . htmlspecialchars($marker, ENT_COMPAT | ENT_SUBSTITUTE | ENT_HTML5, 'UTF-8') . '"';
             }
 
             $derived = array_merge($start !== 1 ? ['start'] : [], $style !== null ? ['type'] : []);
@@ -820,7 +893,7 @@ class HtmlRenderer implements RendererInterface
         $marker = $node->getMarker();
         $markerAttr = '';
         if ($this->roundTripMode && $marker !== null && $marker !== '-') {
-            $markerAttr = ' data-marker="' . htmlspecialchars($marker, ENT_COMPAT | ENT_HTML5, 'UTF-8') . '"';
+            $markerAttr = ' data-marker="' . htmlspecialchars($marker, ENT_COMPAT | ENT_SUBSTITUTE | ENT_HTML5, 'UTF-8') . '"';
         }
 
         return '<ul' . $markerAttr . $this->renderAttributeArray($attrs) . ">\n" . $html . "</ul>\n";
@@ -865,7 +938,7 @@ class HtmlRenderer implements RendererInterface
         $attrs = $this->renderAttributes($node);
         // Preserve character for round-trip (only if non-default and round-trip mode enabled)
         if ($this->roundTripMode && $node->char !== '-') {
-            $attrs .= ' data-char="' . htmlspecialchars($node->char, ENT_COMPAT | ENT_HTML5, 'UTF-8') . '"';
+            $attrs .= ' data-char="' . htmlspecialchars($node->char, ENT_COMPAT | ENT_SUBSTITUTE | ENT_HTML5, 'UTF-8') . '"';
         }
 
         return $this->xhtml ? '<hr' . $attrs . " />\n" : '<hr' . $attrs . ">\n";
@@ -923,7 +996,7 @@ class HtmlRenderer implements RendererInterface
         // Add round-trip separator widths attribute if available and in round-trip mode
         if ($this->roundTripMode && $node->getSeparatorWidths() !== null) {
             $widths = implode(',', $node->getSeparatorWidths());
-            $attrs .= ' data-djot-col-widths="' . htmlspecialchars($widths, ENT_COMPAT | ENT_HTML5, 'UTF-8') . '"';
+            $attrs .= ' data-djot-col-widths="' . htmlspecialchars($widths, ENT_COMPAT | ENT_SUBSTITUTE | ENT_HTML5, 'UTF-8') . '"';
         }
 
         $html = '<table' . $attrs . ">\n";
@@ -1032,14 +1105,30 @@ class HtmlRenderer implements RendererInterface
             $html .= ' data-djot-ref="' . $this->escapeAttribute($node->getReferenceLabel()) . '"';
         }
 
-        // In round-trip mode, mark autolinks for reconstruction
-        if ($this->roundTripMode && $node->isAutolink()) {
+        // In round-trip mode, mark autolinks for reconstruction. Without its URL only the text is left.
+        if ($this->roundTripMode && $node->isAutolink() && $href !== '') {
             $html .= ' data-djot-autolink="1"';
         }
 
         $html .= $attrs . '>' . $this->renderChildren($node) . '</a>';
 
         return $html;
+    }
+
+    private function renderHeadingReference(HeadingReference $node): string
+    {
+        if ($node->getChildren() === []) {
+            // A filter took the label. The importer would invent one from the URL.
+            return '';
+        }
+        $label = $node->getLabel();
+        if ($this->roundTripMode && $label !== '') {
+            $node = $node->withDestination((string)$node->getDestination());
+            $node->setAttribute('data-djot-heading-ref', $node->getTarget());
+            $node->setAttribute('data-djot-heading-ref-display', $label);
+        }
+
+        return $this->renderLink($node);
     }
 
     protected function renderImage(Image $node): string
@@ -1280,7 +1369,7 @@ class HtmlRenderer implements RendererInterface
      */
     protected function sanitizeAttributeValue(string $name, string $value): string
     {
-        if (UrlSafety::hasDangerousScheme($value)) {
+        if (UrlSafety::hasDangerousScheme($value) && !in_array($name, self::TEXT_ATTRIBUTES, true)) {
             return '';
         }
         if ($name === 'style' && $this->hasDangerousCss($value)) {
@@ -1403,7 +1492,7 @@ class HtmlRenderer implements RendererInterface
     {
         // ENT_NOQUOTES: Don't convert quotes - official djot keeps them literal
         // Only escape <, >, and & for HTML safety
-        $escaped = htmlspecialchars($text, ENT_NOQUOTES | ENT_HTML5, 'UTF-8');
+        $escaped = htmlspecialchars($text, ENT_NOQUOTES | ENT_SUBSTITUTE | ENT_HTML5, 'UTF-8');
 
         // Convert escaped space placeholder to &nbsp; entity
         // Literal NBSP characters in source are preserved as-is
@@ -1418,7 +1507,7 @@ class HtmlRenderer implements RendererInterface
     public function escapeAttribute(string $text): string
     {
         // ENT_QUOTES: Escape both single and double quotes for attribute values
-        $escaped = htmlspecialchars($text, ENT_COMPAT | ENT_HTML5, 'UTF-8');
+        $escaped = htmlspecialchars($text, ENT_COMPAT | ENT_SUBSTITUTE | ENT_HTML5, 'UTF-8');
 
         // Convert escaped space placeholder to &nbsp; entity
         return str_replace(StringUtil::NBSP_PLACEHOLDER, '&nbsp;', $escaped);

@@ -75,6 +75,8 @@ class HtmlToDjot
      */
     protected array $codeBlocks = [];
 
+    private bool $holdsDivFence = false;
+
     protected string $codeBlockNonce = '';
 
     /**
@@ -184,6 +186,7 @@ class HtmlToDjot
         $this->referenceDefinitions = [];
         $this->footnoteDefinitions = [];
         $this->codeBlocks = [];
+        $this->holdsDivFence = false;
         $this->codeBlockNonce = bin2hex(random_bytes(8));
         $this->abbreviationDefinitions = [];
         $this->abbreviationMap = [];
@@ -1120,7 +1123,7 @@ class HtmlToDjot
     protected function fencedDiv(string $attrs, string $name, string $content): string
     {
         // An attribute line-break marker turns into indentation later, so it counts as such here.
-        preg_match_all('/^[ \t]*(?:' . preg_quote($this->attributeLineBreakMarker(), '/') . '[ \t]*)?(:{3,})/m', $content, $matches);
+        preg_match_all('/^[ \t]*(?:' . preg_quote($this->attributeLineBreakMarker(), '/') . '[ \t]*)?(:{3,})/m', $this->holdsDivFence ? $this->restoreCodeBlocks($content) : $content, $matches);
         $fence = str_repeat(':', max([2, ...array_map('strlen', $matches[1])]) + 1);
         $output = $attrs . rtrim($fence . ' ' . $name) . "\n";
         if ($content !== '') {
@@ -2383,7 +2386,7 @@ class HtmlToDjot
     private function explicitListMarker(DOMElement $node): string
     {
         $marker = $node->getAttribute('data-marker');
-        $markers = $node->tagName === 'ol' ? ['.', ')'] : ['-', '*', '+'];
+        $markers = $node->tagName === 'ol' ? ['.', ')', '()'] : ['-', '*', '+'];
 
         return in_array($marker, $markers, true) ? $marker : '';
     }
@@ -2457,7 +2460,7 @@ class HtmlToDjot
                 if ($next instanceof DOMElement && $next->tagName === $node->tagName) {
                     $taken[] = $this->explicitListMarker($next) ?: ($node->tagName === 'ol' ? '.' : '-');
                 }
-                $free = array_diff($node->tagName === 'ol' ? ['.', ')'] : ['-', '*', '+'], $taken);
+                $free = array_diff($node->tagName === 'ol' ? ['.', ')', '()'] : ['-', '*', '+'], $taken);
                 $marker = $free === [] ? $marker : reset($free);
             }
         }
@@ -3858,6 +3861,7 @@ class HtmlToDjot
         $held = [];
         foreach ($parts as $part) {
             $this->codeBlocks[] = $part;
+            $this->holdsDivFence = $this->holdsDivFence || str_contains($part, ':::');
             $held[] = "\x01" . $this->codeBlockNonce . (count($this->codeBlocks) - 1) . "\x01";
         }
 

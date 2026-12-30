@@ -28,6 +28,8 @@ use Djot\Node\Block\TableCell;
 use Djot\Node\Block\TableRow;
 use Djot\Node\Block\ThematicBreak;
 use Djot\Node\Document;
+use Djot\Node\Inline\Abbreviation;
+use Djot\Node\Inline\FootnoteRef;
 use Djot\Node\Inline\HardBreak;
 use Djot\Node\Inline\Image;
 use Djot\Node\Inline\Link;
@@ -42,7 +44,9 @@ use Djot\Parser\Utility\AttributeParser;
 use Djot\Parser\Utility\IndentationHelper;
 use Djot\Renderer\HeadingIdTracker;
 use Djot\Util\CycleCollection;
+use Djot\Util\ExpansionBudget;
 use Djot\Util\StringUtil;
+use Djot\Util\UrlSafety;
 use ReflectionMethod;
 
 /**
@@ -126,6 +130,36 @@ class BlockParser
      * @var array<int, array{node: \Djot\Node\Inline\Link|\Djot\Node\Inline\Image, label: string, line: int, column: int}>
      */
     private array $deferredReferences = [];
+
+    private ?ExpansionBudget $referenceBudget = null;
+
+    /**
+     * What a line does to a div body scan outside lists, fences and comments: nested divs scan it once per level.
+     *
+     * @var array<string, array<int, int>>
+     */
+    private array $divBodySteps = [];
+
+    /**
+     * Lines of definitions: by '^' and footnote label, by '*' and abbreviation, by id of a link or image node.
+     *
+     * @var array<array-key, int>
+     */
+    private array $definitionLines = [];
+
+    /**
+     * Footnotes by the id of the node whose lines define them.
+     *
+     * @var array<int, list<\Djot\Node\Block\Footnote>>
+     */
+    private array $nestedFootnotes = [];
+
+    /**
+     * First and last line of the closed divs, by node id.
+     *
+     * @var array<int, array{int, int}>
+     */
+    private array $divLines = [];
 
     /**
      * @var array<string, \Djot\Parser\ReferenceDefinition>
@@ -653,6 +687,10 @@ class BlockParser
             $this->deferredReferences = [];
             // It holds closures over this parser.
             $this->scanner = null;
+            $this->divBodySteps = [];
+            $this->definitionLines = [];
+            $this->nestedFootnotes = [];
+            $this->divLines = [];
         }
     }
 
@@ -665,6 +703,9 @@ class BlockParser
         $this->footnotes = [];
         $this->undefinedFootnoteWarnings = [];
         $this->abbreviations = [];
+        $this->definitionLines = [];
+        $this->nestedFootnotes = [];
+        $this->divLines = [];
         $this->pendingAttributes = [];
         $this->pendingAttributeSourceLines = [];
         $this->warnings = [];
@@ -684,6 +725,9 @@ class BlockParser
         }
         // The escaped-space placeholder must never come from the source.
         $input = StringUtil::scrubPlaceholder($input);
+
+        $this->referenceBudget = new ExpansionBudget(strlen($input));
+        $this->divBodySteps = [];
 
         $lines = $this->splitLines($input);
         $this->sourceLines = $lines;
@@ -726,6 +770,9 @@ class BlockParser
         }
         $this->resolveDeferredReferences();
         $this->collectingReferences = false;
+        if ($this->divLines !== []) {
+            $this->dropDependentDivSources($document);
+        }
 
         // Validate references and anchor links if warnings are enabled
         if ($this->collectWarnings) {
@@ -757,6 +804,61 @@ class BlockParser
         }
 
         return $document;
+    }
+
+    /**
+     * Keep the source lines of a div only if they hold every definition the div uses.
+     *
+     * @return array{int, int} First and last line of a definition used below the node; line -1 is outside of every div.
+     */
+    private function dropDependentDivSources(Node $node): array
+    {
+        $line = match (true) {
+            $node instanceof FootnoteRef => $this->definitionLines['^' . $node->getLabel()] ?? -1,
+            $node instanceof Abbreviation => $this->definitionLines['*' . $this->abbreviationText($node)] ?? -1,
+            $node instanceof Link || $node instanceof Image => $this->linkDefinitionLine($node),
+            default => null,
+        };
+        $first = $line ?? PHP_INT_MAX;
+        $last = $line ?? -1;
+        $below = [...$node->getNestedNodes(), ...$this->nestedFootnotes[spl_object_id($node)] ?? []];
+        unset($this->nestedFootnotes[spl_object_id($node)]);
+        foreach ($below as $child) {
+            // The document holds only the last note of a label.
+            if ($child instanceof Footnote && $this->footnotes[$child->getLabel()] !== $child) {
+                $first = -1;
+            }
+            [$childFirst, $childLast] = $this->dropDependentDivSources($child);
+            $first = min($first, $childFirst);
+            $last = max($last, $childLast);
+        }
+        if ($node instanceof Div && $node->getSource() !== null) {
+            [$start, $end] = $this->divLines[spl_object_id($node)] ?? [-1, -1];
+            if ($start < 0 || $first < $start || $last > $end) {
+                $node->setSource(null);
+            }
+        }
+
+        return [$first, $last];
+    }
+
+    /**
+     * The line of the definition a link or image takes its URL from, -1 if there is none, or null if it needs none.
+     */
+    private function linkDefinitionLine(Link|Image $node): ?int
+    {
+        if (UrlSafety::hasDangerousScheme((string)($node instanceof Link ? $node->getDestination() : $node->getSource()))) {
+            return -1;
+        }
+
+        return $node->getReferenceLabel() === null ? null : $this->definitionLines[spl_object_id($node)] ?? -1;
+    }
+
+    private function abbreviationText(Abbreviation $node): string
+    {
+        $text = $node->getChildren()[0] ?? null;
+
+        return $text instanceof Text ? $text->getContent() : '';
     }
 
     /**
@@ -816,6 +918,7 @@ class BlockParser
 
                 // Store the abbreviation (case-sensitive)
                 $this->abbreviations[$abbr] = $definition;
+                $this->definitionLines['*' . $abbr] = $i;
                 $i = $j;
 
                 continue;
@@ -839,7 +942,7 @@ class BlockParser
         foreach ($urlByLabel as $label => $url) {
             // Explicit reference definitions take precedence over heading labels.
             if (!isset($this->references[$label])) {
-                $this->references[$label] = new ReferenceDefinition($url);
+                $this->references[$label] = new ReferenceDefinition($url, [], -1);
             }
         }
     }
@@ -1480,10 +1583,10 @@ class BlockParser
                     return null;
                 }
                 $attrContent .= ' ' . ltrim(substr($nextLine, 0, $end));
-                $attrStr = trim($attrContent);
-                if (!AttributeParser::isValid($attrStr)) {
+                if (!AttributeParser::isValid($attrContent)) {
                     return null;
                 }
+                $attrStr = trim($attrContent);
                 $withoutComments = trim(AttributeParser::removeComments($attrStr));
                 if ($withoutComments === '') {
                     return $i - $start + 1;
@@ -1597,7 +1700,8 @@ class BlockParser
         if ($attrEnd === null || trim(substr($line, $attrEnd + 1)) !== '') {
             return false;
         }
-        $attrStr = trim(substr($line, 1, $attrEnd - 1));
+        $rawAttrStr = substr($line, 1, $attrEnd - 1);
+        $attrStr = trim($rawAttrStr);
 
         // Exclude * = + ~ ^ which are braced inline markers (not block attributes)
         // Comment-only blocks retain their Comment node; with a blank before the
@@ -1611,7 +1715,7 @@ class BlockParser
 
         // An invalid character anywhere in the spec invalidates it entirely;
         // the line then renders as literal paragraph text
-        return AttributeParser::isValid($attrStr);
+        return AttributeParser::isValid($rawAttrStr);
     }
 
     /**
@@ -2076,7 +2180,7 @@ class BlockParser
 
                 break;
             }
-            $this->trackDivBodyLine($currentLine, $scan);
+            $this->stepDivBodyLine($currentLine, $scan);
             $i++;
         }
 
@@ -2098,6 +2202,10 @@ class BlockParser
         } else {
             $sourceLines = [...$divAttributeSourceLines, ...array_slice($lines, $start, $i - $start)];
             $div->setSource(implode("\n", $sourceLines));
+            $this->divLines[spl_object_id($div)] = [
+                $this->sourceLineFor($lineMap, $start),
+                $this->sourceLineFor($lineMap, $i - 1),
+            ];
         }
 
         // Parse inner content as blocks (track line offset for nested content)
@@ -2555,6 +2663,51 @@ class BlockParser
     }
 
     /**
+     * Run trackDivBodyLine(), or repeat its known result.
+     *
+     * @param string $line
+     * @param array{state: array{inFence:bool,fenceChar:string,fenceLength:int,inComment:bool,commentLength:int,paragraphOpen:bool,headingOpen:bool}, inHeading: bool, quoteParagraph: bool, listColumns: array<int>, fenceItem: int|null} $scan
+     */
+    private function stepDivBodyLine(string $line, array &$scan): void
+    {
+        $before = $this->nestingDepth > 2 ? $this->divBodyFlags($scan) : null;
+        if ($before === null) {
+            $this->trackDivBodyLine($line, $scan);
+
+            return;
+        }
+        $after = $this->divBodySteps[$line][$before] ?? null;
+        if ($after === null) {
+            $this->trackDivBodyLine($line, $scan);
+            $after = $this->divBodyFlags($scan);
+            if ($after !== null) {
+                $this->divBodySteps[$line][$before] = $after;
+            }
+
+            return;
+        }
+        $scan['state']['paragraphOpen'] = ($after & 1) !== 0;
+        $scan['state']['headingOpen'] = ($after & 2) !== 0;
+        $scan['inHeading'] = ($after & 4) !== 0;
+        $scan['quoteParagraph'] = ($after & 8) !== 0;
+    }
+
+    /**
+     * The scan state as flags, null inside a list, fence or comment.
+     *
+     * @param array{state: array{inFence:bool,fenceChar:string,fenceLength:int,inComment:bool,commentLength:int,paragraphOpen:bool,headingOpen:bool}, inHeading: bool, quoteParagraph: bool, listColumns: array<int>, fenceItem: int|null} $scan
+     */
+    private function divBodyFlags(array $scan): ?int
+    {
+        $state = $scan['state'];
+        if ($state['inFence'] || $state['inComment'] || $scan['listColumns'] !== []) {
+            return null;
+        }
+
+        return ($state['paragraphOpen'] ? 1 : 0) | ($state['headingOpen'] ? 2 : 0) | ($scan['inHeading'] ? 4 : 0) | ($scan['quoteParagraph'] ? 8 : 0);
+    }
+
+    /**
      * Track a div body line closely enough to tell a code fence (which hides a `:::`)
      * from a fence-looking line inside an open paragraph (which is text).
      *
@@ -2705,19 +2858,13 @@ class BlockParser
             return $line[0] === ':' || $this->shift > 0 ? $this->tryParseDjotDefinitionList($parent, $lines, $start, $lineMap) : null;
         }
 
-        // Disambiguate roman vs alphabetical for single-letter markers
-        // by looking at subsequent items
-        if (!empty($listInfo['ambiguous'])) {
-            $listInfo = $this->listParser->disambiguateListStyle($listInfo, $lines, $start);
-        }
-
         // Get the base indentation of this list
         $baseIndent = $this->textColumn($start);
         // The first item's column, with a tab as one: a line up to there ends the list, even if a later item is less indented.
         $listColumn = $baseIndent - substr_count($line, "\t", 0, strspn($line, " \t")) * ($this->tabWidth() - 1);
         $lost = $this->lostColumns;
         $commonLoss = $this->commonLoss;
-        $lineColumn = function (int $index) use ($lines, $lost, $commonLoss, $listInfo, $listColumn, &$baseIndent): int {
+        $lineColumn = function (int $index) use ($lines, $lost, $commonLoss, &$listInfo, $listColumn, &$baseIndent): int {
             if ($lines[$index] === '') {
                 return 0;
             }
@@ -2732,9 +2879,7 @@ class BlockParser
         $listType = $listInfo['type'];
         /** @var int $listStart */
         $listStart = $listInfo['start'] ?? 1;
-        /** @var string|null $listMarker */
-        $listMarker = $listInfo['marker'] ?? null;
-        /** @var string|null $listStyle */
+        $listMarker = $listInfo['marker'];
         $listStyle = $listInfo['style'] ?? null;
 
         $list = new ListBlock(
@@ -2909,6 +3054,14 @@ class BlockParser
                 if ($itemInfo === null || !$this->listParser->itemMatchesList($listInfo, $itemInfo)) {
                     break;
                 }
+                // The first marker that is only a letter or only a numeral settles the style of the list.
+                if (!empty($listInfo['ambiguous']) && empty($itemInfo['ambiguous'])) {
+                    if (isset($listInfo['alpha_start'], $listInfo['alpha_style']) && ($itemInfo['style'] ?? null) === $listInfo['alpha_style']) {
+                        $listInfo['style'] = $listInfo['alpha_style'];
+                        $list->setNumbering($listInfo['alpha_start'], $listInfo['alpha_style']);
+                    }
+                    unset($listInfo['ambiguous']);
+                }
             }
 
             $heldBlank = false;
@@ -3032,7 +3185,6 @@ class BlockParser
                 // Check for list item attributes (must be at content indent, be a standalone attribute block)
                 if (
                     !$scanner->isVerbatim()
-                    && !$scanner->isInTextFence()
                     && $nextIndent >= $contentIndent
                     && $this->termAttributeLine($nextTrimmed) !== null
                     && !$attributeInsideCode
@@ -3051,8 +3203,8 @@ class BlockParser
                     $inOpenBlock = $scanner->holdsLine($nextLine) || ($inOpenBlock && $scanner->continuesQuote($nextLine));
                     if (
                         !$inOpenBlock
-                        && !$scanner->isInTextFence()
                         && !$scanner->isLeftoverCloser($nextLine)
+                        && !$this->continuesItemBlock($scanner, $markerLineSublist, $itemLines, $nextLine)
                         && $this->allowsImmediateNestedBlock($nextTrimmed, $lines, $i)
                     ) {
                         break;
@@ -5269,6 +5421,8 @@ class BlockParser
         $this->pendingAttributes = [];
         $this->pendingAttributeSourceLines = [];
         $this->footnotes[$footnote->getLabel()] = $footnote;
+        $this->definitionLines['^' . $footnote->getLabel()] = $this->sourceLineFor($lineMap, $start);
+        $this->nestedFootnotes[spl_object_id($parent)][] = $footnote;
 
         return $end - $start;
     }
@@ -5718,7 +5872,7 @@ class BlockParser
      * In this mode, more elements can interrupt paragraphs:
      * - Block quotes (>)
      * - Ordered lists (1. 2. etc)
-     * - Code fences (```)
+     * - Code fences (``` or ~~~)
      * - Fenced divs (:::)
      *
      * @param string $line The continuation line being inspected
@@ -5777,8 +5931,8 @@ class BlockParser
                 // Block quotes (single-line and lazily-wrapped quotes interrupt).
                 return true;
             case '`':
-                // Code fences: `{3,}
-                return isset($line[1], $line[2]) && $line[1] === '`' && $line[2] === '`';
+            case '~':
+                return $this->fencedBlockParser->parseCodeFenceOpener($line) !== null;
             case ':':
                 return $this->fencedBlockParser->parseDivFenceOpener($line) !== null;
             case '%':
@@ -5813,10 +5967,8 @@ class BlockParser
      * - nestedListsWithoutBlankLine: list markers only (compact sublists), the
      *   narrow subset that always nests a sublist marker without lookahead.
      * - blocksInterruptParagraphs: any block interrupts the item's lead
-     *   paragraph, mirroring top-level interruption including the lone-marker
-     *   lookahead. A list is a block, so sublists are covered here too (the
-     *   lookahead folds an ambiguous lone "- x" / "> x" in as continuation),
-     *   which makes nestedListsWithoutBlankLine a subset of this behavior.
+     *   paragraph as at the top level. Sublists are covered too, except an empty
+     *   marker and a list that starts with a number other than 1.
      *
      * @param string $trimmed The left-trimmed candidate line.
      * @param array<string> $lines All lines being parsed (lookahead context).
@@ -5848,6 +6000,29 @@ class BlockParser
     }
 
     /**
+     * Whether an indented line belongs to the block that the item's first line opened.
+     *
+     * @param \Djot\Parser\Block\OpenTextScanner $scanner
+     * @param bool $isSublist Whether that block is a list
+     * @param array<string> $itemLines Lines of the item so far
+     * @param string $line
+     */
+    private function continuesItemBlock(OpenTextScanner $scanner, bool $isSublist, array $itemLines, string $line): bool
+    {
+        $trimmed = ltrim($line);
+        if ($isSublist) {
+            return $scanner->isInSublist() && $this->listParser->parseListItemMarker($trimmed) !== null;
+        }
+
+        return match ($trimmed[0] ?? '') {
+            '>' => $scanner->continuesQuote($line),
+            '#' => $scanner->isInHeading(),
+            '|' => $this->tableParser->isTableRow(trim($itemLines[count($itemLines) - 1])),
+            default => false,
+        };
+    }
+
+    /**
      * Check if line starts a block element that should terminate list content collection.
      *
      * This is different from startsNewBlock() which is about paragraph interruption.
@@ -5864,7 +6039,7 @@ class BlockParser
         }
 
         // Code fences (``` or ~~~)
-        if (preg_match('/^[`~]{3,}/', $line)) {
+        if ($this->fencedBlockParser->parseCodeFenceOpener($line) !== null) {
             return true;
         }
 
@@ -6074,7 +6249,11 @@ class BlockParser
                 continue;
             }
             unset($this->deferredReferences[$key]);
+            if (!$this->mayExpandReference($definition, $reference['label'], $reference['line'], $reference['column'], true)) {
+                continue;
+            }
             $node = $reference['node'];
+            $this->definitionLines[spl_object_id($node)] = $definition->line;
             if ($node instanceof Link) {
                 $node->setDestination($definition->url);
             } else {
@@ -6112,6 +6291,31 @@ class BlockParser
                 }
             }
         }
+    }
+
+    /**
+     * Whether a reference may still copy its definition; if not, it stays a link without a target.
+     *
+     * @internal
+     */
+    public function mayExpandReference(ReferenceDefinition $definition, string $label, int $line, int $column, bool $sourceMapped = false): bool
+    {
+        $bytes = strlen($definition->url);
+        foreach ($definition->attributes as $name => $value) {
+            $bytes += strlen((string)$name) + strlen($value) + 4;
+        }
+        if ($this->referenceBudget?->charge($bytes) !== false) {
+            return true;
+        }
+        $this->markReferenceUsed($label, $line);
+        $message = "Reference '{$label}' not expanded: the limit for repeated references is reached";
+        if ($sourceMapped) {
+            $this->addSourceWarning($message, $line, $column, 'reference');
+        } else {
+            $this->addWarning($message, $line, $column, false, 'reference');
+        }
+
+        return false;
     }
 
     public function getReference(string $label): ?ReferenceDefinition
@@ -6428,7 +6632,7 @@ class BlockParser
     {
         if ($this->collectWarnings) {
             $this->anchorLinks[] = [
-                'fragment' => $fragment,
+                'fragment' => StringUtil::scrubInvalidUtf8($fragment),
                 'line' => $line,
                 'column' => $column,
             ];
@@ -6480,11 +6684,11 @@ class BlockParser
         if ($node->hasAttribute('id')) {
             $id = $node->getAttribute('id');
             if ($id !== null && $id !== '') {
-                $ids[$id] = true;
+                $ids[StringUtil::scrubInvalidUtf8($id)] = true;
             }
         }
 
-        foreach ($node->getChildren() as $child) {
+        foreach ($node->getNestedNodes() as $child) {
             $this->collectExplicitIds($child, $ids);
         }
     }

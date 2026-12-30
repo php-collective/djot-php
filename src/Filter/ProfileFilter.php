@@ -14,7 +14,6 @@ use Djot\Node\Block\Comment;
 use Djot\Node\Block\DefinitionDescription;
 use Djot\Node\Block\DefinitionList;
 use Djot\Node\Block\DefinitionTerm;
-use Djot\Node\Block\Div;
 use Djot\Node\Block\Footnote;
 use Djot\Node\Block\Heading;
 use Djot\Node\Block\ListBlock;
@@ -36,6 +35,7 @@ use Djot\Node\Node;
 use Djot\NodeType;
 use Djot\Profile;
 use Djot\ProfileViolation;
+use Djot\Util\DivSource;
 
 /**
  * Filters a document AST according to a Profile
@@ -66,10 +66,21 @@ class ProfileFilter
     public function filter(Document $doc, Profile $profile): Document
     {
         $this->violations = [];
+        if ($profile->getDisallowedAction() === Profile::ACTION_ERROR) {
+            // Throws on a copy, so the caller keeps an unchanged document.
+            $this->filterChildren(clone $doc, $profile, 0);
+        }
         $this->filterChildren($doc, $profile, 0);
         $this->cleanupEmptyContainers($doc);
+        // A link policy does not see the URLs of unused definitions.
+        $changed = $this->violations !== [] || $profile->getLinkPolicy() !== null;
         if (!$profile->isTypeAllowed(NodeType::ABBREVIATION)) {
+            $changed = $changed || $doc->getAbbreviations() !== [];
             $doc->setAbbreviations([]);
+        }
+        if ($changed) {
+            // A definition in the lines of a div belongs to the document, so any source may hold what was filtered.
+            DivSource::forget($doc);
         }
 
         return $doc;
@@ -90,10 +101,13 @@ class ProfileFilter
 
     protected function filterChildren(Node $parent, Profile $profile, int $depth): void
     {
-        // Get a copy of children since we may modify during iteration
-        $children = $parent->getChildren();
+        // Each child is the last one while it is handled, so replacing or removing it needs no search.
+        $children = array_values($parent->getChildren());
+        $parent->removeChildren($children);
 
         foreach ($children as $child) {
+            $parent->appendChild($child);
+
             // Check nesting depth
             $maxNesting = $profile->getMaxNesting();
             if ($maxNesting > 0 && $depth > $maxNesting) {
@@ -120,16 +134,10 @@ class ProfileFilter
             }
 
             // Recursively filter children
-            $violations = count($this->violations);
             $this->filterChildren($child, $profile, $depth + 1);
 
             if ($child instanceof Table && $child->getCaption() !== null) {
                 $this->filterTableCaption($child, $child->getCaption(), $profile, $depth + 1);
-            }
-
-            // The round-trip source of a div still has what was filtered.
-            if ($child instanceof Div && count($this->violations) > $violations) {
-                $child->setSource(null);
             }
         }
     }
@@ -141,16 +149,14 @@ class ProfileFilter
     {
         $holder = new Document();
         $holder->appendChild($caption);
-        try {
-            $this->filterChildren($holder, $profile, $depth);
-        } finally {
-            $table->setCaption($caption);
-        }
+        $this->filterChildren($holder, $profile, $depth);
 
         $filtered = $holder->getChildren()[0] ?? null;
         if ($filtered === null) {
             $table->removeCaption();
-        } elseif ($filtered !== $caption) {
+        } elseif ($filtered === $caption) {
+            $table->setCaption($caption);
+        } else {
             $text = new Caption();
             foreach ($filtered->getChildren() as $child) {
                 $text->appendChild($child);
@@ -291,6 +297,7 @@ class ProfileFilter
     protected function cleanupEmptyContainers(Node $parent): void
     {
         $children = $parent->getChildren();
+        $empty = [];
 
         foreach ($children as $child) {
             // Recursively clean up children first
@@ -306,9 +313,10 @@ class ProfileFilter
 
             // Check if this node is now empty and should be removed
             if ($this->isEmptyContainer($child)) {
-                $parent->removeChild($child);
+                $empty[] = $child;
             }
         }
+        $parent->removeChildren($empty);
     }
 
     /**

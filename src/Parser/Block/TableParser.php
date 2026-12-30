@@ -86,7 +86,8 @@ class TableParser
     public function stripRowAttributes(string $line): string
     {
         // Row attributes appear after final pipe: |...|{.class}
-        if (preg_match('/^(.*\|)\{([^{}]+)\}\s*$/', $line, $matches)) {
+        // Other braces are text, and the line is no row.
+        if (preg_match('/^(.*\|)\{([^{}]+)\}\s*$/', $line, $matches) && AttributeParser::isValid($matches[2])) {
             return $matches[1];
         }
 
@@ -102,7 +103,7 @@ class TableParser
      */
     public function extractRowAttributes(string $line): array
     {
-        if (preg_match('/\|\{([^{}]+)\}\s*$/', $line, $matches)) {
+        if (preg_match('/\|\{([^{}]+)\}\s*$/', $line, $matches) && AttributeParser::isValid($matches[1])) {
             return AttributeParser::parse($matches[1]);
         }
 

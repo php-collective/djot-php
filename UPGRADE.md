@@ -32,8 +32,38 @@ Nothing changes in how lists nest if you use `nestedListsWithoutBlankLine`, `blo
 - Attributes on the line above a caption are printed on its `<caption>` or `<figcaption>`. Before, they were dropped.
 - Attributes above a footnote definition belong to the footnote. Before, they landed on the block after it.
 - Image alt text keeps `--`, `---` and `...` as written, keeps line breaks, and includes math and raw inline content.
-- `{0=x}`, `{#é}`, `{:a=b}`, `{_a=b}` and `{-a=b}` are attributes. Before, such a line was text.
+- `{0=x}`, `{#é}`, `{:a=b}`, `{_a=b}` and `{-a=b}` are attributes. Before, such a line was text. `{-a=b-}` and `{_a=b_}` on a line of their own stay a deletion and emphasis, which differs from djot.js. Directly below a heading, quote or list item, such a line now continues it like any other text.
+- `{-a=b-}` and `{_a=b_}` right after a span, link, code or other inline element, after a list marker, or as the last line of a list item are a deletion and emphasis too. Before, they became attributes and the text was lost.
+- A list that starts with a letter that is also a Roman numeral (`d.`, `i.`) and goes on with the next letter is one alphabetic list, also when an item has several lines or the list is indented. Before, it was split into a Roman and an alphabetic list.
+- A highlight can hold raw inline content: ``{=a `b`{=html} c=}`` is one highlight. Before, it was text.
 - A block attribute that spans lines ends the heading, quote or list item above it, also when its first line is only `{` or has an open quoted value. In `# h`, `{title="a`, ` b"}`, `text`, the last line is now its own paragraph and no longer part of the heading.
+- Braces after a table row that are no attributes are text, and the line is a paragraph: `|a|{-gone-}`. Before, the braces and their content were lost.
+- An `id` inside a table caption is reserved: a heading that would get the same id takes the next free one.
+- An invalid UTF-8 byte is written as U+FFFD in HTML. Before, the whole text, code, URL or attribute value was empty.
+- References to one definition stop after 10 MB of copied URLs and attributes, or 16 times the source if that is more. Further ones have no `href`.
+- A custom inline pattern with alternatives, such as `/foo|bar/`, matches only at the current position. Before, a later match could repeat or drop text.
+
+### Behavior changes: parser options
+
+- With `blocksInterruptParagraphs`, `nestedBlocksInLists` or `significantNewlines`, a list item that starts with a quote, table, heading or list keeps the next lines of that block together: `- > a`, `  > b` is one quote. Before, every line became a quote or table of its own.
+- With `blocksInterruptParagraphs` or `significantNewlines`, a `~~~` line interrupts a paragraph and starts a code block, as a line of three backticks does. A line like `~~~not a fence` starts none and no longer interrupts, with backticks too.
+
+### Behavior changes: extensions
+
+- `TabsExtension` and `CodeGroupExtension` keep content beside the tabs or code blocks: above the first one it comes before the labels, otherwise below the panels. Before, it was lost. If you use the CSS from the docs, add the new rules for this content.
+- `TabsExtension` keeps code, math, symbols and image alt text of a heading in the tab label. The round trip keeps the markup of the label, and tabs with divs inside.
+- In round-trip mode, `TabsExtension` stores the original lines of the tabs, as `CodeGroupExtension` does. Both rebuild the source in safe mode, when a profile changed the document, after `transform()`, and when the group uses a reference, footnote or abbreviation defined outside it. A rebuilt tab label keeps code, emphasis, strong and plain links; the rest becomes text.
+- Round-trip mode no longer changes footnote numbers or ids on a page with tabs.
+- `data-wikilink`, `data-citation-id` and `data-citation-keys` keep text such as `Data: Types`. Before, it was taken for a dangerous URL and removed.
+- `AutolinkExtension`, `WikilinksExtension` and `HeadingReferenceExtension` create no link inside the text of a link. Before, the output had an `<a>` in an `<a>`.
+- Table captions take part in everything that walks the document: heading references, citation and mention resolvers, `InlineFootnotesToParenthesesTransform`, and profiles.
+- A table is the parent of its caption (`getParent()`).
+- `CitationsExtension` numbers the citations of every document from 1. Before, a second `convert()` went on with the next number.
+- `HeadingReferenceExtension` finds headings with quotes of the locale set by `SmartQuotesExtension`, and keeps `$10` in an unresolved reference. In round-trip mode the link always has `data-djot-heading-ref-display`, so quotes and `*` in a reference survive. A reference whose label a profile removed prints nothing.
+- Rendering one parsed document twice gives the same output with `HeadingReferenceExtension`, `SemanticSpanExtension`, `FigureGroupExtension` and `HeadingPermalinksExtension`. Permalinks are no longer part of the document after `render()`. Attributes that a listener or `DefaultAttributesExtension` sets on nodes stay in the document, so the round-trip source of a second render can contain them.
+- `MentionsExtension` leaves the `@example` in `me@example.org` as text.
+
+### Behavior changes: converters
 
 `MarkdownToDjot` follows Markdown for numbered lines: `2. item` directly below paragraph text stays text, because only a list that starts with 1 can interrupt a paragraph. Add a blank line above the list to keep it a list.
 
@@ -101,6 +131,17 @@ These protected methods used to get an indented block with its indentation alrea
 
 If you override one of them and look at the line, trim it first: `ltrim($lines[$start], " \t")`. Pass `$lines` to the parent method unchanged.
 
+The public method `ListParser::disambiguateListStyle()` is gone. `BlockParser` settles the style of a list while it reads the items.
+
+### Subclasses of the extensions and nodes
+
+- `CodeGroupExtension::reconstructDjotSource()` takes the active `HtmlRenderer` as third parameter.
+- `HeadingReferenceExtension` keeps only `normalizeQuotes()`, `$cssClass`, `$headingTargets` and `$headingTargetCounts` of its protected members. The parsed link has no `data-heading-ref` attribute any more, and its URL is `#` in the document.
+- `TabsExtension::renderDefinitionListToDjot()`, `renderTableToDjot()` and `renderAlignedSeparator()` are gone. `HtmlToDjot` writes these blocks.
+- `Link::setReferenceLabel()` and `Image::setReferenceLabel()` accept `null`. Change the parameter to `?string` if you override them.
+- The protected method `SemanticSpanExtension::renderAttributes()` is gone. Extensions that write attributes can use `FilteredAttributesTrait`.
+- `Node::getNestedNodes()` returns the children, and for a table its caption too. Code that walks a document through `getChildren()` still does not see captions.
+
 ### Subclasses of the converters
 
 Add the new optional parameter if you override `HtmlToDjot::formatCaptionText()`: `?DOMElement $caption = null`. PHP stops with a fatal error otherwise.
@@ -109,11 +150,6 @@ These protected methods are gone:
 
 - `MarkdownToDjot`: `countDefinitions()`, `isDefinedOnce()` and `indentedCode()`
 - `BbcodeToDjot`: `convertLists()`, `convertQuotes()` and `parseQuotesWithDepth()`, replaced by `convertContainers()`
-
-### Subclasses of extensions, and table captions
-
-- The protected method `SemanticSpanExtension::renderAttributes()` is gone. Extensions that write attributes can use `FilteredAttributesTrait`.
-- `Table::getNestedNodes()` returns the caption too. Code that walks a document through `getChildren()` still does not see captions.
 
 ## Upgrading to 0.1.38
 

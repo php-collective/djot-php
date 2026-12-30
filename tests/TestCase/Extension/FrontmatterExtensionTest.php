@@ -8,6 +8,7 @@ use Djot\DjotConverter;
 use Djot\Extension\Frontmatter;
 use Djot\Extension\FrontmatterExtension;
 use PHPUnit\Framework\TestCase;
+use RuntimeException;
 
 class FrontmatterExtensionTest extends TestCase
 {
@@ -587,5 +588,23 @@ DJOT;
 
         $this->assertTrue($ext->hasFrontmatter());
         $this->assertSame('json', $ext->getFormat());
+    }
+
+    public function testNoFrontmatterOfThePreviousDocumentAfterAnException(): void
+    {
+        $extension = new FrontmatterExtension();
+        $converter = new DjotConverter();
+        $converter->addExtension($extension);
+        $converter->getParser()->getInlineParser()->addInlinePattern('/BOOM/', static fn () => throw new RuntimeException('boom'));
+        $converter->convert("---\na: b\n---\n\nx");
+        $this->assertTrue($extension->hasFrontmatter());
+
+        try {
+            $converter->convert('BOOM');
+            $this->fail('No exception');
+        } catch (RuntimeException) {
+        }
+
+        $this->assertFalse($extension->hasFrontmatter());
     }
 }

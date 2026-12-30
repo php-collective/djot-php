@@ -161,13 +161,17 @@ class AttributeParser
      * only contain ASCII alphanumerics, `_`, `:`, and `-`; an identifier may also
      * hold non-ASCII characters, as in djot.js. Any other character
      * outside a quoted value invalidates the entire spec, which then renders
-     * as literal text.
+     * as literal text. So does braced markup, see isBracedMarkup().
      *
-     * @param string $attrStr The attribute string (contents inside {})
+     * @param string $attrStr The attribute string, exactly as it stands between the braces
      * @param bool $anyShorthandName Accept any `.class` / `#id` name parse() takes, such as `#café`
      */
     public static function isValid(string $attrStr, bool $anyShorthandName = false): bool
     {
+        if (self::isBracedMarkup($attrStr)) {
+            return false;
+        }
+
         $stripped = self::removeComments($attrStr);
 
         $name = '[a-zA-Z0-9_:-]+';
@@ -182,6 +186,18 @@ class AttributeParser
             . ')';
 
         return preg_match('/^\s*+(?:' . $token . '(?:\s++' . $token . ')*+)?\s*$/', $stripped) === 1;
+    }
+
+    /**
+     * Whether brace contents are a deletion or emphasis, such as `-debug=true-`, that would also read as attributes.
+     *
+     * djot.js takes such a line as attributes, which loses its text.
+     */
+    public static function isBracedMarkup(string $attrStr): bool
+    {
+        $first = $attrStr[0] ?? '';
+
+        return ($first === '-' || $first === '_') && strlen($attrStr) > 1 && str_ends_with($attrStr, $first);
     }
 
     /**

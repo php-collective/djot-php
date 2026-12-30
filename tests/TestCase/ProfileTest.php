@@ -1244,15 +1244,16 @@ DJOT;
 
     public function testRoundTripSourceFollowsTheProfile(): void
     {
-        $djot = "::: code-group\n*b* `<b>`{=html}\n\n```php\nx\n```\n:::";
+        $djot = "::: code-group\n*b* `<b>`{=html}\n\n```php\nx\n```\n:::\n\nABC\n\n*[ABC]: Long";
 
-        $converter = new DjotConverter(profile: Profile::article()->denyInline(['strong']));
+        $converter = new DjotConverter(profile: Profile::article()->denyInline(['strong', 'abbreviation']));
         $converter->getHtmlRenderer()->setRoundTripMode(true);
         $converter->addExtension(new CodeGroupExtension());
         $html = $converter->convert($djot);
 
         $this->assertStringNotContainsString('{=html}', $html);
         $this->assertStringNotContainsString('*b*', $html);
+        $this->assertStringNotContainsString('*[ABC]', $html);
 
         $converter = new DjotConverter(profile: Profile::full());
         $converter->getHtmlRenderer()->setRoundTripMode(true);
@@ -1285,5 +1286,36 @@ DJOT;
 
         $this->expectException(ProfileViolationException::class);
         (new DjotConverter(profile: Profile::article()->onDisallowed(Profile::ACTION_ERROR)))->convert("| a |\n^ `<b>`{=html}");
+    }
+
+    public function testManyDisallowedNodesKeepTheirOrder(): void
+    {
+        $djot = str_repeat(':a: x *b* [^c] ', 3);
+        $this->assertSame(
+            '<p>' . rtrim(str_repeat(':a: x <strong>b</strong> [^c] ', 3)) . "</p>\n",
+            (new DjotConverter(profile: Profile::comment()))->convert($djot),
+        );
+        $this->assertSame(
+            '<p>' . rtrim(str_repeat(' x <strong>b</strong>  ', 3)) . "</p>\n",
+            (new DjotConverter(profile: Profile::comment()->onDisallowed(Profile::ACTION_STRIP)))->convert($djot),
+        );
+    }
+
+    public function testErrorActionLeavesTheDocumentUnchanged(): void
+    {
+        foreach (["one *bold* text\n\ntwo", "| a |\n^ c _d_ *bold* e\n\ntwo", "[l](u)\n\n- *bold*\n- x\n\ntwo"] as $djot) {
+            $converter = new DjotConverter();
+            $document = $converter->parse($djot);
+            $before = $converter->render($document);
+            $profile = Profile::full()->denyInline(['strong'])->onDisallowed(Profile::ACTION_ERROR)
+                ->setLinkPolicy(LinkPolicy::unrestricted()->addRelAttribute('nofollow'));
+
+            try {
+                (new ProfileFilter())->filter($document, $profile);
+                $this->fail('No exception');
+            } catch (ProfileViolationException) {
+                $this->assertSame($before, $converter->render($document));
+            }
+        }
     }
 }

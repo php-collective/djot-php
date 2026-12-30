@@ -65,8 +65,15 @@ use Djot\Renderer\HtmlRenderer;
  * </section>
  * ```
  */
-class HeadingPermalinksExtension implements ExtensionInterface
+class HeadingPermalinksExtension implements ResettableExtensionInterface
 {
+    /**
+     * Headings changed in this render, with the nodes added and whether the id was added too.
+     *
+     * @var list<array{\Djot\Node\Block\Heading, list<\Djot\Node\Node>, bool}>
+     */
+    private array $changed = [];
+
     /**
      * @param string $symbol The symbol to display (e.g., '¶', '#', '🔗')
      * @param string $position Where to place the link: 'before' or 'after'
@@ -117,9 +124,11 @@ class HeadingPermalinksExtension implements ExtensionInterface
                 return;
             }
 
+            $addedId = !$node->hasAttribute('id');
+
             // Set it explicitly so the renderer uses this ID, not one generated
             // from the modified heading content (which would include the permalink symbol)
-            if (!$node->hasAttribute('id')) {
+            if ($addedId) {
                 $node->setAttribute('id', $id);
             }
 
@@ -142,15 +151,36 @@ class HeadingPermalinksExtension implements ExtensionInterface
             $span->appendChild($link);
 
             // Add to heading
+            $space = new Text(' ');
+            $this->changed[] = [$node, [$space, $span], $addedId];
             if ($this->position === 'before') {
-                $space = new Text(' ');
                 $node->prependChild($space);
                 $node->prependChild($span);
             } else {
-                $node->appendChild(new Text(' '));
+                $node->appendChild($space);
                 $node->appendChild($span);
             }
         });
+
+        $converter->addOutputTransformer(function (string $html): string {
+            $this->clear();
+
+            return $html;
+        });
+    }
+
+    /**
+     * Take the permalinks out of the document again, so the next render starts from what was parsed.
+     */
+    public function clear(): void
+    {
+        foreach ($this->changed as [$heading, $added, $addedId]) {
+            $heading->removeChildren($added);
+            if ($addedId) {
+                $heading->removeAttribute('id');
+            }
+        }
+        $this->changed = [];
     }
 
     protected function hasPermalink(Heading $node, string $id): bool

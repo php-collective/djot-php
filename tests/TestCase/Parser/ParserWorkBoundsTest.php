@@ -117,4 +117,36 @@ final class ParserWorkBoundsTest extends TestCase
 
         return $listParser->calls;
     }
+
+    public function testNestedDivsDoNotRepeatTheBodyScanPerLevel(): void
+    {
+        $lines = 1000;
+        $this->assertLessThan(10 * $lines, $this->countMarkerParses(str_repeat("::: a\n", $lines)));
+    }
+
+    public function testRepeatedReferencesToALongDefinitionAreLimited(): void
+    {
+        $long = str_repeat('u', 190000);
+        $definitions = [
+            "[r]: $long" => 'href="u',
+            "{t=\"$long\"}\n[r]: u" => ' t="u',
+            "{#$long}\n# r" => 'href="#u',
+        ];
+        foreach ($definitions as $definition => $copy) {
+            $converter = new DjotConverter(warnings: true);
+            $html = $converter->convert(str_repeat('[r][] ', 100) . "\n\n$definition");
+
+            $this->assertSame(52, substr_count($html, $copy));
+            $this->assertSame(48, substr_count($html, '<a>r</a>'));
+            $this->assertCount(48, $converter->getWarnings());
+            $this->assertStringContainsString('limit for repeated references', $converter->getWarnings()[0]->getMessage());
+        }
+    }
+
+    public function testRepeatedReferencesBelowTheLimitAllResolve(): void
+    {
+        $html = (new DjotConverter())->convert(str_repeat('[x][r] ', 20000) . "\n\n[r]: https://example.org/" . str_repeat('u', 100));
+
+        $this->assertSame(20000, substr_count($html, 'href='));
+    }
 }

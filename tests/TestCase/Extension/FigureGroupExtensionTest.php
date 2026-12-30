@@ -6,6 +6,7 @@ namespace Djot\Test\TestCase\Extension;
 
 use Djot\DjotConverter;
 use Djot\Extension\FigureGroupExtension;
+use Djot\Node\Block\Div;
 use Djot\Renderer\MarkdownRenderer;
 use Djot\Renderer\PlainTextRenderer;
 use Djot\Renderer\RendererInterface;
@@ -228,5 +229,17 @@ HTML . "\n", $html);
         $html = $this->convert("::: figure\n:::\n\n{.x}\n^ Group caption\n");
 
         $this->assertStringContainsString('<figcaption class="x">Group caption</figcaption>', $html);
+    }
+
+    public function testDocumentIsUnchangedAfterRender(): void
+    {
+        $converter = new DjotConverter();
+        $converter->addExtension(new FigureGroupExtension());
+        $document = $converter->parse("::: figure\n\n::: figure\nx\n:::\n:::\n^ cap");
+
+        $html = $converter->render($document);
+
+        $this->assertInstanceOf(Div::class, $document->getChildren()[0]);
+        $this->assertSame($html, $converter->render($document));
     }
 }

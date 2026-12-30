@@ -85,13 +85,6 @@ class SemanticSpanExtension implements ExtensionInterface
                 return;
             }
 
-            // Remove semantic attributes from node (they're processed, not rendered)
-            $node->removeAttribute('kbd');
-            $node->removeAttribute('dfn');
-            $node->removeAttribute('abbr');
-            $node->removeAttribute('samp');
-            $node->removeAttribute('var');
-
             $this->attributeRenderer = $renderer;
             $titleAllowed = $renderer->isAttributeAllowed('title');
 
@@ -129,8 +122,8 @@ class SemanticSpanExtension implements ExtensionInterface
                 }
             }
 
-            // Wrap in span with remaining attributes if any exist
-            $attrsHtml = $this->filteredAttributes($node, []);
+            // The node keeps all attributes for the next render.
+            $attrsHtml = $this->filteredAttributes($node, ['kbd', 'dfn', 'abbr', 'samp', 'var']);
             if ($attrsHtml !== '') {
                 $html = '<span' . $attrsHtml . '>' . $html . '</span>';
             }

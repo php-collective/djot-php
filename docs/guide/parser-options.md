@@ -392,9 +392,9 @@ Note: `significantNewlines` is deprecated; it enables both `blocksInterruptParag
 
 ## Block Interrupts Paragraphs Mode
 
-`blocksInterruptParagraphs` allows top-level block elements - lists, blockquotes, headings, tables, thematic breaks, and code/div/comment fences - to interrupt a paragraph without a preceding blank line. It **also** interrupts a list item's lead paragraph, so an indented non-list block (blockquote, heading, fenced code, or thematic break) nests inside the open item without a blank line. It does **not** nest a sublist inside a list item - that requires [Nested Lists Without Blank Line](#nested-lists-without-blank-line-mode) mode.
+`blocksInterruptParagraphs` allows top-level block elements - lists, blockquotes, headings, tables, thematic breaks, and code/div/comment fences - to interrupt a paragraph without a preceding blank line. It **also** interrupts a list item's lead paragraph, so an indented block of the same kinds, a sublist included, nests inside the open item without a blank line. A list opened by a number other than 1 (`2. x`) is the exception: it nests only with [Nested Lists Without Blank Line](#nested-lists-without-blank-line-mode) mode.
 
-Use it when you want markdown-like top-level interruption and non-list nesting in list items, but otherwise spec-compliant djot: a sublist under a list item still requires a blank line.
+Use it when you want blocks to start without a blank line everywhere, as in Markdown.
 
 ### Enabling Block Interrupts Paragraphs Mode
 
@@ -435,7 +435,7 @@ two
 </ul>
 ```
 
-A non-list block also nests inside a list item without a blank line. For example, a blockquote under the item:
+A block also nests inside a list item without a blank line. For example, a blockquote under the item:
 
 ```php
 $converter = DjotConverter::withBlocksInterruptParagraphs();
@@ -455,9 +455,9 @@ b</p>
 </ul>
 ```
 
-In-list interruption uses the **same** lone-marker lookahead as the top-level path: an ambiguous single-line marker (`>` comparison, `|`, a lone bullet) stays literal, while unambiguous openers (`#`, fenced code, `:::`, `---`) and real multi-line blocks nest. So `- Item\n  > quote` (a single `>` line) keeps `> quote` as literal text, exactly as `Foo\n> quote` does at the top level.
+The same markers interrupt in a list item and at the top level, and one line is enough: `- Item\n  > quote` nests a blockquote as `Foo\n> quote` starts one. An empty marker (`-` or `1.` with no text), a `|` that forms no table row and a list number other than 1 stay text.
 
-A sublist does **not** nest with this flag alone (that requires [Nested Lists Without Blank Line](#nested-lists-without-blank-line-mode) mode):
+A sublist nests too:
 
 ```php
 $converter = DjotConverter::withBlocksInterruptParagraphs();
@@ -469,7 +469,11 @@ Output:
 <ul>
 <li>
 Item
-- sub
+<ul>
+<li>
+sub
+</li>
+</ul>
 </li>
 </ul>
 ```
@@ -480,9 +484,9 @@ Item
 |----------------------------------------------------------------|---------|-----------------------------|-----------------------|
 | Block elements interrupt top-level paragraphs                  | No      | **Yes**                     | Yes                   |
 | Non-list block nests in list item without a blank line         | No      | **Yes**                     | Yes                   |
-| Sublist nests in list item without a blank line                | No      | No                          | Yes                   |
+| Sublist nests in list item without a blank line                | No      | **Yes**, except `2.` and up | Yes                   |
 
-The two granular levers are independent. `blocksInterruptParagraphs` alone does not nest sublists; `nestedListsWithoutBlankLine` alone does not interrupt top-level paragraphs or nest non-list blocks. `significantNewlines` enables both simultaneously.
+`blocksInterruptParagraphs` alone nests nearly every sublist as well; `nestedListsWithoutBlankLine` alone does not interrupt top-level paragraphs or nest non-list blocks. `significantNewlines` enables both simultaneously.
 
 ## Nested Lists Without Blank Line Mode
 
@@ -554,7 +558,7 @@ Item
 
 | Behavior                                               | Default | `nestedListsWithoutBlankLine` | `blocksInterruptParagraphs` | both |
 |--------------------------------------------------------|---------|-------------------------------|-----------------------------|------|
-| Sublist nests in list item without a blank line        | No      | **Yes**                       | No                          | Yes  |
+| Sublist nests in list item without a blank line        | No      | **Yes**                       | Yes, except `2.` and up     | Yes  |
 | Non-list block nests in list item without a blank line | No      | No                            | **Yes**                     | Yes  |
 | Block elements interrupt top-level paragraphs          | No      | No                            | Yes                         | Yes  |
 

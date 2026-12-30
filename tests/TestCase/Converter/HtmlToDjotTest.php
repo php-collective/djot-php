@@ -1679,8 +1679,9 @@ DJOT;
 
 {label=Defs}
 ::: tab
-Term
-: Desc with *em*
+: Term
+
+  Desc with *em*
 :::
 ::::
 DJOT;
