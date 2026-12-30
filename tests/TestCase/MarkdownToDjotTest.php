@@ -1468,6 +1468,19 @@ DJOT;
                 "[r]: /u \"t\"\n[r]: /v \"t\"\n  ~~~\ny\n ~~~\n",
                 "{title=\"t\"}\n[r]: /u\n\n  ~~~\ny\n ~~~\n",
             ],
+            'later untitled definition keeps the titled first' => [
+                "[r]\n\n[r]: /first \"A\"\n[r]: /second\n",
+                "[r][]\n\n{title=\"A\"}\n[r]: /first\n",
+            ],
+            'later untitled definition keeps the first' => ["[r]\n\n[r]: /a\n\n[r]: /b\n", "[r][]\n\n[r]: /a\n\n"],
+            'invalid definition does not hide a later valid one' => [
+                "[r]\n\n[r]: /bad)\n\n[r]: /valid \"Tip\"\n",
+                "[r][]\n\n[r]: /bad)\n\n{title=\"Tip\"}\n[r]: /valid\n",
+            ],
+            'definition text in a list item does not hide a later definition' => [
+                "- x\n\n  [r]: /a \"t\"\n\n[r]: /b\n\n[r]\n",
+                "- x\n\n  [r]: /a \"t\"\n\n[r]: /b\n\n[r][]\n",
+            ],
             'blank reference label with a title' => ["[ ]: /url \"Tip\"\n", "[ ]: /url \"Tip\"\n"],
             'reference label with an unescaped bracket and a title' => ["[[text]: /url \"Tip\"\n", "[[text]: /url \"Tip\"\n"],
             'titled reference label with emphasis' => [

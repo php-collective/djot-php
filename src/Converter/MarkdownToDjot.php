@@ -403,8 +403,15 @@ class MarkdownToDjot
                 && preg_match('/^[ \t]*("(?:\\\\.|[^"\\\\]++)*+"|\'(?:\\\\.|[^\'\\\\]++)*+\'|\((?:\\\\.|[^()\\\\]++)*+\))[ \t]*\r?$/', $lines[$i + 1], $nextTitle) === 1;
             $title = $titleLine ? $nextTitle[1] : $definedTitle;
             // Labels with escapes or references are left to the inline conversion, like their uses.
-            if ($isReferenceDefinition && $title !== '' && !$inList && strpbrk($definition[1], '&\\') === false) {
-                // Markdown keeps the first definition of a label, Djot the last one.
+            $writesTitle = $isReferenceDefinition && $title !== '' && !$inList && strpbrk($definition[1], '&\\') === false;
+            // Without a title, the next line may still hold one.
+            $completeDefinition = $isReferenceDefinition && !$titleLine
+                && ($i + 1 >= $lineCount || preg_match('/^\s*["\'(]/', $lines[$i + 1]) !== 1);
+            // Markdown keeps the first definition of a label, Djot the last one.
+            if (
+                $writesTitle || ($isReferenceDefinition && $completeDefinition && $title === ''
+                    && $this->balancedDestination($definition[2]) && $this->validReferenceLabel($definition[1]))
+            ) {
                 if (isset($definedLabels[$label])) {
                     $i += $titleLine ? 1 : 0;
                     if ($afterReferenceDefinition && $i + 1 < $lineCount && preg_match('/^[ \t]+\S/', $lines[$i + 1]) === 1) {
@@ -416,6 +423,8 @@ class MarkdownToDjot
                     continue;
                 }
                 $definedLabels[$label] = true;
+            }
+            if ($isReferenceDefinition && $writesTitle) {
                 if (!$afterReferenceDefinition && $result !== [] && trim($result[count($result) - 1]) !== '') {
                     $result[] = '';
                 }
@@ -444,12 +453,7 @@ class MarkdownToDjot
 
                 continue;
             }
-            // Without a title, the next line may still hold one.
-            $isReferenceDefinition = $isReferenceDefinition && !$titleLine
-                && ($i + 1 >= $lineCount || preg_match('/^\s*["\'(]/', $lines[$i + 1]) !== 1);
-            if ($isReferenceDefinition) {
-                $definedLabels[$label] = true;
-            }
+            $isReferenceDefinition = $completeDefinition;
 
             // Djot has no setext headings, so write them with `#` markers.
             $underline = !$isLiteral && (!$inParagraph || $afterReferenceDefinition) && !$inList
