@@ -2736,6 +2736,12 @@ class BlockParser
         ) {
             $state['paragraphOpen'] = false;
         }
+        if (
+            !$wasInBlock && $state['paragraphOpen'] && $innermostItem === null
+            && $this->blocksInterruptParagraphs && $this->startsNewBlock($line, [$line], 0)
+        ) {
+            $state['paragraphOpen'] = false;
+        }
         $paragraphWasOpen = $state['paragraphOpen'];
         $this->trackBlockQuoteLazyState($line, $state);
         if (!$wasInBlock && $state['inFence']) {
@@ -2759,6 +2765,7 @@ class BlockParser
                 && !preg_match('/^(?:[-*][ \t]*){3,}$/', $trimmed)
             ) {
                 $scan['listColumns'][] = $indent;
+                $this->trackFenceBehindMarker($trimmed, $indent, $scan);
             }
         }
         if (!$paragraphWasOpen && $state['paragraphOpen'] && $this->onlyContainerMarkers($trimmed)) {
@@ -2779,6 +2786,42 @@ class BlockParser
             || (!$paragraphWasOpen && preg_match('/^#+(?:[ \t]|$)/', $trimmed) === 1);
         if ($scan['inHeading'] || (!$paragraphWasOpen && $this->isSingleLineBlock($trimmed))) {
             $state['paragraphOpen'] = false;
+        }
+    }
+
+    /**
+     * Open the code fence that starts on the line of its list marker (`- ``` php`, `- - ~~~`).
+     *
+     * @param string $line
+     * @param int $column
+     * @param array{state: array{inFence:bool,fenceChar:string,fenceLength:int,inComment:bool,commentLength:int,paragraphOpen:bool,headingOpen:bool}, inHeading: bool, quoteParagraph: bool, listColumns: array<int>, fenceItem: int|null} $scan
+     */
+    private function trackFenceBehindMarker(string $line, int $column, array &$scan): void
+    {
+        if (!$this->mayHoldFence($line)) {
+            return;
+        }
+        $columns = [];
+        for ($level = 0; $level < self::MAX_NESTING_DEPTH; $level++) {
+            $marker = $this->listParser->parseListItemMarker($line);
+            if ($marker === null) {
+                return;
+            }
+            $columns[] = $column;
+            $content = ltrim($marker['content'], " \t");
+            $fence = $this->fencedBlockParser->parseCodeFenceOpener($content);
+            if ($fence !== null) {
+                $scan['listColumns'] = [...$scan['listColumns'], ...array_slice($columns, 1)];
+                $scan['fenceItem'] = $column;
+                $scan['state']['inFence'] = true;
+                $scan['state']['fenceChar'] = $fence['char'];
+                $scan['state']['fenceLength'] = $fence['length'];
+                $scan['state']['paragraphOpen'] = false;
+
+                return;
+            }
+            $column += strlen($line) - strlen($content);
+            $line = $content;
         }
     }
 
