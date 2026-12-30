@@ -12,6 +12,7 @@ use Djot\Node\Inline\Link;
 use Djot\Node\Inline\Text;
 use Djot\Node\Node;
 use Djot\Renderer\HtmlRenderer;
+use Djot\Util\StringUtil;
 use Random\RandomException;
 
 /**
@@ -181,7 +182,7 @@ class HeadingReferenceExtension implements ResettableExtensionInterface, BeforeR
     {
         $escaped = htmlspecialchars($text, ENT_NOQUOTES | ENT_HTML5, 'UTF-8');
 
-        return str_replace("\u{E000}", '&nbsp;', $escaped);
+        return str_replace(StringUtil::NBSP_PLACEHOLDER, '&nbsp;', $escaped);
     }
 
     /**
@@ -191,7 +192,7 @@ class HeadingReferenceExtension implements ResettableExtensionInterface, BeforeR
     {
         $escaped = htmlspecialchars($text, ENT_COMPAT | ENT_HTML5, 'UTF-8');
 
-        return str_replace("\u{E000}", '&nbsp;', $escaped);
+        return str_replace(StringUtil::NBSP_PLACEHOLDER, '&nbsp;', $escaped);
     }
 
     protected function resolveRenderedReferences(string $html): string

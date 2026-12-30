@@ -381,10 +381,10 @@ class AnsiRenderer implements RendererInterface
 
         $output = trim($output) . "\n";
 
-        // The internal non-breaking-space placeholder (U+E000) collapses to an
+        // The internal non-breaking-space placeholder collapses to an
         // ordinary space in terminal output. Done as the final step, after
         // trimming, so placeholder-derived leading indentation survives.
-        return str_replace("\u{E000}", ' ', $output);
+        return str_replace(StringUtil::NBSP_PLACEHOLDER, ' ', $output);
     }
 
     protected function renderNode(Node $node): string

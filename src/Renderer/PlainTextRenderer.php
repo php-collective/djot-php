@@ -101,10 +101,10 @@ class PlainTextRenderer implements RendererInterface
 
         $text = trim($text) . "\n";
 
-        // The internal non-breaking-space placeholder (U+E000) collapses to an
+        // The internal non-breaking-space placeholder collapses to an
         // ordinary space in plain text. Done as the final step, after trimming, so
         // placeholder-derived leading indentation (e.g. in a line block) survives.
-        return str_replace("\u{E000}", ' ', $text);
+        return str_replace(StringUtil::NBSP_PLACEHOLDER, ' ', $text);
     }
 
     protected function renderNode(Node $node): string

@@ -16,6 +16,7 @@ use Djot\Node\Inline\SoftBreak;
 use Djot\Node\Inline\Symbol;
 use Djot\Node\Inline\Text;
 use Djot\Node\Node;
+use Djot\Util\StringUtil;
 
 /**
  * Shared service for generating and deduplicating heading IDs
@@ -175,8 +176,8 @@ class HeadingIdTracker
      */
     protected function slug(string $text): string
     {
-        // An escaped space (placeholder U+E000) separates words like a space.
-        $text = str_replace("\u{E000}", ' ', $text);
+        // An escaped space (NBSP_PLACEHOLDER) separates words like a space.
+        $text = str_replace(StringUtil::NBSP_PLACEHOLDER, ' ', $text);
 
         return trim(preg_replace('/[^0-9A-Za-z\x{0080}-\x{10FFFF}]+/u', '-', $text) ?? $text, '-');
     }

@@ -509,6 +509,7 @@ class BlockParser
     public function parseBlockContent(Node $parent, array $lines): void
     {
         $this->mayHaveTableRowspans = true;
+        $lines = array_map(StringUtil::scrubPlaceholder(...), $lines);
         $this->parseBlocks($parent, $lines, 0, array_fill(0, count($lines), -1));
     }
 
@@ -623,6 +624,8 @@ class BlockParser
         if (str_contains($input, "\0")) {
             $input = str_replace("\0", "\u{FFFD}", $input);
         }
+        // The escaped-space placeholder must never come from the source.
+        $input = StringUtil::scrubPlaceholder($input);
 
         $lines = $this->splitLines($input);
         $this->sourceLines = $lines;
