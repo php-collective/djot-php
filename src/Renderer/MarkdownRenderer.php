@@ -507,7 +507,7 @@ class MarkdownRenderer implements RendererInterface
 
         $body = preg_replace('/^' . self::HARD_BREAK . '/m', '<br>', $body) ?? $body;
         // Content that prints nothing can leave a line blank, and a closing tag after that would open an HTML block.
-        $body = preg_replace('/\n(?:[\x00-\x05\x07\x0B \t]*+\n)++/', "\n", $body) ?? $body;
+        $body = preg_replace('/(\A|\n)(?:[\x00-\x05\x07\x0B \t]*+\n)++/', '$1', $body) ?? $body;
         // Alone on the first line, the tag would open an HTML block.
         $body = preg_replace('/\A((?:<br>[\x00-\x08\x0B \t]*+)++)\n\s*/', '$1', $body) ?? $body;
 
@@ -1027,7 +1027,7 @@ class MarkdownRenderer implements RendererInterface
         $core = $coreLength > 0 ? substr($inner, strlen($leading), $coreLength) : '';
 
         if ($core === '') {
-            return $inner === '' ? '' : '<' . $tag . '>' . $inner . '</' . $tag . '>';
+            return $inner === '' ? '' : $this->wrapInTag($inner, $tag);
         }
 
         $previous = $this->adjacentSiblingCharacter($node, false);
@@ -1562,9 +1562,8 @@ class MarkdownRenderer implements RendererInterface
     /**
      * A tag alone on the first line of a paragraph would open an HTML block, so a line break at its start goes before it.
      */
-    private function wrapInTag(Node $node, string $tag): string
+    private function wrapInTag(string $content, string $tag): string
     {
-        $content = $this->renderChildren($node);
         $start = preg_match('/^(?:[\x00\x0B \t]|' . StringUtil::NBSP_PLACEHOLDER . ')*+\n[\x00\s]*/', $content, $match) === 1 ? $match[0] : '';
 
         return $start . '<' . $tag . '>' . substr($content, strlen($start)) . '</' . $tag . '>';
@@ -1573,25 +1572,25 @@ class MarkdownRenderer implements RendererInterface
     protected function renderSuperscript(Superscript $node): string
     {
         // Markdown doesn't have native superscript, use HTML
-        return $this->wrapInTag($node, 'sup');
+        return $this->wrapInTag($this->renderChildren($node), 'sup');
     }
 
     protected function renderSubscript(Subscript $node): string
     {
         // Markdown doesn't have native subscript, use HTML
-        return $this->wrapInTag($node, 'sub');
+        return $this->wrapInTag($this->renderChildren($node), 'sub');
     }
 
     protected function renderHighlight(Highlight $node): string
     {
         // Markdown doesn't have native highlight, use HTML
-        return $this->wrapInTag($node, 'mark');
+        return $this->wrapInTag($this->renderChildren($node), 'mark');
     }
 
     protected function renderInsert(Insert $node): string
     {
         // Use HTML ins tag
-        return $this->wrapInTag($node, 'ins');
+        return $this->wrapInTag($this->renderChildren($node), 'ins');
     }
 
     protected function renderDelete(Delete $node): string

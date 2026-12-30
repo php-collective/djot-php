@@ -1546,6 +1546,24 @@ DJOT;
         $this->assertLessThan(32, $time(16000) / max(0.002, $time(2000)));
     }
 
+    #[DataProvider('firstLineProvider')]
+    public function testNoTagAloneOnTheFirstLine(string $djot, string $expected): void
+    {
+        $this->assertSame($expected, (new MarkdownRenderer())->render((new DjotConverter())->parse($djot)));
+    }
+
+    /**
+     * @return array<string, array{string, string}>
+     */
+    public static function firstLineProvider(): array
+    {
+        return [
+            'deletion' => ["{-\n-}\n<b>", "<del></del>\n\\<b>\n"],
+            'deletion with a hard break' => ["{-\\\n-}\n<b>", "<br><del></del>\n\\<b>\n"],
+            'line break after an empty line' => ["\x07\n\\\n\x07\n`a`\n<b>", "<br>`a`\n\\<b>\n"],
+        ];
+    }
+
     #[DataProvider('emptyLineProvider')]
     public function testNoBlankLineInsideAParagraph(string $empty): void
     {
