@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Djot\Parser\Utility;
 
 use Djot\Node\Node;
+use Djot\Util\StringUtil;
 
 /**
  * Shared utility for parsing djot attribute strings.
@@ -77,7 +78,7 @@ class AttributeParser
     public static function parse(string $attrStr): array
     {
         // Remove comments before parsing
-        $attrStr = self::removeComments($attrStr);
+        $attrStr = self::removeComments(StringUtil::scrubPlaceholder($attrStr));
 
         $attributes = [];
 
@@ -177,7 +178,7 @@ class AttributeParser
     public static function parseOrdered(string $attrStr): array
     {
         // Remove comments before parsing
-        $attrStr = self::removeComments($attrStr);
+        $attrStr = self::removeComments(StringUtil::scrubPlaceholder($attrStr));
 
         $attributes = [];
 
@@ -294,7 +295,7 @@ class AttributeParser
     public static function applyToNode(Node $node, string $attrStr): void
     {
         // Remove comments before parsing
-        $attrStr = self::removeComments($attrStr);
+        $attrStr = self::removeComments(StringUtil::scrubPlaceholder($attrStr));
 
         // Single-pass regex that matches all token types in source order.
         // Order matters: quoted values and invalid unquoted values must be matched/skipped

@@ -10,6 +10,7 @@ use Djot\Node\Block\Div;
 use Djot\Node\Block\Paragraph;
 use Djot\Node\Document;
 use Djot\Node\Inline\Span;
+use Djot\Parser\Utility\AttributeParser;
 use Djot\Renderer\HtmlRenderer;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
@@ -106,5 +107,24 @@ class EscapedSpacePlaceholderTest extends TestCase
         $document->appendChild($paragraph);
 
         $this->assertSame("<p><span>a\u{FFFD}b</span></p>\n", (new HtmlRenderer())->render($document));
+    }
+
+    public function testAttributeParseScrubsTheSourcePlaceholder(): void
+    {
+        $this->assertSame(['title' => "a\u{FFFD}b"], AttributeParser::parse("title=\"a\u{FDD0}b\""));
+    }
+
+    public function testAttributeParseOrderedScrubsTheSourcePlaceholder(): void
+    {
+        $this->assertSame(['title' => "a\u{FFFD}b"], AttributeParser::parseOrdered("title=\"a\u{FDD0}b\""));
+    }
+
+    public function testAttributeApplyToNodeScrubsTheSourcePlaceholder(): void
+    {
+        $paragraph = new Paragraph();
+        AttributeParser::applyToNode($paragraph, "title=\"a\u{FDD0}b\"");
+        $document = new Document();
+        $document->appendChild($paragraph);
+        $this->assertSame("<p title=\"a\u{FFFD}b\"></p>\n", (new HtmlRenderer())->render($document));
     }
 }
