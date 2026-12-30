@@ -354,17 +354,21 @@ class HtmlRenderer implements RendererInterface
     }
 
     /**
-     * The div to render in place of a group, so that listeners do not change what its source is rebuilt from.
-     *
+     * @internal For the extensions that store the source of a div.
+     */
+    public function getDivSource(): DivSource
+    {
+        return $this->getRenderContext()->divSource ??= new DivSource();
+    }
+
+    /**
      * @internal
      */
-    public function copyForRender(Div $group): Div
+    public function setDivSource(DivSource $divSource): static
     {
-        if (!$this->roundTripMode || DivSource::exact($group, $this) !== null) {
-            return $group;
-        }
+        $this->sharedRenderContext->divSource = $divSource;
 
-        return $this->getRenderContext()->copies[] = $group->copyInPlace();
+        return $this;
     }
 
     public function render(Document $document): string

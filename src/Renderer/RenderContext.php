@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Djot\Renderer;
 
+use Djot\Util\DivSource;
 use Djot\Util\HeadingReferenceMarkers;
 
 /**
@@ -52,11 +53,9 @@ class RenderContext
     public array $inlineFootnoteRenderers = [];
 
     /**
-     * Copies rendered in place of a node. Heading ids are kept by object id, which must not be used again.
-     *
-     * @var list<\Djot\Node\Node>
+     * Set once the source of a tab set or code group has to be rebuilt.
      */
-    public array $copies = [];
+    public ?DivSource $divSource = null;
 
     /**
      * Set only while a whole document is rendered with HeadingReferenceExtension.
@@ -86,6 +85,6 @@ class RenderContext
         $this->collectedFootnotes = [];
         $this->inlineFootnoteRenderers = [];
         $this->headingReferences = null;
-        $this->copies = [];
+        $this->divSource = null;
     }
 }

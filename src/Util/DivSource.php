@@ -4,6 +4,9 @@ declare(strict_types=1);
 
 namespace Djot\Util;
 
+use Closure;
+use Djot\Converter\HtmlToDjot;
+use Djot\Event\RenderEvent;
 use Djot\Node\Block\Div;
 use Djot\Node\Block\Heading;
 use Djot\Node\Document;
@@ -14,6 +17,7 @@ use Djot\Node\Inline\Text;
 use Djot\Node\Node;
 use Djot\Renderer\HtmlRenderer;
 use Djot\SafeMode;
+use WeakMap;
 
 /**
  * The Djot source of a div for the round trip, taken without touching the running render.
@@ -22,6 +26,36 @@ use Djot\SafeMode;
  */
 final class DivSource
 {
+    /**
+     * Copies of the groups that still have to be written, by the node in the document.
+     *
+     * @var \WeakMap<\Djot\Node\Block\Div, \Djot\Node\Block\Div>
+     */
+    private WeakMap $copies;
+
+    /**
+     * What the groups inside another group look like there, by copy. Every group around them needs it again.
+     *
+     * @var \WeakMap<\Djot\Node\Block\Div, string>
+     */
+    private WeakMap $written;
+
+    /**
+     * The same for groups that go through the HTML importer.
+     *
+     * @var \WeakMap<\Djot\Node\Block\Div, string>
+     */
+    private WeakMap $imported;
+
+    private ?Div $current = null;
+
+    public function __construct()
+    {
+        $this->copies = new WeakMap();
+        $this->written = new WeakMap();
+        $this->imported = new WeakMap();
+    }
+
     /**
      * The lines the div was parsed from, or null if the source has to be rebuilt.
      *
@@ -47,26 +81,87 @@ final class DivSource
     }
 
     /**
-     * A copy to rebuild the source from: links carry their own allowed target, and headings only an authored id.
+     * Keep the div and all groups in it as they are now. A group inside another one is already known.
      */
-    public static function detach(Div $div, HtmlRenderer $active): Div
+    public function snapshot(Div $div, HtmlRenderer $active): void
     {
+        if (isset($this->copies[$div])) {
+            return;
+        }
         $root = $div;
         while ($root->getParent() !== null) {
             $root = $root->getParent();
         }
         $copy = clone $div;
+        $this->addCopies($div, $copy);
+        $this->copies[$div] = $copy;
         self::detachNode($copy, $active->getSafeMode(), $root instanceof Document ? $root->getAbbreviations() : []);
+    }
+
+    /**
+     * The copy to rebuild the source from: links carry their own allowed target, and headings only an authored id.
+     */
+    public function detach(Div $div, HtmlRenderer $active): Div
+    {
+        $this->snapshot($div, $active);
+        $copy = $this->copies[$div];
+        unset($this->copies[$div]);
 
         return $copy;
     }
 
     /**
-     * A renderer without listeners and with its own ids and footnote numbers.
+     * A renderer without listeners of others and with its own ids and footnote numbers.
      */
-    public static function renderer(HtmlRenderer $active): HtmlRenderer
+    public function renderer(HtmlRenderer $active): HtmlRenderer
     {
-        return (new HtmlRenderer())->setRoundTripMode(true)->setSafeMode($active->getSafeMode());
+        $renderer = (new HtmlRenderer())->setRoundTripMode(true)->setSafeMode($active->getSafeMode())->setDivSource($this);
+        $renderer->on('render.div', function (RenderEvent $event) use ($renderer): void {
+            $div = $event->getNode();
+            if (!$div instanceof Div || $div === $this->current || !self::isGroup($div)) {
+                return;
+            }
+            $this->imported[$div] ??= $this->import($div, $renderer);
+            $event->setHtml('<div data-djot-src="' . StringUtil::escapeHtml($this->imported[$div]) . "\"></div>\n");
+        });
+
+        return $renderer;
+    }
+
+    /**
+     * @param \Djot\Node\Block\Div $div
+     * @param \Closure(): string $write
+     */
+    public function once(Div $div, Closure $write): string
+    {
+        return self::isGroup($div) ? $this->written[$div] ??= $write() : $write();
+    }
+
+    private function import(Div $div, HtmlRenderer $renderer): string
+    {
+        $outer = $this->current;
+        $this->current = $div;
+        try {
+            return trim((new HtmlToDjot(trustedRoundTrip: true))->convert($renderer->renderNodeFragment($div)), "\n");
+        } finally {
+            $this->current = $outer;
+        }
+    }
+
+    private static function isGroup(Div $div): bool
+    {
+        return $div->hasClass('tabs') || $div->hasClass('code-group');
+    }
+
+    private function addCopies(Node $node, Node $copy): void
+    {
+        $copies = $copy->getNestedNodes();
+        foreach ($node->getNestedNodes() as $index => $child) {
+            if ($child instanceof Div && $copies[$index] instanceof Div && self::isGroup($child)) {
+                $this->copies[$child] = $copies[$index];
+            }
+            $this->addCopies($child, $copies[$index]);
+        }
     }
 
     /**

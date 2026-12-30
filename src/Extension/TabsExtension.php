@@ -255,6 +255,11 @@ class TabsExtension implements ResettableExtensionInterface
                 return;
             }
 
+            if ($renderer->isRoundTripMode() && DivSource::exact($node, $renderer) === null) {
+                // Before the content is rendered, so that nothing a listener adds gets in.
+                $renderer->getDivSource()->snapshot($node, $renderer);
+            }
+
             $tabs = $this->collectTabs($node, $renderer);
             if ($tabs === []) {
                 return;
@@ -287,7 +292,7 @@ class TabsExtension implements ResettableExtensionInterface
         }
 
         $loose = ['', ''];
-        foreach ($renderer->copyForRender($wrapper)->getChildren() as $child) {
+        foreach ($wrapper->getChildren() as $child) {
             if ($this->isLeftoverCloser($child)) {
                 continue;
             }
@@ -575,8 +580,9 @@ class TabsExtension implements ResettableExtensionInterface
      */
     protected function reconstructDjotSource(Div $wrapper, array $tabs, HtmlRenderer $renderer): string
     {
-        $wrapper = DivSource::detach($wrapper, $renderer);
-        $renderer = DivSource::renderer($renderer);
+        $divSource = $renderer->getDivSource();
+        $wrapper = $divSource->detach($wrapper, $renderer);
+        $renderer = $divSource->renderer($renderer);
         $children = array_values(array_filter($wrapper->getChildren(), fn (Node $child): bool => !$this->isLeftoverCloser($child)));
         $djot = '';
         foreach ($children as $index => $node) {
@@ -695,6 +701,11 @@ class TabsExtension implements ResettableExtensionInterface
     }
 
     protected function renderDivToDjot(Div $div, HtmlRenderer $renderer): string
+    {
+        return $renderer->getDivSource()->once($div, fn (): string => $this->writeDiv($div, $renderer));
+    }
+
+    private function writeDiv(Div $div, HtmlRenderer $renderer): string
     {
         $djotSrc = $div->getAttribute('data-djot-src');
         if ($djotSrc !== null && $djotSrc !== '') {

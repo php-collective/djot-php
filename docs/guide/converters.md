@@ -315,7 +315,7 @@ The following extensions support round-trip via the `data-djot-src` attribute:
 - `TabsExtension` - Generic tabs containers
 - `MermaidExtension` - Mermaid diagrams
 
-Tabs and code groups store the original lines only if they are sure to be right. Otherwise the source is rebuilt from the document, without anything that safe mode or the profile removed, and without what render listeners add, such as permalinks. This happens:
+Tabs and code groups store the original lines only if they are sure to be right. Otherwise the source is rebuilt from the document, without anything that safe mode or the profile removed, and without what listeners add during that render, such as permalinks. This happens:
 
 - in safe mode
 - when the profile has a link policy or changed anything in the document

@@ -58,7 +58,8 @@ final class HeadingReference extends Link
      */
     public function withDestination(string $destination): self
     {
-        $copy = $this->copyInPlace();
+        $copy = clone $this;
+        $copy->parent = $this->parent;
         $copy->setDestination($destination);
 
         return $copy;

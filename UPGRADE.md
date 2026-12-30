@@ -61,7 +61,7 @@ Nothing changes in how lists nest if you use `nestedListsWithoutBlankLine`, `blo
 - A table is the parent of its caption (`getParent()`).
 - `CitationsExtension` numbers the citations of every document from 1. Before, a second `convert()` went on with the next number.
 - `HeadingReferenceExtension` finds headings with quotes of the locale set by `SmartQuotesExtension`, and keeps `$10` in an unresolved reference. In round-trip mode the link always has `data-djot-heading-ref-display`, so quotes and `*` in a reference survive. A reference whose label a profile removed prints nothing.
-- Rendering one parsed document twice gives the same output with `HeadingReferenceExtension`, `SemanticSpanExtension`, `FigureGroupExtension` and `HeadingPermalinksExtension`. Permalinks are no longer part of the document after `render()`.
+- Rendering one parsed document twice gives the same output with `HeadingReferenceExtension`, `SemanticSpanExtension`, `FigureGroupExtension` and `HeadingPermalinksExtension`. Permalinks are no longer part of the document after `render()`. Attributes that a listener or `DefaultAttributesExtension` sets on nodes stay in the document, so the round-trip source of a second render can contain them.
 - `MentionsExtension` leaves the `@example` in `me@example.org` as text.
 
 ### Behavior changes: converters

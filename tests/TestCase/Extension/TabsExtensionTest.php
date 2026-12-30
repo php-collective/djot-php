@@ -6,6 +6,7 @@ namespace Djot\Test\TestCase\Extension;
 
 use Djot\Converter\HtmlToDjot;
 use Djot\DjotConverter;
+use Djot\Event\RenderEvent;
 use Djot\Extension\AdmonitionExtension;
 use Djot\Extension\AsciiHeadingIdsExtension;
 use Djot\Extension\AutolinkExtension;
@@ -26,7 +27,9 @@ use Djot\Extension\SemanticSpanExtension;
 use Djot\Extension\SmartQuotesExtension;
 use Djot\Extension\TableOfContentsExtension;
 use Djot\Extension\TabsExtension;
+use Djot\Node\Block\Heading;
 use Djot\Node\Document;
+use Djot\Node\Node;
 use Djot\Profile;
 use Djot\Renderer\HtmlRenderer;
 use Djot\SafeMode;
@@ -1313,7 +1316,8 @@ DJOT;
             }
             $document = $converter->parse($djot);
             $html = $converter->render($document);
-            $this->assertSame($html, $converter->render($document));
+            $page = static fn (string $html): string => (string)preg_replace('/ data-djot-src="[^"]*"/', '', $html);
+            $this->assertSame($page($html), $page($converter->render($document)));
             $results[] = $sources($html);
         }
 
@@ -1343,5 +1347,83 @@ DJOT;
             $this->assertStringContainsString('<h2 id="' . $id . '"', $html);
             $this->assertStringContainsString('<a href="#' . $id . '" class="permalink"', $html);
         }
+    }
+
+    public function testHeadingIdAskedForByAnEarlierListenerIsKept(): void
+    {
+        foreach (["::: code-group\n## Title\n\n[a][out]\n\n```php\nx\n```\n:::", ":::: tabs\n::: tab\n### L\n\n## Title\n\n[a][out]\n:::\n::::"] as $group) {
+            $converter = new DjotConverter();
+            $converter->getHtmlRenderer()->setRoundTripMode(true);
+            $converter->on('render.div', function (RenderEvent $event) use ($converter): void {
+                $ask = function (Node $node) use (&$ask, $converter): void {
+                    if ($node instanceof Heading) {
+                        $converter->getHeadingIdTracker()->getIdForHeading($node);
+                    }
+                    array_map($ask, $node->getChildren());
+                };
+                $ask($event->getNode());
+            });
+            $converter->addExtension(new CodeGroupExtension());
+            $converter->addExtension(new TabsExtension());
+
+            $html = $converter->convert($group . "\n\n[Title][]\n\n[out]: /u");
+            $this->assertStringContainsString('<h2 id="Title">', $html);
+            $this->assertStringContainsString('<a href="#Title"', $html);
+        }
+    }
+
+    public function testNestedGroupsAreCopiedOnce(): void
+    {
+        $words = '[a][out] ' . str_repeat('_word_ ', 3000);
+        $codeGroups = $tabs = $end = $tabsEnd = '';
+        for ($depth = 35; $depth > 0; $depth--) {
+            $fence = str_repeat(':', 2 * $depth + 2);
+            $codeGroups .= $fence . " code-group\n```php\nx\n```\n\n";
+            $end = $fence . "\n" . $end;
+            $tabs .= $fence . " tabs\n" . substr($fence, 1) . " tab\n### L\n\n";
+            $tabsEnd = substr($fence, 1) . "\n" . $fence . "\n" . $tabsEnd;
+        }
+        $sources = [
+            str_repeat("```php\nx\n```\n\n", 35) . $words . "\n\n[out]: /u",
+            $codeGroups . $words . "\n\n" . $end . "\n[out]: /u",
+            $tabs . $words . "\n\n" . $tabsEnd . "\n[out]: /u",
+        ];
+
+        $peaks = [];
+        foreach ($sources as $source) {
+            $converter = new DjotConverter();
+            $converter->getHtmlRenderer()->setRoundTripMode(true);
+            $converter->addExtension(new CodeGroupExtension());
+            $converter->addExtension(new TabsExtension());
+            $document = $converter->parse($source);
+            gc_collect_cycles();
+            $before = memory_get_usage();
+            memory_reset_peak_usage();
+            $converter->render($document);
+            $peaks[] = memory_get_peak_usage() - $before;
+        }
+
+        // One deep copy per level needs far more than this.
+        $this->assertLessThan($peaks[0] + 20_000_000, $peaks[1]);
+        $this->assertLessThan($peaks[0] + 20_000_000, $peaks[2]);
+    }
+
+    public function testNestedGroupsKeepTheirSource(): void
+    {
+        $inner = "::: code-group\n``` js\ny\n```\n\n[a](/u) *b*\n:::";
+        $tabs = ":::: tabs\n::: tab\n### L\n\n- [b](/u)\n:::\n::::";
+        $converter = new DjotConverter();
+        $converter->getHtmlRenderer()->setRoundTripMode(true);
+        $converter->addExtension(new CodeGroupExtension());
+        $converter->addExtension(new TabsExtension());
+        $html = $converter->convert(
+            "::::: code-group\n``` php\nx\n```\n\n" . str_replace(['](/u)', ':::'], ['][out]', '::::'], $inner)
+            . "\n\n> " . str_replace(["\n", '](/u)'], ["\n> ", '][out]'], $tabs) . "\n:::::\n\n[out]: /u",
+        );
+
+        $this->assertSame(
+            ":::: code-group\n``` php\nx\n```\n\n" . $inner . "\n\n> " . str_replace(["\n> \n", "\n"], ["\n>\n", "\n> "], $tabs) . "\n::::\n",
+            preg_replace('/^> *$/m', '> ', (new HtmlToDjot(trustedRoundTrip: true))->convert($html)),
+        );
     }
 }
