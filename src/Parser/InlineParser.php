@@ -1859,10 +1859,18 @@ class InlineParser
                 if ($char === '`') {
                     $end = $this->findVerbatimEnd($text, $i);
                     if ($end !== null) {
-                        $i = $this->attachedAttributesEnd($text, $end) - 1;
+                        $attributesEnd = $this->attachedAttributesEnd($text, $end);
+                        $delimiterCount += $attributesEnd > $end ? 1 : 0;
+                        $i = $attributesEnd - 1;
 
                         continue;
                     }
+                }
+                if ($char === ':' && preg_match('/\G:[a-zA-Z0-9_+\-]+:/', $text, $symbol, 0, $i) === 1) {
+                    $delimiterCount++;
+                    $i = $this->attachedAttributesEnd($text, $i + strlen($symbol[0])) - 1;
+
+                    continue;
                 }
                 // Quotes in attributes, autolinks, link destinations and reference labels pair with
                 // nothing outside, and openers in a link's text close with it, as in djot.js.
@@ -1903,15 +1911,19 @@ class InlineParser
                     }
                     // A braced closer in the destination ends markup opened before the link, and the link with it.
                     if ($isolated && $skipEnd !== null) {
+                        $destinationEnd = $this->findLinkDestinationEnd($text, $i + 1);
                         foreach ($lastByType as $type => $opener) {
                             if ($opener === null || $type[0] !== '{') {
                                 continue;
                             }
                             if (($nextBracedCloser[$type] ?? -1) < $i) {
                                 $found = strpos($text, $type[1] . '}', $i);
+                                while ($found !== false && $this->isEscapedAt($text, $found)) {
+                                    $found = strpos($text, $type[1] . '}', $found + 1);
+                                }
                                 $nextBracedCloser[$type] = $found === false ? $length : $found;
                             }
-                            if ($nextBracedCloser[$type] < $skipEnd) {
+                            if ($nextBracedCloser[$type] < $destinationEnd) {
                                 $skipEnd = null;
 
                                 break;
@@ -2003,7 +2015,9 @@ class InlineParser
                         while ($brackets !== [] && $brackets[array_key_last($brackets)][0] > $start) {
                             array_pop($brackets);
                         }
-                        $i = $this->attachedAttributesEnd($text, $i + 1) - 1;
+                        $attributesEnd = $this->attachedAttributesEnd($text, $i + 1);
+                        $delimiterCount += $attributesEnd > $i + 1 ? 1 : 0;
+                        $i = $attributesEnd - 1;
                     }
 
                     continue;

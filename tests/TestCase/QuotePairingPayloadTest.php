@@ -88,6 +88,30 @@ class QuotePairingPayloadTest extends TestCase
                 "x{title=\"v\"} [a\"b](u _12\"_\n",
                 "<p><span title=\"v\">x</span> [a“b](u <em>12“</em></p>\n",
             ],
+            'closing quote after code with attributes' => [
+                "The \"See `code`{.foo}:\" label.\n",
+                "<p>The “See <code class=\"foo\">code</code>:” label.</p>\n",
+            ],
+            'closing quote after an insertion with attributes' => [
+                "The \"See {+code+}{.foo}:\" label.\n",
+                "<p>The “See <ins class=\"foo\">code</ins>:” label.</p>\n",
+            ],
+            'closing quote after a symbol' => [
+                "The \"See :foo:\"see\n",
+                "<p>The “See :foo:”see</p>\n",
+            ],
+            'braced closer in the attributes of a link' => [
+                "{+x [foo](u){:title=\"a+}b\"} z+}\n",
+                "<p><ins>x <a href=\"u\" :title=\"a+}b\">foo</a> z</ins></p>\n",
+            ],
+            'escaped braced closer in a destination' => [
+                "{+foo [a](u\\+}\"a) _12\"_\n",
+                "<p>{+foo <a href=\"u+}&quot;a\">a</a> <em>12“</em></p>\n",
+            ],
+            'underscore in a symbol before a link' => [
+                ":foo_bar: [a_b](u\"v) _12\"_\n",
+                "<p>:foo_bar: <a href=\"u&quot;v\">a_b</a> <em>12“</em></p>\n",
+            ],
             'explicit quote braces still pair' => [
                 "{\"a\"} _12\"_ x\n",
                 "<p>“a” <em>12“</em> x</p>\n",
