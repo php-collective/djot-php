@@ -1143,10 +1143,10 @@ class HtmlToDjot
         $attrs = $this->formatInlineAttributes($node);
 
         if (preg_match('/^\s|\s$/u', $content) === 1 && strlen($open) === 1) {
-            return '{' . $open . $content . $close . '}' . $attrs;
+            return BracedMarkup::escape('{' . $open . $content . $close . '}') . $attrs;
         }
 
-        return $open . $content . $close . $attrs;
+        return BracedMarkup::escape($open . $content . $close) . $attrs;
     }
 
     protected function significantInlineContent(DOMElement $node): string
