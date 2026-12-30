@@ -2166,7 +2166,7 @@ class HtmlToDjot
 
         // Add caption after table
         if ($captionText !== '') {
-            $output .= $this->formatCaptionText($captionText);
+            $output .= $this->formatCaptionText($captionText, $captionElement);
         }
 
         return $output . "\n";
@@ -2662,7 +2662,7 @@ class HtmlToDjot
         }
 
         if ($caption instanceof DOMElement) {
-            $output .= $this->formatCaptionText(trim($this->processChildren($caption)));
+            $output .= $this->formatCaptionText(trim($this->processChildren($caption)), $caption);
         }
 
         return $output . "\n\n";
@@ -2783,11 +2783,15 @@ class HtmlToDjot
             if (str_starts_with($name, 'data-djot-')) {
                 continue;
             }
+            // Another character, like the dot in `x-on:click.prevent`, would make the whole block text.
+            if (preg_match('/^[\w:-]+$/D', $name) !== 1) {
+                continue;
+            }
 
             $value = $attr->value;
             if ($value === '') {
-                // Boolean attribute
-                $parts[] = $name;
+                // Boolean attribute, which has no bare form for every name
+                $parts[] = preg_match('/^[a-zA-Z][\w-]*$/D', $name) === 1 ? $name : $name . '=""';
             } else {
                 $parts[] = $name . '=' . $this->quoteAttributeValue($value);
             }
@@ -2796,7 +2800,7 @@ class HtmlToDjot
         return implode(' ', $parts);
     }
 
-    protected function formatCaptionText(string $captionText): string
+    protected function formatCaptionText(string $captionText, ?DOMElement $caption = null): string
     {
         $lines = preg_split('/\R/', $captionText) ?: [];
         $lines = array_values(array_filter($lines, static fn (string $line): bool => trim($line) !== ''));
@@ -2805,7 +2809,9 @@ class HtmlToDjot
         }
 
         $firstLine = array_shift($lines);
-        $output = '^ ' . $firstLine . "\n";
+        $attributes = $caption instanceof DOMElement ? $this->formatBlockAttributes($caption) : '';
+        // Right below an image or a quote the attribute line would be text of that paragraph.
+        $output = ($attributes !== '' ? "\n" . $attributes : '') . '^ ' . $firstLine . "\n";
 
         foreach ($lines as $line) {
             $output .= $line . "\n";

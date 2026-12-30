@@ -222,4 +222,11 @@ HTML . "\n", $html);
 
         return $converter->convert($djot);
     }
+
+    public function testGroupCaptionKeepsItsAttributes(): void
+    {
+        $html = $this->convert("::: figure\n:::\n\n{.x}\n^ Group caption\n");
+
+        $this->assertStringContainsString('<figcaption class="x">Group caption</figcaption>', $html);
+    }
 }

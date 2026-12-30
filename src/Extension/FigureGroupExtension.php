@@ -165,6 +165,7 @@ class FigureGroupExtension implements BeforeRenderExtensionInterface
         $first->setContent($content === '^' ? '' : substr($content, 2));
 
         $caption = new Caption();
+        $caption->setAttributes($paragraph->getAttributes());
         foreach ($children as $index => $child) {
             if ($index === 0 && $first->getContent() === '') {
                 continue;

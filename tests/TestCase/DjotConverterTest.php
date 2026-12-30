@@ -1889,8 +1889,8 @@ DJOT;
         $converter = new DjotConverter();
 
         $this->assertSame(
-            "<dl>\n<dt>t</dt>\n<dd id=\"status\">\n<p>{_key=value}\n~~~</p>\n</dd>\n</dl>\n",
-            $converter->convert(": t\n\n  {_key=value}\n  ~~~\n  {#status}\n"),
+            "<dl>\n<dt>t</dt>\n<dd id=\"status\">\n<p><em>key value</em>\n~~~</p>\n</dd>\n</dl>\n",
+            $converter->convert(": t\n\n  {_key value_}\n  ~~~\n  {#status}\n"),
         );
     }
 
@@ -1904,12 +1904,12 @@ DJOT;
         );
     }
 
-    public function testBracedInlineLineEndsHeadingAsParagraphInDefinition(): void
+    public function testAttributeLineWithUnderscoreEndsHeadingInDefinition(): void
     {
         $converter = new DjotConverter();
 
         $this->assertSame(
-            "<dl>\n<dt>t</dt>\n<dd>\n<h1 id=\"h\">h</h1>\n<p>{_key=value}\n~~~\nplain</p>\n</dd>\n</dl>\n",
+            "<dl>\n<dt>t</dt>\n<dd>\n<h1 id=\"h\">h</h1>\n<pre _key=\"value\"><code></code></pre>\n</dd>\n</dl>\n<p>plain</p>\n",
             $converter->convert(": t\n\n  # h\n  {_key=value}\n  ~~~\nplain\n"),
         );
     }

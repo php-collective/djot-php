@@ -764,7 +764,7 @@ final class OpenTextScanner
             case '{':
                 if (($this->isOneLineBlock)($rest)) {
                     // Attributes the block parser does not take become text with the next line of the block.
-                    return preg_match('/^\{\s*[.#a-zA-Z0-9%}]/', $rest) === 1 ? 'none' : 'rejected';
+                    return preg_match('/^\{\s*[.#%}\w:-]/', $rest) === 1 ? 'none' : 'rejected';
                 }
                 // Only some unclosed attribute lines end a paragraph or heading above them.
                 if (($this->leaf === 'text' || $this->leaf === 'heading') && !AttributeParser::opensUnclosedBlock($rest)) {

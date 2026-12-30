@@ -880,7 +880,7 @@ class HtmlRenderer implements RendererInterface
         foreach ($node->getChildren() as $child) {
             if ($child instanceof Caption) {
                 // Caption becomes figcaption
-                $html .= '<figcaption>' . rtrim($this->renderChildren($child)) . "</figcaption>\n";
+                $html .= '<figcaption' . $this->renderAttributes($child) . '>' . rtrim($this->renderChildren($child)) . "</figcaption>\n";
             } elseif ($child instanceof Image) {
                 // Image rendered directly (not wrapped in p)
                 $html .= $this->renderImage($child);
@@ -897,7 +897,7 @@ class HtmlRenderer implements RendererInterface
     {
         // Caption is usually rendered as part of figure or table
         // This is a fallback if caption appears standalone
-        return '<figcaption>' . rtrim($this->renderChildren($node)) . "</figcaption>\n";
+        return '<figcaption' . $this->renderAttributes($node) . '>' . rtrim($this->renderChildren($node)) . "</figcaption>\n";
     }
 
     protected function renderTable(Table $node): string
@@ -917,7 +917,7 @@ class HtmlRenderer implements RendererInterface
             /** @var \Djot\Node\Block\Caption $caption */
             $caption = $node->getCaption();
             $captionHtml = $this->renderChildren($caption);
-            $html .= '<caption>' . rtrim($captionHtml) . "</caption>\n";
+            $html .= '<caption' . $this->renderAttributes($caption) . '>' . rtrim($captionHtml) . "</caption>\n";
         }
 
         // djot tables don't use thead/tbody - just rows with th or td cells
