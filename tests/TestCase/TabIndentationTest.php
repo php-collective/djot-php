@@ -330,6 +330,21 @@ class TabIndentationTest extends TestCase
         );
     }
 
+    public function testSpaceAndTabInFootnoteTextAreIndentation(): void
+    {
+        $this->assertSame(
+            $this->converter->convert("a[^n]\n\n[^n]: hello\n  %%%\n  hidden\n  %%%\n  world"),
+            $this->converter->convert("a[^n]\n\n[^n]: hello\n \t%%%\n  hidden\n  %%%\n  world"),
+        );
+    }
+
+    public function testCaptionIndentedPastTheQuoteStaysTextWithTwoColumnTabs(): void
+    {
+        $converter = new DjotConverter(nestedListsWithoutBlankLine: true);
+
+        $this->assertSame($converter->convert(" > a\n  ^ cap\n"), $converter->convert(" > a\n\t^ cap\n"));
+    }
+
     public function testTabIndentedCaptionBelowTabIndentedQuote(): void
     {
         $this->assertSame(

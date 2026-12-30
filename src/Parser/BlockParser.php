@@ -2335,7 +2335,10 @@ class BlockParser
             } elseif (
                 !$this->endsLazyContinuation($currentLine)
                 // A caption indented no more than the quote belongs to it.
-                && preg_match('/^[ \t]{0,' . min($lead, 1000) . '}\^ /', $currentLine) !== 1
+                && (
+                    !str_starts_with(ltrim($currentLine, " \t"), '^ ')
+                    || $this->leadingColumns($currentLine) > $this->leadingColumns($lines[$start])
+                )
                 && ($scanner ??= $this->openTextScanner(0, $lostColumns))->takesLazyLine($innerLines, $currentLine)
             ) {
                 // The line keeps its own indentation, so an indented `%%%` stays text.
@@ -5253,9 +5256,16 @@ class BlockParser
                     ? $nextLine[0] === ' ' || $nextLine[0] === "\t"
                     : $this->leadingColumns($nextLine) + $lost > $this->leadingColumns($lines[$start])
             ) {
-                $contentLines[] = $nextLine[0] === "\t" && $lost < $baseIndent
-                    ? substr($nextLine, 1)
-                    : substr($nextLine, strspn($nextLine, ' ', 0, max(0, $baseIndent - $lost)));
+                $strip = $nextLine[0] === "\t" && $lost < $baseIndent
+                    ? 1
+                    : strspn($nextLine, " \t", 0, max(0, $baseIndent - $lost));
+                $spaces = strspn($nextLine, ' ', 0, $strip);
+                if ($spaces > 0 && $spaces < $strip) {
+                    // A tab after the spaces is code in a fence, and indentation elsewhere.
+                    $scanner->scanTo($lines, $j);
+                    $strip = $scanner->isInCode() ? $spaces : $strip;
+                }
+                $contentLines[] = substr($nextLine, $strip);
             } elseif (
                 !$this->endsLazyContinuation($nextLine) && !$this->opensUnfinishedAttributes($nextLine)
                 && $scanner->takesLazyLine($lines, $nextLine, $j)
