@@ -26,6 +26,18 @@ Nothing changes in how lists nest if you use `nestedListsWithoutBlankLine`, `blo
 
 `IndentationHelper::TAB_WIDTH` is now `1`. `getLeadingSpaces()` and `stripLeadingIndent()` take the tab width as an optional last parameter.
 
+### Subclasses of `BlockParser`
+
+These protected methods used to get an indented block with its indentation already removed from `$lines`. They now get the lines as written:
+
+- `tryParseTable()`
+- `tryParseList()` and `tryParseDjotDefinitionList()`, for definition lists
+- `tryParseFootnoteDefinition()`
+- `tryParseCaption()`
+- `tryParseBlockAttributes()`
+
+If you override one of them and look at the line, trim it first: `ltrim($lines[$start], " \t")`. Pass `$lines` to the parent method unchanged.
+
 ## Upgrading to 0.1.38
 
 ### Behavior changes: output now matches djot.js
