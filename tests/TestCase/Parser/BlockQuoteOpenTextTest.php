@@ -49,6 +49,42 @@ class BlockQuoteOpenTextTest extends TestCase
                 "> :\n>    %%%\nx",
                 "<blockquote>\n<dl>\n<dt>%%%\nx</dt>\n<dd>\n</dd>\n</dl>\n</blockquote>\n",
             ],
+            'indented comment marker in the body of an empty item' => [
+                "> -\n>\n>   a\n   %%%\ntail",
+                "<blockquote>\n<ul>\n<li>\n<p>a\n%%%\ntail</p>\n</li>\n</ul>\n</blockquote>\n",
+            ],
+            'indented comment marker in the body of a task item' => [
+                "> - [ ] a\n>\n>   b\n   %%%\ntail",
+                "<blockquote>\n<ul class=\"task-list\">\n<li>\n<input disabled=\"\" type=\"checkbox\"/>\n<p>a</p>\n<p>b\n%%%\ntail</p>\n</li>\n</ul>\n</blockquote>\n",
+            ],
+            'indented comment marker in an item with spaces after its marker' => [
+                "> -   | t\n   %%%\ntail",
+                "<blockquote>\n<ul>\n<li>\n| t\n%%%\ntail\n</li>\n</ul>\n</blockquote>\n",
+            ],
+            'comment marker after an empty definition term' => [
+                "> :\n> %%%\ntail",
+                "<blockquote>\n<dl>\n<dt></dt>\n<dd>\n</dd>\n</dl>\n</blockquote>\n<p>tail</p>\n",
+            ],
+            'block-looking line in a caption' => [
+                "> | a |\n> ^ caption\n> ---\ntail",
+                "<blockquote>\n<table>\n<caption>caption\n\u{2014}\ntail</caption>\n<tr>\n<td>a</td>\n</tr>\n</table>\n</blockquote>\n",
+            ],
+            'abbreviation definition below a heading' => [
+                "> # title\n> *[ABC]: x\ntail",
+                "<blockquote>\n<h1 id=\"title-ABC-x-tail\">title\n*[ABC]: x\ntail</h1>\n</blockquote>\n",
+            ],
+            'abbreviation definition at the start of an item' => [
+                "> - *[ABC]: x\ntail",
+                "<blockquote>\n<ul>\n<li>\n*[ABC]: x\ntail\n</li>\n</ul>\n</blockquote>\n",
+            ],
+            'lazy lines of a list in a note of an indented quote' => [
+                " > [^n]: - l\n a\na",
+                "<blockquote>\n</blockquote>\n",
+            ],
+            'caption below an indented quote' => [
+                " > a\n ^ cap",
+                "<figure>\n<blockquote>\n<p>a</p>\n</blockquote>\n<figcaption>cap</figcaption>\n</figure>\n",
+            ],
             'attribute line between heading and fence' => [
                 "> # h\n> {.c}\n> ~~~\nx",
                 "<blockquote>\n$heading\n<pre class=\"c\"><code></code></pre>\n</blockquote>\n<p>x</p>\n",
@@ -71,6 +107,30 @@ class BlockQuoteOpenTextTest extends TestCase
             ],
             'open brace keeps a comment marker in the paragraph' => ["> a{b\n> %%%\nx", "<blockquote>\n<p>a{b\n%%%\nx</p>\n</blockquote>\n"],
         ];
+    }
+
+    public function testIndentedCommentMarkerStaysInsideAFootnote(): void
+    {
+        $html = (new DjotConverter())->convert("> [^note]: a\n>    %%%\n   tail\n\nref[^note]");
+
+        $this->assertStringContainsString("<p>a\n%%%\ntail<a href=\"#fnref1\"", $html);
+        $this->assertStringNotContainsString('<p>tail</p>', $html);
+    }
+
+    public function testIndentedCommentMarkerInAnItemInsideADiv(): void
+    {
+        $this->assertSame(
+            "<blockquote>\n<div class=\"note\">\n<ul>\n<li>\na\n%%%\ntail\n</li>\n</ul>\n</div>\n</blockquote>\n",
+            (new DjotConverter(nestedBlocksInLists: true))->convert("> :::note\n> - a\n %%%\ntail\n> :::"),
+        );
+    }
+
+    public function testTabReachesTheContentColumnOfAnItem(): void
+    {
+        $this->assertSame(
+            "<blockquote>\n<ul>\n<li>\na\n<div class=\"note\">\n</div>\n</li>\n</ul>\n</blockquote>\n<p>tail</p>\n",
+            (new DjotConverter(blocksInterruptParagraphs: true))->convert("> - a\n> \t::: note\n> \t:::\ntail"),
+        );
     }
 
     public function testNestedBlockOptionOpensAFenceInAnItem(): void

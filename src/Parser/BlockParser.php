@@ -1876,6 +1876,7 @@ class BlockParser
     {
         // Space indentation before a quote is insignificant.
         $line = ltrim($lines[$start], ' ');
+        $lead = strlen($lines[$start]) - strlen($line);
 
         // Fast early exit: block quotes start with >
         if (!isset($line[0]) || $line[0] !== '>') {
@@ -1929,10 +1930,12 @@ class BlockParser
                 $i++;
             } elseif (
                 !$this->endsLazyContinuation($currentLine)
+                // A caption indented no more than the quote belongs to it.
+                && preg_match('/^ {0,' . min($lead, 1000) . '}\^ /', $currentLine) !== 1
                 && ($scanner ??= $this->openTextScanner())->takesLazyLine($innerLines, $currentLine)
             ) {
                 // The line keeps its own indentation, so an indented `%%%` stays text.
-                $innerLines[] = $scanner->addLazyLine($currentLine);
+                $innerLines[] = $scanner->addLazyLine($currentLine, $lead);
                 $innerLineMap[] = $this->sourceLineFor($lineMap, $i);
                 $i++;
             } else {
@@ -2844,26 +2847,9 @@ class BlockParser
             $lastItemHadBlankAfter = false;
             $hasNonMarkerContinuation = false;
 
-            // Calculate content indent based on list type and marker width
-            // For bullet lists (including task lists): use 2 (for "- ")
-            // For ordered lists: use actual marker width (varies with number length)
-            // Task list checkbox is considered part of content, not marker
-            if ($listType === ListBlock::TYPE_ORDERED) {
-                // Ordered list marker width = length of trimmed line - length of content
-                // Examples: "1. " = 3, "10. " = 4, "(1) " = 4, "(10) " = 5
-                $markerWidth = strlen($trimmedLine) - strlen($itemContent);
-                // Marker-adjacent attributes (`1.{.x} item`) sit between the marker
-                // and the content but are not part of the content-indent column, so
-                // exclude them from the marker width.
-                if (isset($itemInfo['attrs'])) {
-                    /** @var string $markerAttrsRaw */
-                    $markerAttrsRaw = $itemInfo['attrs'];
-                    $markerWidth -= strlen('{' . $markerAttrsRaw . '}');
-                }
-            } else {
-                // Bullet and task lists use 2-char base marker ("- " or "* " or "+ ")
-                $markerWidth = 2;
-            }
+            /** @var string $markerAttrs */
+            $markerAttrs = $itemInfo['attrs'] ?? '';
+            $markerWidth = $this->listParser->contentWidth($listType, $trimmedLine, $itemContent, $markerAttrs);
             $contentIndent = $baseIndent + $markerWidth;
             $bodyContentIndent = $contentIndent;
             // A sublist opened on the marker line keeps its source column (past a
