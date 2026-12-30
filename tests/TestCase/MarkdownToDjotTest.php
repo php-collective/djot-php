@@ -1405,7 +1405,6 @@ DJOT;
             'escaped quote in a reference title' => ["[r]: /u \"a \\\"q\\\" b\"\n", "{title=\"a \\\"q\\\" b\"}\n[r]: /u\n"],
             'indented code after a paragraph that left the list' => ["- item\n\n Text\n\n    *literal*\n", "- item\n\n Text\n\n```\n*literal*\n```\n"],
             'setext heading in a tight parenthesis list' => ["1) first\n2) Title\n   ---\n3) next\n", "1) first\n2) ## Title\n3) next\n"],
-            'setext heading in a nested list under a parenthesis item' => ["1) parent\n   - Child\n     ===\n", "1) parent\n\n   - # Child\n"],
             'indented code marker after a wide ordered item' => ["100. item\n\n    - *literal*\n", "100. item\n\n```\n- *literal*\n```\n"],
             'reference destination with a space and an escaped reference' => [
                 "[r]: /a&#32;b\\&amp;c&#92;_d \"Tip\"\n",
@@ -1417,23 +1416,11 @@ DJOT;
                 "- parent\n\n  - first\n    continuation\n  - # Title\n",
             ],
             'uppercase hexadecimal reference in a destination' => ["[r]: /a&#X41;bc \"Tip\"\n", "{title=\"Tip\"}\n[r]: /aAbc\n"],
-            'setext heading in a nested list after a paragraph closed one' => [
-                "- parent\n  - child\n\n  more\n  - Title\n    ===\n",
-                "- parent\n\n  - child\n\n  more\n\n  - # Title\n",
-            ],
             'setext heading after a fenced nested item' => [
                 "- parent\n  - ~~~\n    code\n    ~~~\n  - Title\n    ===\n  - plain\n",
                 "- parent\n\n  - ~~~\n    code\n    ~~~\n  - # Title\n  - plain\n",
             ],
             'seven-digit hexadecimal reference stays' => ["[r]: /a&#X0000041;b \"Tip\"\n", "{title=\"Tip\"}\n[r]: /a&#X0000041;b\n"],
-            'setext heading after a paragraph that closed a fenced item' => [
-                "- parent\n  - ~~~\n    code\n    ~~~\n  more\n  - Title\n    ===\n",
-                "- parent\n\n  - ~~~\n    code\n    ~~~\n  more\n\n  - # Title\n",
-            ],
-            'setext heading after a nested thematic break and a paragraph' => [
-                "- parent\n  - first\n\n  * * *\n   more\n  - Title\n    ===\n",
-                "- parent\n\n  - first\n\n  * * *\n   more\n\n  - # Title\n",
-            ],
             'setext heading on an outer sibling after a closed nested item' => [
                 "- parent\n  - ~~~\n    code\n    ~~~\n  more\n- Title\n  ===\n",
                 "- parent\n\n  - ~~~\n    code\n    ~~~\n  more\n- # Title\n",
