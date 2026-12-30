@@ -591,6 +591,12 @@ class HtmlToDjotRoundTripFixesTest extends TestCase
             'brace in a cell attribute' => ['<table><tr><td class="x" data-j="{1}">a</td></tr></table>', "|{.x} a |\n"],
             'row attributes' => ["<table><tr title=\"a\nb|c\"><td>a</td></tr></table>", "| a |{title=\"a b|c\"}\n"],
             'empty code' => ['<p><code></code>x</p>', "x\n"],
+            'exclamation mark before a link' => ['<p>a!<a href="/u">b</a></p>', "a!{}[b](/u)\n"],
+            'empty code between an exclamation mark and a link' => ['<p>a!<code></code><a href="/u">b</a></p>', "a!{}[b](/u)\n"],
+            'loose paragraph after a definition list and a nested list' => [
+                '<ul><li><dl><dt>t</dt><dd>d</dd></dl><ul><li>b</li></ul><p>c</p></li></ul>',
+                "- \n\n  : t\n\n    d\n\n  - b\n\n  c\n\n  {}\n",
+            ],
             'empty code with an id' => ['<p><code id="i"></code>x</p>', "[]{#i}x\n"],
         ];
     }

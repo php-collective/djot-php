@@ -454,12 +454,15 @@ class HtmlToDjot
     protected function needsInlineSeparator(string $left, string $right): bool
     {
         $last = substr($left, -1);
-        // `$` right before a code span opens inline math (`$`x``).
-        if ($last === '$' && $right[0] === '`') {
-            $body = substr($left, 0, -1);
+        // `$` right before a code span opens inline math (`$`x``), `!` before a link an image.
+        if (($last === '$' && $right[0] === '`') || ($last === '!' && $right[0] === '[')) {
+            $backslashes = 0;
+            for ($i = strlen($left) - 2; $i >= 0 && $left[$i] === '\\'; $i--) {
+                $backslashes++;
+            }
 
-            // An odd run of backslashes escapes the `$`.
-            return (strlen($body) - strlen(rtrim($body, '\\'))) % 2 === 0;
+            // An odd run of backslashes escapes the character.
+            return $backslashes % 2 === 0;
         }
         if ($last === '' || $last !== $right[0]) {
             return false;
@@ -1877,6 +1880,9 @@ class HtmlToDjot
                 }
                 $lastUnit = (string)($trailingUnits === [] ? end($units) : end($trailingUnits));
                 $output .= $trailing;
+                if ($isLoose && !$looseShown && $isLast && $lastUnit === 'block') {
+                    $output .= "\n" . $indent . "  {}\n";
+                }
 
                 $counter++;
             }
