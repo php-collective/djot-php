@@ -636,11 +636,11 @@ final class OpenTextScanner
                 break;
             }
             if ($char === '^') {
-                // A quote that this line closes takes the caption as well.
-                $attaches = $this->captionDepth === $matched || ($this->containers[$matched]['type'] ?? '') === 'quote';
+                // Only a paragraph in the same container keeps a caret and a tab as text.
+                $takesTab = !$inside || $this->captionDepth === $matched || $this->leaf === 'heading';
                 if (
                     !$opened && $indent === 0
-                    && (str_starts_with($rest, '^ ') || ($attaches && str_starts_with($rest, "^\t")))
+                    && (str_starts_with($rest, '^ ') || ($takesTab && str_starts_with($rest, "^\t")))
                 ) {
                     $this->closeTo($matched);
                     $this->startText($pos, $this->captionDepth === $matched ? 'caption' : '');

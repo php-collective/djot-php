@@ -29,6 +29,7 @@ Nothing changes in how lists nest if you use `nestedListsWithoutBlankLine`, `blo
 ### Behavior changes: output now matches djot.js
 
 - A caption runs to the next blank line, so a table right below one needs a blank line first. Before, a `|` line ended the caption.
+- A caret and a tab start a caption like a caret and a space. At the start of a line they also end a heading, list item or footnote above. Before, such a line was text. Inside a paragraph it still is.
 - Attributes above a footnote definition belong to the footnote. Before, they landed on the block after it.
 - Image alt text keeps `--`, `---` and `...` as written, keeps line breaks, and includes math and raw inline content.
 - `{0=x}` and `{#é}` are attributes. Before, such a line was text.

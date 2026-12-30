@@ -2249,7 +2249,7 @@ class BlockParser
             return true;
         }
 
-        return $this->startsNewBlock($line);
+        return str_starts_with($line, "^\t") || $this->startsNewBlock($line);
     }
 
     protected function tryParseThematicBreak(Node $parent, string $line, int $start): ?int
@@ -2359,7 +2359,7 @@ class BlockParser
                 && ($scanner ??= $this->openTextScanner(0, $lostColumns))->takesLazyLine($innerLines, $currentLine)
             ) {
                 // The line keeps its own indentation, so an indented `%%%` stays text.
-                $lazyLine = $scanner->addLazyLine($currentLine, $lead);
+                $lazyLine = $scanner->addLazyLine(self::lazyCaretLine($currentLine), $lead);
                 $innerLines[] = $lazyLine;
                 $sourceLine = $this->sourceLineFor($lineMap, $i);
                 $innerLineMap[] = $sourceLine;
@@ -2417,6 +2417,7 @@ class BlockParser
         $trimmed = ltrim($line, " \t");
 
         // startsNewBlock() gets the line as written: an indented `%%%` or `^ ` is text.
+        // A caret and a tab are text only inside a paragraph, which startsNewBlock() decides about.
         return $this->isQuotePrefixAt($trimmed, 0)
             || preg_match('/^#{1,6}(?:[ \t]|$)/', $trimmed) === 1
             || preg_match('/^(?:\*\[|\[\^)[^\]]+\]:(?=[ \t]|$)/', $trimmed) === 1
@@ -2425,6 +2426,7 @@ class BlockParser
             || $this->fencedBlockParser->parseDivFenceOpener($trimmed) !== null
             || $this->leavesNoParagraph($trimmed)
             || $this->listParser->parseListItemMarker($trimmed) !== null
+            || str_starts_with($line, "^\t")
             || $this->startsNewBlock($line);
     }
 
@@ -2437,6 +2439,17 @@ class BlockParser
     private function endsLazyContinuation(string $line): bool
     {
         return $this->opensBlock($line) || AttributeParser::opensUnclosedBlock(ltrim($line, " \t"));
+    }
+
+    /**
+     * A line that a container takes although it is written outside of it. A caret and a tab are text
+     * in a paragraph only on a line of the same container, so here they become a caret and a space.
+     */
+    private static function lazyCaretLine(string $line): string
+    {
+        $caret = strspn($line, " \t");
+
+        return ($line[$caret] ?? '') === '^' && ($line[$caret + 1] ?? '') === "\t" ? substr_replace($line, ' ', $caret + 1, 1) : $line;
     }
 
     private function isQuotePrefixAt(string $line, int $pos): bool
@@ -2996,9 +3009,12 @@ class BlockParser
                 }
 
                 $nextIndent = $lineColumn($i);
-                $nextTrimmed = ltrim($nextLine);
                 // An unindented line is lazy text only when it opens no block.
                 $lazy = $nextIndent <= $baseIndent;
+                if ($lazy) {
+                    $nextLine = self::lazyCaretLine($nextLine);
+                }
+                $nextTrimmed = ltrim($nextLine);
                 if ($lazy && ($this->endsLazyContinuation($nextLine) || !$scanner->takesLazyLine($lines, $nextLine, $i))) {
                     break;
                 }
@@ -3732,7 +3748,7 @@ class BlockParser
      */
     private function endsDefinitionBody(string $line): bool
     {
-        if (str_starts_with($line, '^ ') || str_starts_with($line, '*[')) {
+        if (preg_match('/^(?:\^[ \t]|\*\[)/', $line) === 1) {
             return false;
         }
 
@@ -4046,7 +4062,7 @@ class BlockParser
                     && $scanner->takesLazyLine($lines, $defLine, $i)
                 ) {
                     $scanner->skipLine($scanner->isInHeading() && $this->startsHeadingBlock($defLine));
-                    $defLines[] = $defLine;
+                    $defLines[] = self::lazyCaretLine($defLine);
                     $defLineMap[] = $this->sourceLineFor($lineMap, $i);
                     $i++;
                 } else {
