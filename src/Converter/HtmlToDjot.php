@@ -575,7 +575,7 @@ class HtmlToDjot
                 // Add other attributes (already formatted with . prefix for classes)
                 $attrParts[] = $headingAttrs;
             }
-            $prefix = $this->blockAttributeLine(implode(' ', $attrParts));
+            $prefix = '{' . implode(' ', $attrParts) . "}\n";
 
             // Mark that we've handled the heading's attributes
             $firstHeading->setAttribute('data-djot-attrs-handled', '1');
@@ -589,7 +589,7 @@ class HtmlToDjot
             if ($headingAttrs !== '') {
                 $attrParts[] = $headingAttrs;
             }
-            $prefix = $this->blockAttributeLine(implode(' ', $attrParts));
+            $prefix = '{' . implode(' ', $attrParts) . "}\n";
             $firstHeading->setAttribute('data-djot-attrs-handled', '1');
         }
 
@@ -689,7 +689,7 @@ class HtmlToDjot
             $value = $attr->value;
             $parts[] = $value === '' ? $name : $name . '=' . $this->quoteAttributeValue($value);
         }
-        $attrs = $parts === [] ? '' : $this->blockAttributeLine(implode(' ', $parts));
+        $attrs = $parts === [] ? '' : '{' . implode(' ', $parts) . "}\n";
 
         return $this->fencedDiv($attrs, (string)$fenceClass, $content);
     }
@@ -748,7 +748,7 @@ class HtmlToDjot
         // Process content, excluding the title element
         $content = $this->processAdmonitionContent($node);
 
-        $attrs = $parts === [] ? '' : $this->blockAttributeLine(implode(' ', $parts));
+        $attrs = $parts === [] ? '' : '{' . implode(' ', $parts) . "}\n";
 
         return $this->fencedDiv($attrs, $type, $content);
     }
@@ -846,7 +846,7 @@ class HtmlToDjot
         $content = $this->processAdmonitionContent($node);
 
         // Collapsible admonitions always have at least the 'collapsible' attribute
-        $attrs = $this->blockAttributeLine(implode(' ', $parts));
+        $attrs = '{' . implode(' ', $parts) . "}\n";
 
         return $this->fencedDiv($attrs, $type, $content);
     }
@@ -878,7 +878,7 @@ class HtmlToDjot
         // Extract lines from the content - handle <br> as line separators
         $lines = $this->extractLineBlockLines($node);
 
-        $attrs = $parts === [] ? '' : $this->blockAttributeLine(implode(' ', $parts));
+        $attrs = $parts === [] ? '' : '{' . implode(' ', $parts) . "}\n";
         $output = $attrs;
 
         foreach ($lines as $line) {
@@ -1755,7 +1755,7 @@ class HtmlToDjot
                     $units = ['block'];
                     $output .= $indent . $prefix . "\n";
                     if ($liAttrs !== '') {
-                        $output .= $continuation . $this->blockAttributeLine($liAttrs);
+                        $output .= $continuation . '{' . $liAttrs . "}\n";
                     }
                 } else {
                     $firstPart = array_shift($contentParts);
@@ -1781,12 +1781,12 @@ class HtmlToDjot
                     }
                     if ($offMarker && $liAttrs !== '') {
                         // Right under the bare marker the attributes still belong to the item.
-                        $output .= $indent . $prefix . "\n" . $continuation . $this->blockAttributeLine($liAttrs) . "\n";
+                        $output .= $indent . $prefix . "\n" . $continuation . '{' . $liAttrs . "}\n\n";
                         $output .= $this->indentListItemPart($firstPart, $continuation) . "\n";
                     } elseif ($offMarker || (!$firstIsInline && $this->isListItemBlockPart($firstPart))) {
                         $output .= $indent . $prefix . "\n\n";
                         if ($liAttrs !== '') {
-                            $output .= $continuation . $this->blockAttributeLine($liAttrs);
+                            $output .= $continuation . '{' . $liAttrs . "}\n";
                         }
                         $output .= $this->indentListItemPart($firstPart, $continuation) . "\n";
                     } else {
@@ -1798,7 +1798,7 @@ class HtmlToDjot
                         }
                         // After the whole paragraph: a line inside it would split it.
                         if ($liAttrs !== '') {
-                            $output .= $continuation . $this->blockAttributeLine($liAttrs);
+                            $output .= $continuation . '{' . $liAttrs . "}\n";
                         }
                     }
 
@@ -2292,7 +2292,7 @@ class HtmlToDjot
                     // dt attributes on next line
                     $dtAttrs = $this->getElementAttributes($child);
                     if ($dtAttrs !== '') {
-                        $output .= $this->blockAttributeLine($dtAttrs);
+                        $output .= '{' . $dtAttrs . "}\n";
                     }
                     $lastWasTerm = true;
                     $ddCount = 0;
@@ -2632,16 +2632,7 @@ class HtmlToDjot
             return '';
         }
 
-        return $this->blockAttributeLine($attrs);
-    }
-
-    /**
-     * A block attribute line. A line break in a value reads as a space in a block attribute,
-     * and a continuation line would need an indent that cleanup() strips, so it is written as one.
-     */
-    protected function blockAttributeLine(string $attrs): string
-    {
-        return '{' . str_replace("\n", ' ', $attrs) . "}\n";
+        return '{' . $attrs . "}\n";
     }
 
     /**

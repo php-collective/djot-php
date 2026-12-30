@@ -232,7 +232,7 @@ class HtmlToDjotRoundTripFixesTest extends TestCase
             ],
             'carriage returns in an attribute value' => [
                 "<p title=\"abc&#13;&#10;&#13;&#10;def\">x</p>\n<p><span title=\"a&#13;&#13;b\">y</span></p>",
-                "{title=\"abc def\"}\nx\n\n[y]{title=\"a\nb\"}\n",
+                "{title=\"abc\ndef\"}\nx\n\n[y]{title=\"a\nb\"}\n",
                 "<p title=\"abc def\">x</p>\n<p><span title=\"a\nb\">y</span></p>",
             ],
             'trailing newline in an attribute value' => [

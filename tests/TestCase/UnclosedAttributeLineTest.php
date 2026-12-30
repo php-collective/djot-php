@@ -81,37 +81,13 @@ class UnclosedAttributeLineTest extends TestCase
                 "- a\n{% hidden\n  comment}\n",
                 "<ul>\n<li>\na\n</li>\n</ul>\n",
             ],
-            'comment closed by bare brace' => [
-                "{% hidden\n  comment}\nx\n",
-                "<p>x</p>\n",
-            ],
-            'comment closed by bare brace on a later line' => [
-                "{% a\n b\n  c}\n# h\n",
-                "<section id=\"h\">\n<h1>h</h1>\n</section>\n",
-            ],
-            'unindented closer after heading stays text' => [
-                "# h\n{k=\"v\n## Next\"}\nbody\n",
-                "<section id=\"h\">\n<h1>h</h1>\n<p>{k=\u{201C}v\n## Next\u{201D}\nbody</p>\n</section>\n",
-            ],
-            'unindented closer stays text' => [
-                "{#a\n.c}\nx\n",
-                "<p>{#a\n.c}\nx</p>\n",
-            ],
-            'unindented closer with text after' => [
-                "{#a\n.c} x\n",
-                "<p>{#a\n.c} x</p>\n",
-            ],
-            'unindented comment closer stays text' => [
-                "{ \n%}\nx\n",
-                "<p>{ \n%}\nx</p>\n",
-            ],
             'empty multi-line attribute block after list' => [
                 "- a\n{ \n  }\nx\n",
                 "<ul>\n<li>\na\n</li>\n</ul>\n<p>x</p>\n",
             ],
-            'indented closer is an attribute block' => [
-                "{#a\n .c}\nx\n",
-                "<p id=\"a\" class=\"c\">x</p>\n",
+            'comment closed by percent brace ends heading' => [
+                "# h\n{% a\n  b\n  c %}\nd\n",
+                "<section id=\"h\">\n<h1>h</h1>\n<p>d</p>\n</section>\n",
             ],
         ];
     }
@@ -131,14 +107,15 @@ class UnclosedAttributeLineTest extends TestCase
             'not a brace' => ['x {.c', false],
             'empty' => ['', false],
             'bare brace' => ['{', true],
+            'space then comment' => ['{ %x', true],
             'open class' => ['{.c', true],
             'open id' => ['{#a', true],
             'id then space' => ['{#a ', true],
             'closed' => ['{.c}', false],
             'closed empty' => ['{ }', false],
-            'open comment' => ['{%x', true],
+            'open comment' => ['{%x', false],
             'comment closed by brace' => ['{%x}', false],
-            'comment then class' => ['{%x% .c', true],
+            'comment then class' => ['{%x% .c', false],
             'key at line end' => ['{key', false],
             'key with equals at line end' => ['{key=', false],
             'bare value' => ['{k=v', true],
@@ -169,31 +146,11 @@ class UnclosedAttributeLineTest extends TestCase
         $this->assertSame($expected, AttributeParser::opensUnclosedBlock($line));
     }
 
-    /**
-     * @return array<string, array{array<string>, int|null}>
-     */
-    public static function commentBlockCases(): array
+    public function testCommentEndedByBareBraceKeepsLaterText(): void
     {
-        return [
-            'closed by bare brace' => [['{% a', '  b}'], 2],
-            'closed by comment closer and brace' => [['{% a', '  b %}'], 2],
-            'unindented continuation' => [['{% a', 'b}'], null],
-            'blank continuation' => [['{% a', '  '], null],
-            'text after closing brace' => [['{% a', '  b} x'], null],
-            'attribute after comment' => [['{% a %.c', '  }'], null],
-            'never closed' => [['{% a', '  b'], null],
-            'not a brace' => [['x'], null],
-        ];
-    }
+        $html = (new DjotConverter())->convert("# h\n{% first\n  end}\n  visible\n  {% second %}\n");
 
-    /**
-     * @param array<string> $lines
-     * @param int|null $expected
-     */
-    #[DataProvider('commentBlockCases')]
-    public function testCommentBlockLength(array $lines, ?int $expected): void
-    {
-        $this->assertSame($expected, AttributeParser::commentBlockLength($lines, 0));
+        $this->assertStringContainsString('visible', $html);
     }
 
     public function testKeyCharactersIgnoreLocale(): void

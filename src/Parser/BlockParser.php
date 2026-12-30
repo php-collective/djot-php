@@ -979,7 +979,6 @@ class BlockParser
                 ?? $this->tryParseReferenceDefinitionAtLine($lines, $i, $sourceLine)
                 ?? $this->tryParseAbbreviationDefinition($lines, $i)
                 ?? $this->tryParseCaption($parent, $lines, $i)
-                ?? $this->tryParseFailedAttributeParagraph($parent, $lines, $i, $lineMap)
                 ?? $this->tryParseParagraph($parent, $lines, $i, $lineMap);
 
             $this->stampSourceLine($parent, $childrenBefore, $sourceLine);
@@ -1154,15 +1153,9 @@ class BlockParser
             $nextLine = $lines[$i];
             $sourceLines[] = $nextLine;
 
-            // Every line after the first, the closing one included, must be indented (djot.js).
-            // A definition body cuts each line to the body indent, so there the closer may have lost it.
-            if ($this->definitionBody === null && preg_match('/^\s/', $nextLine) !== 1) {
-                return null;
-            }
-
             // Check if this line ends the attribute block
             if (preg_match('/^(.*)\}\s*$/', $nextLine, $closeMatch)) {
-                $attrContent .= ' ' . ltrim($closeMatch[1]);
+                $attrContent .= ' ' . $closeMatch[1];
                 $attrStr = trim($attrContent);
                 if ($attrStr === '') {
                     return $i - $start + 1;
@@ -1386,14 +1379,6 @@ class BlockParser
 
                     break;
                 }
-            }
-            $commentLength = $closed ? null : AttributeParser::commentBlockLength($lines, $start);
-            if ($commentLength !== null) {
-                // A comment may also end at a bare `}`, as djot.js reads attributes.
-                $content = implode("\n", array_slice($lines, $start, $commentLength));
-                $parent->appendChild(new Comment(trim(substr($content, 2, (int)strrpos($content, '}') - 2))));
-
-                return $commentLength;
             }
             if (!$closed) {
                 $visibleCloser = false;
@@ -1774,7 +1759,7 @@ class BlockParser
             } elseif (preg_match('/^[ ]*#{1,6}(?:[ \t]|$)/', $nextLine)) {
                 // Different level heading marker (or empty heading) starts a new heading
                 break;
-            } elseif (!$this->startsHeadingBlock($nextLine)) {
+            } elseif (!$this->startsHeadingBlock($nextLine) && !$this->opensClosedComment($lines, $i)) {
                 // "Lazy" continuation - plain text continues the heading, without its indent
                 if ($content !== '') {
                     $content .= "\n";
@@ -1798,6 +1783,32 @@ class BlockParser
         $parent->appendChild($heading);
 
         return $i - $start;
+    }
+
+    /**
+     * Whether a `{%` line opens a comment whose first `}`, on a later indented line, is a `%}`.
+     *
+     * @param array<string> $lines
+     * @param int $start
+     */
+    private function opensClosedComment(array $lines, int $start): bool
+    {
+        $line = ltrim($lines[$start], " \t");
+        if (!str_starts_with($line, '{%') || str_contains($line, '}')) {
+            return false;
+        }
+        for ($i = $start + 1, $count = count($lines); $i < $count; $i++) {
+            if (preg_match('/^[ \t]+\S/', $lines[$i]) !== 1) {
+                return false;
+            }
+            // The first `}` ends the comment, so it must be the one in `%}`.
+            $brace = strpos($lines[$i], '}');
+            if ($brace !== false) {
+                return $lines[$i][$brace - 1] === '%';
+            }
+        }
+
+        return false;
     }
 
     /**
@@ -5366,31 +5377,11 @@ class BlockParser
     }
 
     /**
-     * A paragraph from a line djot.js starts an attribute block on that did not become one: its
-     * opening brace is text, but the lines it holds open still do not interrupt the paragraph.
-     *
-     * @param \Djot\Node\Node $parent
-     * @param array<string> $lines
-     * @param int $start
-     * @param array<int>|null $lineMap
-     */
-    private function tryParseFailedAttributeParagraph(Node $parent, array $lines, int $start, ?array $lineMap): ?int
-    {
-        $line = ltrim($lines[$start], " \t");
-        if (!AttributeParser::opensUnclosedBlock($line)) {
-            return null;
-        }
-
-        return $this->tryParseParagraph($parent, $lines, $start, $lineMap, '\\' . $line, true);
-    }
-
-    /**
      * @param \Djot\Node\Node $parent
      * @param array<string> $lines
      * @param int $start
      * @param array<int, int>|null $lineMap
-     * @param string|null $firstLine Replaces the first line's text.
-     * @param bool $braceFromSource Track braces in the first line as written, not in $firstLine.
+     * @param string|null $firstLine
      */
     protected function tryParseParagraph(
         Node $parent,
@@ -5398,7 +5389,6 @@ class BlockParser
         int $start,
         ?array $lineMap = null,
         ?string $firstLine = null,
-        bool $braceFromSource = false,
     ): int {
         $line = $firstLine ?? $lines[$start];
         // Strip leading whitespace from first line (matching JS reference)
@@ -5411,7 +5401,7 @@ class BlockParser
         // Track brace nesting incrementally. Re-scanning the whole (growing)
         // $content on every continuation line made paragraph parsing O(n^2) in
         // the number of lines; carrying the state forward keeps it linear.
-        $braceState = $this->scanBraceState($braceFromSource ? ltrim($lines[$start]) : $content, self::INITIAL_BRACE_STATE);
+        $braceState = $this->scanBraceState($content, self::INITIAL_BRACE_STATE);
 
         while ($i < $count) {
             $nextLine = $lines[$i];

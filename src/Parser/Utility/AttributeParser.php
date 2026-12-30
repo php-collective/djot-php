@@ -467,7 +467,8 @@ class AttributeParser
      */
     public static function opensUnclosedBlock(string $line): bool
     {
-        if (($line[0] ?? '') !== '{') {
+        // A `{%` line is a block comment here, which ends on its own terms (see tryParseComment()).
+        if (($line[0] ?? '') !== '{' || ($line[1] ?? '') === '%') {
             return false;
         }
         $state = 'scan';
@@ -476,52 +477,15 @@ class AttributeParser
     }
 
     /**
-     * How many lines from $start form an attribute block holding only comments, as djot.js
-     * reads it: continuation lines are indented, and the closing `}` ends its line.
-     *
-     * @param array<string> $lines
-     * @param int $start
-     */
-    public static function commentBlockLength(array $lines, int $start): ?int
-    {
-        $line = $lines[$start] ?? '';
-        if (($line[0] ?? '') !== '{') {
-            return null;
-        }
-        $state = 'scan';
-        $from = 1;
-        $count = count($lines);
-        for ($i = $start; $i < $count; $i++) {
-            if ($i > $start) {
-                $line = $lines[$i];
-                $from = strspn($line, " \t");
-                if ($from === 0 || $from === strlen($line)) {
-                    return null;
-                }
-            }
-            $end = self::scanLine($line, $from, $state, true);
-            if ($state === 'fail') {
-                return null;
-            }
-            if ($end !== null) {
-                return $state === 'done' && trim(substr($line, $end + 1)) === '' ? $i - $start + 1 : null;
-            }
-        }
-
-        return null;
-    }
-
-    /**
      * Feed one line to djot.js's attribute state machine, the line end included.
      *
      * @param string $line
      * @param int $from
      * @param string $state Updated in place; 'done' or 'fail' once it stops.
-     * @param bool $commentsOnly Fail at anything but a comment.
      *
      * @return int|null Where it stopped, or null if the attributes run on past the line.
      */
-    private static function scanLine(string $line, int $from, string &$state, bool $commentsOnly = false): ?int
+    private static function scanLine(string $line, int $from, string &$state): ?int
     {
         $length = strlen($line);
         for ($i = $from; $i <= $length; $i++) {
@@ -534,7 +498,6 @@ class AttributeParser
                         $char === ' ' || $char === "\t" || $char === "\r" || $char === "\n" => 'scan',
                         $char === '}' => 'done',
                         $char === '%' => 'comment',
-                        $commentsOnly => 'fail',
                         $char === '#' => 'id',
                         $char === '.' => 'class',
                         $keyChar => 'key',

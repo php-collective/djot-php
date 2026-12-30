@@ -260,7 +260,7 @@ class DefinitionBodyIndentTest extends TestCase
             ],
             'multi-line attribute read with the body indent keeps a lazy line' => [
                 ": t\n\n {.a\n  .b\n  .c}\n  ---\nlazy\n",
-                "<dl>\n<dt>t</dt>\n<dd>\n<p>{.a\n.b\n.c}\n—\nlazy</p>\n</dd>\n</dl>\n",
+                "<dl>\n<dt>t</dt>\n<dd>\n<p>\n—\nlazy</p>\n</dd>\n</dl>\n",
             ],
             'attribute line after a nested term belongs to the outer description' => [
                 ": outer\n\n  : inner\n  {#desc}\n",
