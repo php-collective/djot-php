@@ -271,7 +271,7 @@ class MarkdownRenderer implements RendererInterface
             $node instanceof LineBlock => $this->renderLineBlock($node),
             $node instanceof Footnote => $this->renderFootnote($node),
             // renderParagraph() checks the line from the marker on, as a block marker can span several nodes.
-            $node instanceof Text => ($atLineStart ? self::LINE_START : '') . $this->escapeTextNode($node),
+            $node instanceof Text => ($atLineStart ? self::LINE_START : '') . str_replace("\v", '', $this->escapeTextNode($node)),
             // Keep the backslash so the literal stays literal when re-parsed as
             // Markdown: a bare `.` from `\.` would turn `1\. x` back into an
             // ordered list. EscapedText only ever holds escaped ASCII
@@ -1430,7 +1430,9 @@ class MarkdownRenderer implements RendererInterface
     protected function renderRawInline(RawInline $node): string
     {
         if ($node->getFormat() === 'html') {
-            return $node->getContent();
+            // Two spaces before a line end outside a tag would be a Markdown hard break; one is none.
+            return preg_replace('/<[^>]*+(?:>|\z)(*SKIP)(*FAIL)| {2,}+(?=\n)/', ' ', str_replace("\v", '', $node->getContent()))
+                ?? $node->getContent();
         }
 
         return '';

@@ -1482,6 +1482,8 @@ DJOT;
             'two hard breaks' => ["a\\\n\\\nb\n", "a  \n<br>b\n"],
             'first hard break' => ["\\\na\n", "<br>a\n"],
             'raw HTML that starts with a blank line' => ["`  \n<span>ok</span>`{=html}\n", "<span>ok</span>\n"],
+            'raw HTML with spaces before a line end' => ["a `<b>x  \ny</b>`{=html}\n", "a <b>x \ny</b>\n"],
+            'vertical tab before a comment' => ["a \v \n{%c%}\n", "a\n"],
             'spaces before raw HTML that is a line end' => ["a  `\n`{=html}\n", "a\n"],
             'spaces in a raw HTML attribute' => ["`<span title=\"x  \ny\">z</span>`{=html}\n", "<span title=\"x  \ny\">z</span>\n"],
             'backslash before a line end in raw HTML' => ["`<b>x\\ \ny</b>`{=html}\n", "<b>x\\ \ny</b>\n"],
