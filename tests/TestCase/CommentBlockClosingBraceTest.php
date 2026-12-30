@@ -9,7 +9,7 @@ use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 
 /**
- * A multi-line `{%` comment block ends at its first `}`, as in djot.js. Expected output is djot.js output.
+ * A multi-line `{%` comment block ends at the `}` that ends it as an attribute block, as in djot.js. Expected output is djot.js output.
  */
 class CommentBlockClosingBraceTest extends TestCase
 {
@@ -47,6 +47,14 @@ class CommentBlockClosingBraceTest extends TestCase
                 "{% a\n  b % title=\"both\n  lines\"}\nx\n",
                 "<p title=\"both lines\">x</p>\n",
             ],
+            'quoted brace after a comment on the first line' => [
+                "{% a % title=\"}\"\n  .c}\nx\n",
+                "<p title=\"}\" class=\"c\">x</p>\n",
+            ],
+            'trailing space before a quoted line break' => [
+                "{% note\n  % title=\"one \n   two\"}\nx\n",
+                "<p title=\"one two\">x</p>\n",
+            ],
             'percent brace closer' => [
                 "{% a\n  b %}\nx\n",
                 "<p>x</p>\n",
@@ -64,9 +72,15 @@ class CommentBlockClosingBraceTest extends TestCase
 
     public function testUnreadableAttributesAfterACommentStayText(): void
     {
+        $converter = new DjotConverter();
+
         $this->assertSame(
             "<p>{% note\n% lang=en\u{00A0}.c}\nx</p>\n",
-            (new DjotConverter())->convert("{% note\n  % lang=en\u{00A0}.c}\nx\n"),
+            $converter->convert("{% note\n  % lang=en\u{00A0}.c}\nx\n"),
+        );
+        $this->assertSame(
+            "<p>{% note\n% .good lang=en\u{00A0}.more}\nx</p>\n",
+            $converter->convert("{% note\n  % .good lang=en\u{00A0}.more}\nx\n"),
         );
     }
 
