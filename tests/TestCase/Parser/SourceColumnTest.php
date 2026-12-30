@@ -274,4 +274,12 @@ class SourceColumnTest extends TestCase
             (new HtmlRenderer())->render($document),
         );
     }
+
+    public function testInnermostItemDecidesBelowAWideOuterMarker(): void
+    {
+        $this->assertSame(
+            "<blockquote>\n<ol start=\"100\">\n<li>\n<ul>\n<li>\na\n<hr>\n</li>\n</ul>\n</li>\n</ol>\n</blockquote>\n<p>lazy</p>\n",
+            (new DjotConverter(blocksInterruptParagraphs: true))->convert("> 100.\n>  - a\n>    ---\nlazy\n"),
+        );
+    }
 }

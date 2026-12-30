@@ -417,7 +417,10 @@ final class OpenTextScanner
             $base = $this->skipFlat($line, $pos, $this->lost);
             $matched = $base === null ? 0 : $this->flatCount;
             $base ??= 0;
-            $reachesContent = $reachesAll = $matched === 0 || $pos === $end || $column >= $this->flatContent;
+            $reachesAll = $matched === 0 || $pos === $end || $column >= $this->flatContent;
+            // The innermost container decides; an outer one can have its content further right.
+            $innermost = $containers[$matched - 1] ?? null;
+            $reachesContent = $reachesAll || $innermost === null || $column >= $innermost['content'];
         }
         for (; $matched < $count; $matched++) {
             $container = $containers[$matched];
