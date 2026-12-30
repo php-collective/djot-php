@@ -221,6 +221,42 @@ class MixedTableSpanIndexTest extends TestCase
         $this->assertLessThan(3.0, $large / max($small, 0.0001));
     }
 
+    /**
+     * Header separators under a wide row and a wide first row of short-lived cells
+     * scale linearly: eight times the rows take about eight times as long, while
+     * quadratic work takes about 64 times as long.
+     */
+    public function testSeparatorsAndExpiringWideRowScaleLinearly(): void
+    {
+        $shapes = [
+            'separators' => [1000, static fn (int $n): string => '|a|' . str_repeat('<|', $n) . "\n" . str_repeat("|^|\n|---|\n", $n)],
+            'expiring wide row' => [1000, static fn (int $n): string => '|^|<|' . str_repeat(' |', $n) . "\n" . str_repeat("| |\n", $n)],
+        ];
+        $time = static function (string $source): float {
+            $converter = new DjotConverter();
+            $best = INF;
+            $total = 0.0;
+            for ($run = 0; $run < 8 && $total < 1.0; $run++) {
+                $usage = getrusage();
+                $converter->parse($source);
+                $after = getrusage();
+                // Node trees hold parent cycles; free each one before the next run.
+                gc_collect_cycles();
+                $elapsed = ($after['ru_utime.tv_sec'] - $usage['ru_utime.tv_sec']) + ($after['ru_utime.tv_usec'] - $usage['ru_utime.tv_usec']) / 1e6;
+                $total += $elapsed;
+                $best = min($best, $elapsed);
+            }
+
+            return $best;
+        };
+        foreach ($shapes as $name => [$rows, $shape]) {
+            $small = $time($shape($rows));
+            $large = $time($shape(8 * $rows));
+
+            $this->assertLessThan(20.0, $large / max($small, 0.0001), $name);
+        }
+    }
+
     public function testHeaderRowKeepsTheIndexedCells(): void
     {
         $source = "| a | < | b |\n| ^ | ^ | c |\n|---|---|---|\n| ^ | ^ | ^ |\n| d | ^ | e |\n";
