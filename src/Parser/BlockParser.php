@@ -1373,18 +1373,23 @@ class BlockParser
         if ($closer !== null) {
             // Attributes after the comment go to the next block, as on one line.
             $raw = substr($line, $openPos + 1);
+            // A line break and the indentation after it read as one space, as in djot.js.
             for ($at = $start + 1; $at < $closer[0]; $at++) {
-                $raw .= "\n" . $lines[$at];
+                $raw .= ' ' . ltrim($lines[$at], " \t");
             }
-            $raw .= "\n" . substr($lines[$closer[0]], 0, $closer[1]);
-            if (AttributeParser::parse($raw) !== []) {
+            $raw .= ' ' . ltrim(substr($lines[$closer[0]], 0, $closer[1]), " \t");
+            if (trim(AttributeParser::removeComments($raw)) !== '') {
+                if (AttributeParser::parse($raw) === []) {
+                    // Attributes this parser cannot read stay text rather than vanish.
+                    return $this->tryParseParagraph($parent, $lines, $start, $lineMap, substr_replace($line, '\\', $openPos, 0));
+                }
                 $this->parseAttributeString(trim($raw));
                 array_push($this->pendingAttributeSourceLines, ...array_slice($lines, $start, $closer[0] - $start + 1));
 
                 return $closer[0] - $start + 1;
             }
         }
-        if (!str_contains($line, '}') && $closer === null && $state === 'fail') {
+        if (!str_contains($line, '}') && $closer === null && ($state === 'fail' || $state === 'outdented')) {
             // Text the attribute grammar rejects is a paragraph, as in djot.js; no comment is open.
             return $this->tryParseParagraph($parent, $lines, $start, $lineMap, substr_replace($line, '\\', $openPos, 0));
         }

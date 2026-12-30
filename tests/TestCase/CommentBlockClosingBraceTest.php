@@ -43,6 +43,10 @@ class CommentBlockClosingBraceTest extends TestCase
                 "{% a\n  100% done %}\nx\n",
                 "<p>{% a\n100% done %}\nx</p>\n",
             ],
+            'quoted value continued after a comment' => [
+                "{% a\n  b % title=\"both\n  lines\"}\nx\n",
+                "<p title=\"both lines\">x</p>\n",
+            ],
             'percent brace closer' => [
                 "{% a\n  b %}\nx\n",
                 "<p>x</p>\n",
@@ -52,9 +56,18 @@ class CommentBlockClosingBraceTest extends TestCase
 
     public function testRejectedCommentBlockIsNoUnclosedComment(): void
     {
-        $html = (new DjotConverter(strict: true))->convert("{% a\n  100% done %}\nx\n");
+        $converter = new DjotConverter(strict: true);
 
-        $this->assertSame("<p>{% a\n100% done %}\nx</p>\n", $html);
+        $this->assertSame("<p>{% a\n100% done %}\nx</p>\n", $converter->convert("{% a\n  100% done %}\nx\n"));
+        $this->assertSame("<p>{% a\nb %}\nx</p>\n", $converter->convert("  {% a\n  b %}\nx\n"));
+    }
+
+    public function testUnreadableAttributesAfterACommentStayText(): void
+    {
+        $this->assertSame(
+            "<p>{% note\n% lang=en\u{00A0}.c}\nx</p>\n",
+            (new DjotConverter())->convert("{% note\n  % lang=en\u{00A0}.c}\nx\n"),
+        );
     }
 
     #[DataProvider('djotJsCases')]
