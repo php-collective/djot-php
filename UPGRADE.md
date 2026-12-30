@@ -18,6 +18,7 @@ These methods have new optional parameters. PHP stops with a fatal error if a su
 - `InlineParser::parse()`: `?array $segmentBreaks = null`
 - `BlockParser::tryParseBlockAttributes()`: `?array $rawLines = null, ?array $lineMap = null`
 - `BlockParser::tryParseParagraph()`: `int $takeLines = 1, ?string $braceLine = null`
+- `AttributeParser::isValid()`: `bool $anyShorthandName = false`
 - `HtmlToDjot::flushListItemInlineBuffer()`: `?bool &$firstIsInline = null` (by reference)
 
 The protected method `HtmlToDjot::quoteLinkTitle()` is gone.

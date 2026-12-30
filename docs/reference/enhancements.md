@@ -61,7 +61,7 @@ This applies to:
 - Footnote continuation
 - Definition list content
 
-Documents indented only with tabs, or only with spaces, nest the same as in djot.js. A document that mixes both can nest differently, because djot.js counts a tab as one column.
+djot.js counts a tab as one column, so nesting can differ from djot.js when a document mixes tabs and spaces, or when a sublist starts on its parent's marker line.
 
 ### Syntax Delimiters (Space After Markers)
 
