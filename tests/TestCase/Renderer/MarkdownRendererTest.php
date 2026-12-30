@@ -1482,6 +1482,10 @@ DJOT;
             'two hard breaks' => ["a\\\n\\\nb\n", "a  \n<br>b\n"],
             'first hard break' => ["\\\na\n", "<br>a\n"],
             'raw HTML that starts with a blank line' => ["`  \n<span>ok</span>`{=html}\n", "<span>ok</span>\n"],
+            'raw HTML with spaces before a line end' => ["a `<b>x  \ny</b>`{=html}\n", "a <b>x\ny</b>\n"],
+            'raw HTML line end in emphasis' => ["x _`\n<span>ok</span>`{=html}_ y\n", "x \n*<span>ok</span>* y\n"],
+            'raw HTML line end after an underline' => ["a\n===`\n<span>ok</span>`{=html}\n", "a\n\\===\n<span>ok</span>\n"],
+            'hard break before a raw HTML line end' => ["a\\\n`\n`{=html}\n", "a<br>\n"],
             'raw HTML that ends with a line end' => ["a `<b>x</b>  \n`{=html}\n", "a <b>x</b>\n"],
             'two header rows' => ["|a|\n|-|\n|b|\n|-|\n|c|\n", "| a |\n| --- |\n| b |\n| c |\n"],
         ];

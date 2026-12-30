@@ -99,13 +99,6 @@ class MarkdownRenderer implements RendererInterface
     private const LINE_START = "\x00";
 
     /**
-     * Marks a line end of raw HTML, which is no hard break. Stripped like LINE_START.
-     *
-     * @var string
-     */
-    private const RAW_LINE_END = "\x01";
-
-    /**
      * Marker of the list block rendered right before the current node, null if another block came between.
      */
     private ?string $precedingListMarker = null;
@@ -1428,7 +1421,8 @@ class MarkdownRenderer implements RendererInterface
     protected function renderRawInline(RawInline $node): string
     {
         if ($node->getFormat() === 'html') {
-            return str_replace("\n", self::RAW_LINE_END . "\n", $node->getContent());
+            // Spaces before a line end would be a Markdown hard break.
+            return preg_replace('/(?<! ) +\n/', "\n", $node->getContent()) ?? $node->getContent();
         }
 
         return '';
