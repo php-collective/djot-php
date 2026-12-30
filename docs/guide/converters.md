@@ -54,7 +54,7 @@ $converter->convertFileAndSave('/path/to/input.md', '/path/to/output.djot');
 - Safe to run on mixed Markdown/Djot content
 - Finds blocks and emphasis by the CommonMark and GFM rules, and adds the blank lines Djot needs between blocks
 - Setext headings (text underlined with `===` or `---`) become `#` and `##` headings, and indented code becomes a fenced block
-- Tables get outer pipes and a separator without spaces
+- Tables get outer pipes and a separator without spaces, and every row as many cells as the header
 - Keeps the language and a `[label]` of a code fence; other words after the language are dropped
 - A block that follows text in a list item gets a blank line above it, which makes the list loose
 
@@ -180,6 +180,8 @@ $djot = $converter->convert($html);
 | `<table>` + `<caption>` | Table with `^ caption` |
 | `<dl>`, `<dt>`, `<dd>` | Definition list |
 | `<span class="x">` | `[text]{.x}` |
+| `<span class="math inline">\(x\)</span>`, `<math>` | `` $`x` `` |
+| `<span class="math display">\[x\]</span>`, `<math display="block">` | `` $$`x` `` |
 | `<figure>` + `<img>` + `<figcaption>` | Image with `^ caption` |
 | `<figure>` + `<blockquote>` + `<figcaption>` | Block quote with `^ caption` |
 

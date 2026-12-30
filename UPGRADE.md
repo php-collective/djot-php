@@ -43,14 +43,16 @@ Nothing changes in how lists nest if you use `nestedListsWithoutBlankLine`, `blo
 
 - Tables get their header row when the separator has spaces (`| --- | --- |`), when the outer pipes are missing, and right below a paragraph. A cell or row that is not a table in GFM stays text.
 - Indented code in list items, quotes and footnotes becomes a fenced block. Before, its content was converted as text.
-- Emphasis can span lines and hold links. `*` and `_` inside words stay text, escaped where Djot would read them as markup.
+- Rows have as many cells as the header: missing cells are added, extra ones are dropped.
+- Emphasis can span lines and hold links, but does not cross the edge of a link text. `*` also works inside words (`2*3*4`), `_` does not. What stays text is escaped where Djot would read it as markup.
+- A NUL character becomes U+FFFD.
 - Only the first word of a fence's info string and a `[label]` are kept: ` ```php app/User.php ` becomes ` ```php `.
 - Closing `#` signs of a heading are removed, `___` is a thematic break, and `>text` is a quote.
 - A blank line now stands above a table, fence or break that follows text in a list item, so that list becomes loose.
 
-`HtmlToDjot` keeps text directly inside `<ul>` and `<ol>`, splits a link around blocks into one link per block, and writes the attributes of figures, rules and nested lists. Text in a table outside its cells goes above the table, as in browsers. A `<div>` around `<dt>` and `<dd>` no longer hides them. Of a tag with more than 1000 attributes, only the first 1000 are read.
+`HtmlToDjot` keeps text directly inside `<ul>` and `<ol>`, splits a link around blocks into one link per block, and writes the attributes of figures, rules and nested lists. Text in a table outside its cells goes above the table, as in browsers. A `<div>` around `<dt>` and `<dd>` no longer hides them. Of a tag with more than 1000 attributes, only the first 1000 are read. A link that holds only a code block is written below the block, with its URL as the text. `<span class="math inline">\(...\)</span>` and `<span class="math display">\[...\]</span>`, as Djot renders math, become math again, and `<math>` no longer leaves a `$` behind the formula.
 
-`BbcodeToDjot` leaves `[code]` content and addresses untouched, nests lists and quotes up to 100 levels, and escapes `*`, `_` and backticks in text. The first row of a table is now its header row.
+`BbcodeToDjot` leaves `[code]` content and addresses untouched, nests lists and quotes up to 100 levels, and escapes `*`, `_` and backticks in text. The first row of a table is now its header row, and text outside the cells goes above the table.
 
 ### Behavior changes: renderers
 
