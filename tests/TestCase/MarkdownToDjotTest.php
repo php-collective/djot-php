@@ -1417,6 +1417,15 @@ DJOT;
                 "- parent\n\n  - first\n    continuation\n  - # Title\n",
             ],
             'uppercase hexadecimal reference in a destination' => ["[r]: /a&#X41;bc \"Tip\"\n", "{title=\"Tip\"}\n[r]: /aAbc\n"],
+            'setext heading in a nested list after a paragraph closed one' => [
+                "- parent\n  - child\n\n  more\n  - Title\n    ===\n",
+                "- parent\n\n  - child\n\n  more\n\n  - # Title\n",
+            ],
+            'setext heading after a fenced nested item' => [
+                "- parent\n  - ~~~\n    code\n    ~~~\n  - Title\n    ===\n  - plain\n",
+                "- parent\n\n  - ~~~\n    code\n    ~~~\n  - # Title\n  - plain\n",
+            ],
+            'seven-digit hexadecimal reference stays' => ["[r]: /a&#X0000041;b \"Tip\"\n", "{title=\"Tip\"}\n[r]: /a&#X0000041;b\n"],
             'indented list marker at the root is code' => ["    - example\n    *literal*\n", "```\n- example\n*literal*\n```\n"],
             'quote outside the list item' => ["- item\n\n  > Title\n> ---\n", "- item\n\n  > Title\n> ---\n"],
             'pre element in a block quote' => ["> <pre>\n>\n> Title\n> ---\n> </pre>\n", "> <pre>\n>\n> Title\n> ---\n> </pre>\n"],

@@ -192,7 +192,7 @@ class MarkdownToDjot
                         $result[] = '';
                     }
                     if ($isList) {
-                        $prevIndent = $indent;
+                        $prevIndent = $markerColumn = $indent;
                     }
                     for (; $i <= $close; $i++) {
                         $result[] = trim($lines[$i]) === '' ? $emptyCodeLine . $lines[$i] : $lines[$i];
@@ -288,6 +288,10 @@ class MarkdownToDjot
 
             $wasInList = $inList;
             $lineColumn = $this->column(substr($line, 0, strspn($line, " \t")), 0);
+            // A paragraph back at an outer item closed the lists below it.
+            if ($prevLineType === 'blank' && $lineColumn <= $markerColumn) {
+                $markerColumn = -1;
+            }
             $previousMarkerColumn = $markerColumn;
             if (preg_match('/^(?:[-+*]|\d{1,9}[.)])(?:\s|$)/', $trimmed) === 1 && preg_match(self::THEMATIC_BREAK, $line) !== 1) {
                 if (
@@ -406,7 +410,7 @@ class MarkdownToDjot
                     $result[] = $attribute . $definition[4];
                 }
                 $destination = preg_replace_callback(
-                    '/\\\\[!-\/:-@\[-`{-~]|&(?:#[0-9]+|#[xX][0-9A-Fa-f]+|[A-Za-z][A-Za-z0-9]+);/',
+                    '/\\\\[!-\/:-@\[-`{-~]|&(?:#[0-9]{1,7}|#[xX][0-9A-Fa-f]{1,6}|[A-Za-z][A-Za-z0-9]+);/',
                     static fn (array $match): string => $match[0][0] === '\\'
                         ? substr($match[0], 1)
                         : html_entity_decode($match[0], ENT_QUOTES | ENT_HTML5, 'UTF-8'),
