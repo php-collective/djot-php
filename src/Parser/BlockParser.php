@@ -1575,7 +1575,8 @@ class BlockParser
                 break;
             }
 
-            $content .= $currentLine . "\n";
+            // Content loses up to the fence's own indent, as in a code block.
+            $content .= $this->fencedBlockParser->removeIndent($currentLine, strlen($rawInfo['indent'])) . "\n";
             $i++;
         }
 
