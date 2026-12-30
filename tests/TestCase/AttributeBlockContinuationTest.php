@@ -197,6 +197,19 @@ class AttributeBlockContinuationTest extends TestCase
         $this->assertSame(9, $converter->getWarnings()[0]->toArray()['column']);
     }
 
+    public function testOpenerCacheDoesNotLeakIntoTheNextDocument(): void
+    {
+        $converter = new DjotConverter();
+        $converter->convert("  {#a\n   .b}\nx\n");
+
+        $this->assertSame("<p id=\"abc\" class=\"b\">x</p>\n", $converter->convert("{#abc\n .b}\nx\n"));
+    }
+
+    public function testOpenerRejectedOnItsFirstLineKeepsLiteralPunctuation(): void
+    {
+        $this->assertSame("<p>{#a--!\nabc</p>\n", (new DjotConverter())->convert("{#a--!\nabc\n"));
+    }
+
     public function testCustomBlockPatternSeesUnclosedAttributeOpener(): void
     {
         $converter = new DjotConverter();

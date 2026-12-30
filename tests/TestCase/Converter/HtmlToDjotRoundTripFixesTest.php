@@ -449,6 +449,17 @@ class HtmlToDjotRoundTripFixesTest extends TestCase
         $this->assertSame("x[\n\n```\nabc\n  d\n```\n\n]{.fn}\n", (new HtmlToDjot())->convert($html));
     }
 
+    public function testMultilineAttributeInQuoteStartsFootnoteOnItsOwnLine(): void
+    {
+        $html = '<p>x<sup><a href="#fn1" id="fnref1">1</a></sup></p><section role="doc-endnotes"><ol><li id="fn1">'
+            . "<blockquote><p title=\"a\nb\">x</p></blockquote></li></ol></section>";
+        $djot = (new HtmlToDjot())->convert($html);
+
+        $this->assertStringContainsString("[^1]:\n  > {title=\"a\n  >  b\"}\n  > x\n", $djot);
+        $rendered = (new DjotConverter())->convert(str_replace('^[1](#fn1){#fnref1}^', '[^1]', $djot));
+        $this->assertStringContainsString('<p title="a b">x</p>', $rendered);
+    }
+
     public function testAttributedParagraphDoesNotLoosenItem(): void
     {
         $html = '<ul><li>a<dl><dt>t</dt><dd><p>d</p></dd></dl><p id="x">abc</p></li></ul>';

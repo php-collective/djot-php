@@ -2883,9 +2883,14 @@ class HtmlToDjot
         // A list after the marker would need its continuation lines indented past
         // the `[^label]: ` prefix; starting it on its own line keeps it inside.
         // So would a multi-line block attribute: its lines must be indented past its `{`.
+        // Block quote markers in front of the `{` count too.
         if (
             count($lines) > 1 && (preg_match('/^(?:[-*+]|\(?[0-9A-Za-z]+[.)]) /', $lines[0]) === 1
-            || (str_starts_with($lines[0], '{') && str_starts_with($lines[1], $this->attributeLineBreakMarker())))
+            || (preg_match('/^((?:> ?)*)\{/', $lines[0], $quote) === 1
+                && str_starts_with(
+                    (string)preg_replace('/^(?:> ?){' . substr_count($quote[1], '>') . '}/', '', $lines[1]),
+                    $this->attributeLineBreakMarker(),
+                )))
         ) {
             array_unshift($lines, '');
         }

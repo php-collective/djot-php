@@ -60,6 +60,31 @@ final class InlineWarningSourcePositionTest extends TestCase
     /**
      * @return array<string, array{string, int, int}>
      */
+    public static function brokenAnchorProvider(): array
+    {
+        return [
+            'rejected attribute opener' => ["{title=\"[x](#bad)\nno\n", 1, 9],
+            'second paragraph line' => ["{.a\n[x](#bad)\n", 2, 1],
+            'block quote' => ["> {.a\n> [x](#bad)\n", 2, 3],
+            'reference link' => ["text\n[x][r]\n\n[r]: #bad\n", 2, 1],
+        ];
+    }
+
+    #[DataProvider('brokenAnchorProvider')]
+    public function testBrokenAnchorUsesAuthoredCoordinates(string $source, int $line, int $column): void
+    {
+        $converter = new DjotConverter(warnings: true);
+        $converter->convert($source);
+
+        $warning = $converter->getWarnings()[0];
+        $this->assertSame("Broken anchor link '#bad' — no element with this ID exists", $warning->getMessage());
+        $this->assertSame($line, $warning->getLine());
+        $this->assertSame($column, $warning->getColumn());
+    }
+
+    /**
+     * @return array<string, array{string, int, int}>
+     */
     public static function nestedBlockFootnoteProvider(): array
     {
         return [

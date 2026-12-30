@@ -630,6 +630,7 @@ class BlockParser
         $this->anchorLinks = [];
         $this->headingIds = [];
         $this->lineOffset = 0;
+        $this->attributeOpener = null;
         $document = new Document();
 
         // Replace any NUL (U+0000) with the U+FFFD replacement character so a
@@ -971,7 +972,18 @@ class BlockParser
                 // djot.js's own grammar decides where it rejected the block.
                 $state = 'scan';
                 AttributeParser::scanLine($attrLines[$i], 1, $state);
+                // An opener every grammar rejects on a plain character is an ordinary paragraph, so the inline
+                // parser keeps its literal text; a quote or comment may still read as an inline attribute.
+                $extended = 'scan';
+                AttributeParser::scanLine($attrLines[$i], 1, $extended, true);
+                if ($state === 'fail' && $extended === 'fail' && strpbrk($attrLines[$i], "%\"'") === false) {
+                    $i += $this->tryParseParagraph($parent, $lines, $i, $lineMap);
+                    $this->stampSourceLine($parent, $childrenBefore, $sourceLine);
+
+                    continue;
+                }
                 $taken = $state === 'fail' ? $i : $i + 1;
+                $this->attributeOpener = null;
                 while (
                     $state !== 'fail' && isset($attrLines[$taken]) && $this->continuesAttributeBlock($attrLines, $i, $taken, $lines, $lineMap)
                     && AttributeParser::scanLine($attrLines[$taken], 0, $state) === null
@@ -1232,6 +1244,7 @@ class BlockParser
         // djot.js's own grammar, without boolean keys: only a block it closes drops text after the `}`.
         $strictState = 'scan';
         AttributeParser::scanLine($line, 1, $strictState);
+        $this->attributeOpener = null;
 
         while ($i < $count) {
             $nextLine = $lines[$i];
