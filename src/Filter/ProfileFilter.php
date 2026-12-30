@@ -14,7 +14,6 @@ use Djot\Node\Block\Comment;
 use Djot\Node\Block\DefinitionDescription;
 use Djot\Node\Block\DefinitionList;
 use Djot\Node\Block\DefinitionTerm;
-use Djot\Node\Block\Div;
 use Djot\Node\Block\Footnote;
 use Djot\Node\Block\Heading;
 use Djot\Node\Block\ListBlock;
@@ -36,6 +35,7 @@ use Djot\Node\Node;
 use Djot\NodeType;
 use Djot\Profile;
 use Djot\ProfileViolation;
+use Djot\Util\DivSource;
 
 /**
  * Filters a document AST according to a Profile
@@ -72,8 +72,15 @@ class ProfileFilter
         }
         $this->filterChildren($doc, $profile, 0);
         $this->cleanupEmptyContainers($doc);
+        // A link policy does not see the URLs of unused definitions.
+        $changed = $this->violations !== [] || $profile->getLinkPolicy() !== null;
         if (!$profile->isTypeAllowed(NodeType::ABBREVIATION)) {
+            $changed = $changed || $doc->getAbbreviations() !== [];
             $doc->setAbbreviations([]);
+        }
+        if ($changed) {
+            // A definition in the lines of a div belongs to the document, so any source may hold what was filtered.
+            DivSource::forget($doc);
         }
 
         return $doc;
@@ -127,16 +134,10 @@ class ProfileFilter
             }
 
             // Recursively filter children
-            $violations = count($this->violations);
             $this->filterChildren($child, $profile, $depth + 1);
 
             if ($child instanceof Table && $child->getCaption() !== null) {
                 $this->filterTableCaption($child, $child->getCaption(), $profile, $depth + 1);
-            }
-
-            // The round-trip source of a div still has what was filtered.
-            if ($child instanceof Div && count($this->violations) > $violations) {
-                $child->setSource(null);
             }
         }
     }

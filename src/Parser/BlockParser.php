@@ -28,6 +28,8 @@ use Djot\Node\Block\TableCell;
 use Djot\Node\Block\TableRow;
 use Djot\Node\Block\ThematicBreak;
 use Djot\Node\Document;
+use Djot\Node\Inline\Abbreviation;
+use Djot\Node\Inline\FootnoteRef;
 use Djot\Node\Inline\HardBreak;
 use Djot\Node\Inline\Image;
 use Djot\Node\Inline\Link;
@@ -44,6 +46,7 @@ use Djot\Renderer\HeadingIdTracker;
 use Djot\Util\CycleCollection;
 use Djot\Util\ExpansionBudget;
 use Djot\Util\StringUtil;
+use Djot\Util\UrlSafety;
 use ReflectionMethod;
 
 /**
@@ -136,6 +139,27 @@ class BlockParser
      * @var array<string, array<int, int>>
      */
     private array $divBodySteps = [];
+
+    /**
+     * Lines of definitions: by '^' and footnote label, by '*' and abbreviation, by id of a link or image node.
+     *
+     * @var array<array-key, int>
+     */
+    private array $definitionLines = [];
+
+    /**
+     * Footnotes by the id of the node whose lines define them.
+     *
+     * @var array<int, list<\Djot\Node\Block\Footnote>>
+     */
+    private array $nestedFootnotes = [];
+
+    /**
+     * First and last line of the closed divs, by node id.
+     *
+     * @var array<int, array{int, int}>
+     */
+    private array $divLines = [];
 
     /**
      * @var array<string, \Djot\Parser\ReferenceDefinition>
@@ -664,6 +688,9 @@ class BlockParser
             // It holds closures over this parser.
             $this->scanner = null;
             $this->divBodySteps = [];
+            $this->definitionLines = [];
+            $this->nestedFootnotes = [];
+            $this->divLines = [];
         }
     }
 
@@ -676,6 +703,9 @@ class BlockParser
         $this->footnotes = [];
         $this->undefinedFootnoteWarnings = [];
         $this->abbreviations = [];
+        $this->definitionLines = [];
+        $this->nestedFootnotes = [];
+        $this->divLines = [];
         $this->pendingAttributes = [];
         $this->pendingAttributeSourceLines = [];
         $this->warnings = [];
@@ -740,6 +770,9 @@ class BlockParser
         }
         $this->resolveDeferredReferences();
         $this->collectingReferences = false;
+        if ($this->divLines !== []) {
+            $this->dropDependentDivSources($document);
+        }
 
         // Validate references and anchor links if warnings are enabled
         if ($this->collectWarnings) {
@@ -771,6 +804,61 @@ class BlockParser
         }
 
         return $document;
+    }
+
+    /**
+     * Keep the source lines of a div only if they hold every definition the div uses.
+     *
+     * @return array{int, int} First and last line of a definition used below the node; line -1 is outside of every div.
+     */
+    private function dropDependentDivSources(Node $node): array
+    {
+        $line = match (true) {
+            $node instanceof FootnoteRef => $this->definitionLines['^' . $node->getLabel()] ?? -1,
+            $node instanceof Abbreviation => $this->definitionLines['*' . $this->abbreviationText($node)] ?? -1,
+            $node instanceof Link || $node instanceof Image => $this->linkDefinitionLine($node),
+            default => null,
+        };
+        $first = $line ?? PHP_INT_MAX;
+        $last = $line ?? -1;
+        $below = [...$node->getNestedNodes(), ...$this->nestedFootnotes[spl_object_id($node)] ?? []];
+        unset($this->nestedFootnotes[spl_object_id($node)]);
+        foreach ($below as $child) {
+            // The document holds only the last note of a label.
+            if ($child instanceof Footnote && $this->footnotes[$child->getLabel()] !== $child) {
+                $first = -1;
+            }
+            [$childFirst, $childLast] = $this->dropDependentDivSources($child);
+            $first = min($first, $childFirst);
+            $last = max($last, $childLast);
+        }
+        if ($node instanceof Div && $node->getSource() !== null) {
+            [$start, $end] = $this->divLines[spl_object_id($node)] ?? [-1, -1];
+            if ($start < 0 || $first < $start || $last > $end) {
+                $node->setSource(null);
+            }
+        }
+
+        return [$first, $last];
+    }
+
+    /**
+     * The line of the definition a link or image takes its URL from, -1 if there is none, or null if it needs none.
+     */
+    private function linkDefinitionLine(Link|Image $node): ?int
+    {
+        if (UrlSafety::hasDangerousScheme((string)($node instanceof Link ? $node->getDestination() : $node->getSource()))) {
+            return -1;
+        }
+
+        return $node->getReferenceLabel() === null ? null : $this->definitionLines[spl_object_id($node)] ?? -1;
+    }
+
+    private function abbreviationText(Abbreviation $node): string
+    {
+        $text = $node->getChildren()[0] ?? null;
+
+        return $text instanceof Text ? $text->getContent() : '';
     }
 
     /**
@@ -830,6 +918,7 @@ class BlockParser
 
                 // Store the abbreviation (case-sensitive)
                 $this->abbreviations[$abbr] = $definition;
+                $this->definitionLines['*' . $abbr] = $i;
                 $i = $j;
 
                 continue;
@@ -853,7 +942,7 @@ class BlockParser
         foreach ($urlByLabel as $label => $url) {
             // Explicit reference definitions take precedence over heading labels.
             if (!isset($this->references[$label])) {
-                $this->references[$label] = new ReferenceDefinition($url);
+                $this->references[$label] = new ReferenceDefinition($url, [], -1);
             }
         }
     }
@@ -2113,6 +2202,10 @@ class BlockParser
         } else {
             $sourceLines = [...$divAttributeSourceLines, ...array_slice($lines, $start, $i - $start)];
             $div->setSource(implode("\n", $sourceLines));
+            $this->divLines[spl_object_id($div)] = [
+                $this->sourceLineFor($lineMap, $start),
+                $this->sourceLineFor($lineMap, $i - 1),
+            ];
         }
 
         // Parse inner content as blocks (track line offset for nested content)
@@ -5328,6 +5421,8 @@ class BlockParser
         $this->pendingAttributes = [];
         $this->pendingAttributeSourceLines = [];
         $this->footnotes[$footnote->getLabel()] = $footnote;
+        $this->definitionLines['^' . $footnote->getLabel()] = $this->sourceLineFor($lineMap, $start);
+        $this->nestedFootnotes[spl_object_id($parent)][] = $footnote;
 
         return $end - $start;
     }
@@ -6158,6 +6253,7 @@ class BlockParser
                 continue;
             }
             $node = $reference['node'];
+            $this->definitionLines[spl_object_id($node)] = $definition->line;
             if ($node instanceof Link) {
                 $node->setDestination($definition->url);
             } else {

@@ -52,9 +52,9 @@ Nothing changes in how lists nest if you use `nestedListsWithoutBlankLine`, `blo
 
 - `TabsExtension` and `CodeGroupExtension` keep content beside the tabs or code blocks: above the first one it comes before the labels, otherwise below the panels. Before, it was lost. If you use the CSS from the docs, add the new rules for this content.
 - `TabsExtension` keeps code, math, symbols and image alt text of a heading in the tab label. The round trip keeps the markup of the label, and tabs with divs inside.
-- In round-trip mode, `TabsExtension` stores the original lines of the tabs, as `CodeGroupExtension` does. Both rebuild the source if a reference is defined outside the group. A rebuilt tab label keeps code, emphasis, strong and plain links; the rest becomes text.
+- In round-trip mode, `TabsExtension` stores the original lines of the tabs, as `CodeGroupExtension` does. Both rebuild the source in safe mode, when a profile changed the document, after `transform()`, and when the group uses a reference, footnote or abbreviation defined outside it. A rebuilt tab label keeps code, emphasis, strong and plain links; the rest becomes text.
 - Round-trip mode no longer changes footnote numbers or ids on a page with tabs.
-- With a profile, the round-trip source of a code group holds only what the profile allows.
+- With a profile or safe mode, the round-trip source of tabs and code groups holds only what these allow.
 - `AutolinkExtension`, `WikilinksExtension` and `HeadingReferenceExtension` create no link inside the text of a link. Before, the output had an `<a>` in an `<a>`.
 - Table captions take part in everything that walks the document: heading references, citation and mention resolvers, `InlineFootnotesToParenthesesTransform`, and profiles.
 - A table is the parent of its caption (`getParent()`).
@@ -83,6 +83,7 @@ The public method `ListParser::disambiguateListStyle()` is gone. `BlockParser` s
 
 ### Subclasses of the extensions and nodes
 
+- `CodeGroupExtension::reconstructDjotSource()` takes the active `HtmlRenderer` as third parameter.
 - `HeadingReferenceExtension` no longer has `$roundTripMode`, `$placeholders`, `rebuildPlaceholdersForDocument()`, `collectPlaceholders()` and `stripInternalHeadingReferenceAttribute()`. The link node has no `data-heading-ref` attribute any more, and its URL is `#` outside of a render.
 - `TabsExtension::renderDefinitionListToDjot()`, `renderTableToDjot()` and `renderAlignedSeparator()` are gone. `HtmlToDjot` writes these blocks.
 - `Link::setReferenceLabel()` and `Image::setReferenceLabel()` accept `null`. Change the parameter to `?string` if you override them.

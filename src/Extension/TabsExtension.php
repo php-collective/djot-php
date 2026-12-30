@@ -14,6 +14,7 @@ use Djot\Node\Inline\Code;
 use Djot\Node\Inline\Emphasis;
 use Djot\Node\Inline\EscapedText;
 use Djot\Node\Inline\HardBreak;
+use Djot\Node\Inline\HeadingReference;
 use Djot\Node\Inline\Image;
 use Djot\Node\Inline\Link;
 use Djot\Node\Inline\Math;
@@ -430,9 +431,7 @@ class TabsExtension implements ResettableExtensionInterface
 
         // Add data-djot-src for round-trip support
         if ($renderer->isRoundTripMode()) {
-            // The original lines may hold what safe mode removes.
-            $djotSrc = ($renderer->isSafeModeEnabled() ? null : DivSource::exact($wrapper))
-                ?? $this->reconstructDjotSource($wrapper, $tabs, $renderer);
+            $djotSrc = DivSource::exact($wrapper, $renderer) ?? $this->reconstructDjotSource($wrapper, $tabs, $renderer);
             $attrs .= ' data-djot-src="' . StringUtil::escapeHtml($djotSrc) . '"';
         }
 
@@ -486,9 +485,7 @@ class TabsExtension implements ResettableExtensionInterface
 
         // Add data-djot-src for round-trip support
         if ($renderer->isRoundTripMode()) {
-            // The original lines may hold what safe mode removes.
-            $djotSrc = ($renderer->isSafeModeEnabled() ? null : DivSource::exact($wrapper))
-                ?? $this->reconstructDjotSource($wrapper, $tabs, $renderer);
+            $djotSrc = DivSource::exact($wrapper, $renderer) ?? $this->reconstructDjotSource($wrapper, $tabs, $renderer);
             $attrs .= ' data-djot-src="' . StringUtil::escapeHtml($djotSrc) . '"';
         }
 
@@ -578,8 +575,8 @@ class TabsExtension implements ResettableExtensionInterface
      */
     protected function reconstructDjotSource(Div $wrapper, array $tabs, HtmlRenderer $renderer): string
     {
+        $wrapper = DivSource::detach($wrapper, $renderer);
         $renderer = DivSource::renderer($renderer);
-        $wrapper = DivSource::detach($wrapper);
         $children = array_values(array_filter($wrapper->getChildren(), fn (Node $child): bool => !$this->isLeftoverCloser($child)));
         $djot = '';
         foreach ($children as $index => $node) {
@@ -639,7 +636,8 @@ class TabsExtension implements ResettableExtensionInterface
                 $child instanceof Emphasis => '{_' . $this->labelInlines($child) . '_}',
                 $child instanceof Strong => '{*' . $this->labelInlines($child) . '*}',
                 $child instanceof Code && preg_match('/^[^\s`](?:[^\n`]*[^\s`])?$/D', $text) === 1 => '`' . $text . '`',
-                $child::class === Link::class && preg_match('/^[\w\/.:?&=%#+-]+$/D', (string)$child->getDestination()) === 1
+                $child instanceof HeadingReference => $child->toDjot(),
+                $child::class === Link::class && preg_match('/^[\w\/.:?&=%#+-]*$/D', $child->getDestination() ?? ' ') === 1
                     => '[' . $this->labelInlines($child) . '](' . $child->getDestination() . ')',
                 default => $this->escapeLabelText($text),
             };

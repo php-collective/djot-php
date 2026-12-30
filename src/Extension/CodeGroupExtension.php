@@ -229,7 +229,7 @@ class CodeGroupExtension implements ResettableExtensionInterface
 
         // Add data-djot-src for round-trip support
         if ($renderer->isRoundTripMode()) {
-            $djotSrc = DivSource::exact($wrapper) ?? $this->reconstructDjotSource(DivSource::detach($wrapper), $codeBlocks);
+            $djotSrc = DivSource::exact($wrapper, $renderer) ?? $this->reconstructDjotSource($wrapper, $codeBlocks, $renderer);
             $attrs .= ' data-djot-src="' . StringUtil::escapeHtml($djotSrc) . '"';
         }
 
@@ -317,12 +317,14 @@ class CodeGroupExtension implements ResettableExtensionInterface
      *
      * @param \Djot\Node\Block\Div $wrapper
      * @param array<array{block: \Djot\Node\Block\CodeBlock, language: string|null, label: string, selected: bool}> $codeBlocks
+     * @param \Djot\Renderer\HtmlRenderer $renderer
      */
-    protected function reconstructDjotSource(Div $wrapper, array $codeBlocks): string
+    protected function reconstructDjotSource(Div $wrapper, array $codeBlocks, HtmlRenderer $renderer): string
     {
         $djot = '';
         $outerFence = ':::';
-        $renderer = (new HtmlRenderer())->setRoundTripMode(true);
+        $wrapper = DivSource::detach($wrapper, $renderer);
+        $renderer = DivSource::renderer($renderer);
         foreach ($wrapper->getChildren() as $block) {
             if ($this->isLeftoverCloser($block)) {
                 continue;
