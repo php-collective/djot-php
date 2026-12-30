@@ -1425,6 +1425,17 @@ DJOT;
                 "- parent\n  - ~~~\n    code\n    ~~~\n  more\n- Title\n  ===\n",
                 "- parent\n\n  - ~~~\n    code\n    ~~~\n  more\n- # Title\n",
             ],
+            'paragraph after a fenced item keeps its list' => [
+                "-    item\n- ~~~\n  x\n  ~~~\n\n    nested *emphasis*\n",
+                "-    item\n- ~~~\n  x\n  ~~~\n\n    nested _emphasis_\n",
+            ],
+            'reference label with a character reference keeps its title line' => [
+                "[x][a&amp;b]\n\n[a&amp;b]: /u\n\"t\"\n",
+                "[x][a&b]\n\n[a&b]: /u\n\"t\"\n",
+            ],
+            'unbalanced parenthesis is no reference destination' => ["[r]: /path) \"Tip\"\n", "[r]: /path) \"Tip\"\n"],
+            'escaped angle bracket ends a bare destination' => ["[r]: /url\\> \"Tip\"\n", "{title=\"Tip\"}\n[r]: /url>\n"],
+            'numeric references in a reference title' => ["[r]: /u \"&#X41; &#x0000041;\"\n", "{title=\"A &#x0000041;\"}\n[r]: /u\n"],
             'indented list marker at the root is code' => ["    - example\n    *literal*\n", "```\n- example\n*literal*\n```\n"],
             'quote outside the list item' => ["- item\n\n  > Title\n> ---\n", "- item\n\n  > Title\n> ---\n"],
             'pre element in a block quote' => ["> <pre>\n>\n> Title\n> ---\n> </pre>\n", "> <pre>\n>\n> Title\n> ---\n> </pre>\n"],

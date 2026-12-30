@@ -190,6 +190,9 @@ class MarkdownToDjot
                         $result[] = '';
                     }
                     if ($isList) {
+                        if ((!$inList || $indent < $outerItemColumn) && preg_match('/^\s*(?:[-+*]|\d{1,9}[.)])( *)/', $line, $marker) === 1) {
+                            $outerItemColumn = $this->itemContentColumn($marker[0], $marker[1]);
+                        }
                         $prevIndent = $indent;
                     }
                     for (; $i <= $close; $i++) {
@@ -291,7 +294,7 @@ class MarkdownToDjot
                     (!$inList || $lineColumn < $outerItemColumn)
                     && preg_match('/^\s*(?:[-+*]|\d{1,9}[.)])( *)/', $line, $marker) === 1
                 ) {
-                    $outerItemColumn = strlen($marker[0]) - strlen($marker[1]) + (strlen($marker[1]) > 4 ? 1 : max(1, strlen($marker[1])));
+                    $outerItemColumn = $this->itemContentColumn($marker[0], $marker[1]);
                 }
                 $inList = true;
                 $inFencedItem = false;
@@ -393,7 +396,8 @@ class MarkdownToDjot
             $titleLine = $isReferenceDefinition && $definedTitle === '' && $i + 1 < $lineCount
                 && preg_match('/^[ \t]*("(?:\\\\.|[^"\\\\]++)*+"|\'(?:\\\\.|[^\'\\\\]++)*+\'|\((?:\\\\.|[^()\\\\]++)*+\))[ \t]*\r?$/', $lines[$i + 1], $nextTitle) === 1;
             $title = $titleLine ? $nextTitle[1] : $definedTitle;
-            if ($isReferenceDefinition && $title !== '' && !$inList) {
+            // Labels with escapes or references are left to the inline conversion, like their uses.
+            if ($isReferenceDefinition && $title !== '' && !$inList && strpbrk($definition[1], '&\\') === false && $this->balancedDestination($definition[2])) {
                 if (!$afterReferenceDefinition && $result !== [] && trim($result[count($result) - 1]) !== '') {
                     $result[] = '';
                 }
@@ -406,7 +410,7 @@ class MarkdownToDjot
                     static fn (array $match): string => $match[0][0] === '\\'
                         ? substr($match[0], 1)
                         : html_entity_decode($match[0], ENT_QUOTES | ENT_HTML5, 'UTF-8'),
-                    trim($definition[2], '<>'),
+                    str_starts_with($definition[2], '<') ? substr($definition[2], 1, -1) : $definition[2],
                 ) ?? $definition[2];
                 // A Djot destination is one token.
                 $destination = (string)preg_replace_callback('/\s/', static fn (array $match): string => rawurlencode($match[0]), $destination);
@@ -945,6 +949,34 @@ class MarkdownToDjot
         }
 
         return [$last, $heading, str_contains($prefixes[0], '>')];
+    }
+
+    /**
+     * Content column of a list item whose marker prefix (indentation included) is $prefix, followed by $gap.
+     */
+    protected function itemContentColumn(string $prefix, string $gap): int
+    {
+        return strlen($prefix) - strlen($gap) + (strlen($gap) > 4 ? 1 : max(1, strlen($gap)));
+    }
+
+    /**
+     * Whether a reference destination is in angle brackets or has balanced unescaped parentheses.
+     */
+    protected function balancedDestination(string $destination): bool
+    {
+        if (str_starts_with($destination, '<')) {
+            return true;
+        }
+        $depth = 0;
+        $plain = (string)preg_replace('/\\\\./', '', $destination);
+        foreach (str_split($plain) as $char) {
+            $depth += $char === '(' ? 1 : ($char === ')' ? -1 : 0);
+            if ($depth < 0) {
+                return false;
+            }
+        }
+
+        return $depth === 0;
     }
 
     /**
@@ -1680,7 +1712,7 @@ class MarkdownToDjot
     protected function titleAttribute(string $title, bool $inTable = true): string
     {
         $title = preg_replace_callback(
-            '/\\\\[!-\/:-@\[-`{-~]|&(?:#[0-9]+|#x[0-9A-Fa-f]+|[A-Za-z][A-Za-z0-9]+);/',
+            '/\\\\[!-\/:-@\[-`{-~]|&(?:#[0-9]{1,7}|#[xX][0-9A-Fa-f]{1,6}|[A-Za-z][A-Za-z0-9]+);/',
             static fn (array $match): string => $match[0][0] === '\\'
                 ? substr($match[0], 1)
                 : html_entity_decode($match[0], ENT_QUOTES | ENT_HTML5, 'UTF-8'),
