@@ -68,6 +68,26 @@ class QuotePairingPayloadTest extends TestCase
                 "x{title=\"v\"}{:title=\"t\"} _a\"_\n",
                 "<p><span title=\"v\" :title=\"t\">x</span> <em>a“</em></p>\n",
             ],
+            'attributes attached to emphasis' => [
+                "x{title=\"v\"} _x_{:title=\"t\"} _12\"_ x\n",
+                "<p><span title=\"v\">x</span> <em :title=\"t\">x</em> <em>12“</em> x</p>\n",
+            ],
+            'rejected attributes after an empty block' => [
+                "foo{}{ hidden title=\"{+x+}\" }\n",
+                "<p>foo{ hidden title=“<ins>x</ins>” }</p>\n",
+            ],
+            'bracket closed inside emphasis starts no link' => [
+                "_[x_]({+a+})\n",
+                "<p><em>[x</em>](<ins>a</ins>)</p>\n",
+            ],
+            'braced closer inside a destination' => [
+                "{+x [foo](y+}) z\n",
+                "<p><ins>x [foo](y</ins>) z</p>\n",
+            ],
+            'quote in link text without a closed destination' => [
+                "x{title=\"v\"} [a\"b](u _12\"_\n",
+                "<p><span title=\"v\">x</span> [a“b](u <em>12“</em></p>\n",
+            ],
             'explicit quote braces still pair' => [
                 "{\"a\"} _12\"_ x\n",
                 "<p>“a” <em>12“</em> x</p>\n",

@@ -1845,6 +1845,8 @@ class InlineParser
             $lastBracket = strrpos($text, ']');
             /** @var list<array{int, int, bool}> $brackets Open `[`: position, opener count before it, reference label. */
             $brackets = [];
+            /** @var array<string, int> $nextBracedCloser */
+            $nextBracedCloser = [];
             // Without `](`, `][` or `]{` no bracket forms a link, as parseLink() checks too.
             $linkTrigger = str_contains($text, '](') || str_contains($text, '][') || str_contains($text, ']{');
             for ($i = 0; $i < $length; $i++) {
@@ -1857,7 +1859,7 @@ class InlineParser
                 if ($char === '`') {
                     $end = $this->findVerbatimEnd($text, $i);
                     if ($end !== null) {
-                        $i = $end - 1;
+                        $i = $this->attachedAttributesEnd($text, $end) - 1;
 
                         continue;
                     }
@@ -1868,7 +1870,13 @@ class InlineParser
                 $isLabel = false;
                 if ($char === '{') {
                     $skipEnd = $this->inlineAttributeEnd($text, $i);
-                    $skipEnd = $skipEnd === null ? null : $this->attachedAttributesEnd($text, $skipEnd);
+                    // Further blocks attach only where the first one makes a span of the word before it.
+                    if (
+                        $skipEnd !== null && $i > 0 && !ctype_space($text[$i - 1])
+                        && trim($this->removeAttributeComments(substr($text, $i + 1, $skipEnd - $i - 2))) !== ''
+                    ) {
+                        $skipEnd = $this->attachedAttributesEnd($text, $skipEnd);
+                    }
                 } elseif ($char === '<') {
                     $skipEnd = $this->findAutolinkEnd($text, $i);
                     $skipEnd = $skipEnd === null ? null : $this->attachedAttributesEnd($text, $skipEnd);
@@ -1876,12 +1884,14 @@ class InlineParser
                     // Index the brackets from the outermost open one, so nested pairs are scanned once.
                     $this->bracketEnd($text, $brackets[0][0]);
                     [$openPos, $openerCount, $isLabel] = array_pop($brackets);
+                    // The parser reads the text before `](` on its own even if the destination never ends.
+                    $isolated = !$isLabel && ($text[$i + 1] ?? '') === '(' && $this->bracketEnd($text, $openPos) === $i;
                     $skipEnd = $isLabel ? $this->attachedAttributesEnd($text, $i + 1) : $this->linkTargetEnd($text, $openPos, $i);
                     // A reference label is scanned as text: its quotes may close an earlier opener.
                     if (!$isLabel && $skipEnd === $i + 2 && $text[$i + 1] === '[') {
                         $brackets[] = [$i + 1, $openerCount, true];
                     }
-                    if ($skipEnd !== null) {
+                    if ($skipEnd !== null || $isolated) {
                         for ($j = count($openerTypes) - 1; $j >= $openerCount; $j--) {
                             $lastByType[$openerTypes[$j]] = $openerPrevious[$j];
                             array_pop($openerTypes);
@@ -1889,6 +1899,23 @@ class InlineParser
                             array_pop($openerEnds);
                             array_pop($openerDelimiters);
                             array_pop($openerPrevious);
+                        }
+                    }
+                    // A braced closer in the destination ends markup opened before the link, and the link with it.
+                    if ($isolated && $skipEnd !== null) {
+                        foreach ($lastByType as $type => $opener) {
+                            if ($opener === null || $type[0] !== '{') {
+                                continue;
+                            }
+                            if (($nextBracedCloser[$type] ?? -1) < $i) {
+                                $found = strpos($text, $type[1] . '}', $i);
+                                $nextBracedCloser[$type] = $found === false ? $length : $found;
+                            }
+                            if ($nextBracedCloser[$type] < $skipEnd) {
+                                $skipEnd = null;
+
+                                break;
+                            }
                         }
                     }
                 }
@@ -1970,6 +1997,13 @@ class InlineParser
 
                     if ($explicitClose) {
                         $i++;
+                    }
+                    if ($char !== '"' && $char !== "'") {
+                        // A bracket left open inside finished markup starts no link after it.
+                        while ($brackets !== [] && $brackets[array_key_last($brackets)][0] > $start) {
+                            array_pop($brackets);
+                        }
+                        $i = $this->attachedAttributesEnd($text, $i + 1) - 1;
                     }
 
                     continue;
