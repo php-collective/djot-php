@@ -187,7 +187,9 @@ class MarkdownToDjot
                         ($isBlockquote && $prevLineType !== 'blank' && $prevLineType !== 'blockquote')
                         || ($isList && $prevLineType !== 'blank' && ($prevLineType !== 'list' || $indent > $prevIndent))
                         // Djot lets no fence interrupt the item's paragraph.
-                        || (!$isBlockquote && !$isList && $itemColumns !== [] && $prevLineType !== 'blank' && $i !== $containerFenceClose + 1)
+                        || (!$isBlockquote && !$isList && $itemColumns !== [] && $prevLineType !== 'blank' && $i !== $containerFenceClose + 1
+                            && $containerLiteralEnd === null && !$containerHtmlBlock
+                            && preg_match('/^(?:[ \t]*(?:>|[-+*]|\d{1,9}[.)])(?=\s))*[ \t]*(?:#{1,6}(?:\s|$)|>)/', $lines[$i - 1]) !== 1)
                     ) {
                         $result[] = '';
                     }
@@ -863,6 +865,10 @@ class MarkdownToDjot
                 if ($this->endsSetextScan($content[$i - $start], $i - $start)) {
                     break;
                 }
+            }
+            // Indented text in a quote may belong to a list inside it.
+            if ($content !== [] && strspn($content[0], " \t") > 0) {
+                return null;
             }
             $after = static function (string $next) use ($depth, $indent): string {
                 $nextDepth = preg_match('/^(?: {0,3}> ?)+/', $next, $match) === 1 ? substr_count($match[0], '>') : 0;

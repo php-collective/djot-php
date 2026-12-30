@@ -1431,6 +1431,10 @@ DJOT;
                 "- ~~~\n  x\n  ~~~\n  ~~~\n  y\n  ~~~\n- last\n",
                 "- ~~~\n  x\n  ~~~\n  ~~~\n  y\n  ~~~\n- last\n",
             ],
+            'indented setext text in a list inside a quote' => ["> - item\n>\n>   Title\n>   ---\n> - next\n", "> - item\n>\n>   Title\n>   ---\n> - next\n"],
+            'quoted break below an item inside a quote' => ["> - item\n>\n>   Title\n> ---\n", "> - item\n>\n>   Title\n> ---\n"],
+            'fence lines in container HTML' => ["- <pre>\n  ~~~\n  example\n  ~~~\n  </pre>\n", "- <pre>\n  ~~~\n  example\n  ~~~\n  </pre>\n"],
+            'fence after a heading in a tight item' => ["- # heading\n  ~~~\n  a\n  ~~~\n- last\n", "- # heading\n  ~~~\n  a\n  ~~~\n- last\n"],
             'blank reference label with a title' => ["[ ]: /url \"Tip\"\n", "[ ]: /url \"Tip\"\n"],
             'reference label with an unescaped bracket and a title' => ["[[text]: /url \"Tip\"\n", "[[text]: /url \"Tip\"\n"],
             'quoted underline below a quote in a nested item' => [
