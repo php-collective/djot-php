@@ -111,6 +111,8 @@ Profiles and link policies:
 Markdown output:
 
 - Text that Markdown would read as a tag, autolink, link or footnote is escaped in more places. A space separates a bare URL from an escaped tag, code or a link directly after it, if the paragraph holds a tag as text or code, or a link as code.
+- A placeholder directly after a bare scheme or `www.` is written with an entity: `https://&lt;host>/docs`.
+- A line of a paragraph that prints nothing, such as one with only a comment, no longer leaves a blank line. The blank line split the paragraph.
 - A line break inside inline code becomes a space where the next line would start a block.
 
 `HtmlToDjot`:
