@@ -1193,7 +1193,14 @@ DJOT;
 
     public function testUnresolvedFootnoteInUrlLinkTextStaysLiteral(): void
     {
-        $this->assertSame("[https://e.x/a[^foo]](/url)\n", $this->renderer->render($this->converter->parse('[https://e.x/a[^foo]](/url)')));
+        $this->assertSame("[https\\://e.x/a[^foo]](/url)\n", $this->renderer->render($this->converter->parse('[https://e.x/a[^foo]](/url)')));
+    }
+
+    public function testFootnoteRightAfterAUrlInLinkTextIsNotTakenIntoAnAutolink(): void
+    {
+        $result = $this->renderer->render($this->converter->parse("[https://e.x/a[^n]](/u)\n\n[^n]: note"));
+
+        $this->assertSame("[https\\://e.x/a[^n]](/u)\n\n[^n]: note\n", $result);
     }
 
     public function testTabInATitleIsACharacterReference(): void
@@ -1312,17 +1319,54 @@ DJOT;
         $this->assertSame("[www\\.e.x/a\\*b](/u) [https\\://e.x/a\\_b](/u) [www.e.x/a](/u)\n", $result);
     }
 
-    public function testUrlEscapeAppliesToPlainLinkTextOnly(): void
+    public function testUrlEscapeAppliesToPlainLinkTextOrAUrlRunningIntoAnEscape(): void
     {
         $cases = [
             '[# https://e.x/a[&copy;]{.c}](/u)' => '[\\# https://e.x/a&copy;](/u)',
-            '[# https://e.x/a![h](/img)](/u)' => '[\\# https://e.x/a![h](/img)](/u)',
+            '[# https://e.x/a![h](/img)](/u)' => '[\\# https\\://e.x/a![h](/img)](/u)',
             '[www.e.x/a_&copy;](/u)' => '[www\\.e.x/a\\_\\&copy;](/u)',
             '[https://e.x/a<b_c](/u)' => '[https\\://e.x/a\\<b\\_c](/u)',
         ];
         foreach ($cases as $djot => $markdown) {
             $this->assertSame($markdown . "\n", $this->renderer->render($this->converter->parse($djot)));
         }
+    }
+
+    /**
+     * Pandoc autolinks a URL in link text up to the next space or `<`, so an escape or
+     * markup in that run would show. Markup elsewhere in the link text does not matter.
+     *
+     * @return array<string, array{string, string}>
+     */
+    public static function urlNextToMarkupInLinkTextProvider(): array
+    {
+        return [
+            'emphasis' => ['[_see_ https://e.x/a_b](/u)', '[*see* https\\://e.x/a\\_b](/u)'],
+            'strong' => ['[*see* https://e.x/a_b](/u)', '[**see** https\\://e.x/a\\_b](/u)'],
+            'code' => ['[`c` https://e.x/a*b](/u)', '[`c` https\\://e.x/a\\*b](/u)'],
+            'mark' => ['[{=m=} https://e.x/a~b](/u)', '[<mark>m</mark> https\\://e.x/a\\~b](/u)'],
+            'subscript' => ['[H~2~O https://e.x/a_b](/u)', '[H<sub>2</sub>O https\\://e.x/a\\_b](/u)'],
+            'superscript' => ['[x^2^ https://e.x/a_b](/u)', '[x<sup>2</sup> https\\://e.x/a\\_b](/u)'],
+            'span' => ['[[s]{.c} https://e.x/a_b](/u)', '[s https\\://e.x/a\\_b](/u)'],
+            'insert' => ['[{+i+} https://e.x/a_b](/u)', '[<ins>i</ins> https\\://e.x/a\\_b](/u)'],
+            'delete, backtick in a www URL' => ['[{-d-} www.e.x/a\\`b](/u)', '[~~d~~ www\\.e.x/a\\`b](/u)'],
+            'emphasis inside the URL' => ['[x https://e.x/_a_](/u)', '[x https\\://e.x/*a*](/u)'],
+            'code inside the URL' => ['[x https://e.x/a`b`](/u)', '[x https\\://e.x/a`b`](/u)'],
+            'image after the URL' => ['[x https://e.x/a![i](/i)](/u)', '[x https\\://e.x/a![i](/i)](/u)'],
+            'URL inside emphasis' => ['[x _https://e.x/a_b_](/u)', '[x *https\\://e.x/a*b\\_](/u)'],
+            'hard break' => ["[*x*\\\nhttps://e.x/a_b](/u)", "[**x**  \nhttps\\://e.x/a\\_b](/u)"],
+            'abbreviation' => ["[HTML https://e.x/a_b](/u)\n\n*[HTML]: Hyper Text", '[<abbr title="Hyper Text">HTML</abbr> https\\://e.x/a\\_b](/u)'],
+            'no escape' => ['[*see* https://e.x/a](/u)', '[**see** https://e.x/a](/u)'],
+            'escape apart from the URL' => ['[*x_y* https://e.x/a](/u)', '[**x\\_y** https://e.x/a](/u)'],
+            'URL ends with the emphasis' => ['[*https://e.x/a* x_y](/u)', '[**https://e.x/a** x\\_y](/u)'],
+            'URL ends at an HTML tag' => ['[x https://e.x/a^s^ y_z](/u)', '[x https://e.x/a<sup>s</sup> y\\_z](/u)'],
+        ];
+    }
+
+    #[DataProvider('urlNextToMarkupInLinkTextProvider')]
+    public function testUrlNextToMarkupInLinkTextShowsNoEscape(string $djot, string $markdown): void
+    {
+        $this->assertSame($markdown . "\n", $this->renderer->render($this->converter->parse($djot)));
     }
 
     public function testLabelInsideAnUnresolvedLabelIsReserved(): void

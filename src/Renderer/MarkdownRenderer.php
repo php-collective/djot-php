@@ -1016,25 +1016,62 @@ class MarkdownRenderer implements RendererInterface
     }
 
     /**
-     * Whether plain link text has a bare URL and a character that is written with a backslash.
-     * Next to other markup the text stays as it is.
+     * Whether the bare URLs in link text must not be autolinked. Pandoc autolinks a URL in
+     * link text that starts the text or follows a space, `(`, `*`, `_` or `~`, and takes its
+     * source up to a space or `<`, so a backslash or markup in that run shows.
+     * Plain text counts a backslash anywhere in it.
      */
     protected function hasEscapedUrl(Node $node): bool
     {
-        $hasUrl = false;
-        $hasEscape = false;
+        $plain = true;
         foreach ($node->getChildren() as $child) {
-            if ($child instanceof Text) {
-                $hasUrl = $hasUrl || preg_match('~(?:https?|ftp)://|www\.~i', $child->getContent()) === 1;
-                $hasEscape = $hasEscape || strpbrk($child->getContent(), '\\`*_[]#~<') !== false;
-            } elseif ($child instanceof EscapedText) {
-                $hasEscape = true;
-            } elseif (!$child instanceof SoftBreak) {
-                return false;
+            if (!$child instanceof Text && !$child instanceof EscapedText && !$child instanceof SoftBreak) {
+                $plain = false;
+
+                break;
+            }
+        }
+        $outline = $this->linkTextOutline($node);
+        if ($plain) {
+            return preg_match('~(?:https?|ftp)://|www\.~i', $outline) === 1 && strpbrk($outline, '\\`*_[]#~<') !== false;
+        }
+
+        preg_match_all(
+            '%(?:^|(?<=[\s(*_~\x02]))(?:(?:https?|ftp)://|www\.)((?:[^\s\x01<]|<(?=[A-Za-z/!?]))*)%i',
+            $outline,
+            $runs,
+        );
+        foreach ($runs[1] as $run) {
+            // Closing `*` or `~~` and punctuation at the end of a run are not part of it.
+            if (preg_match('/[\x00\\\\`*_\[\]#~<]|\x02(?![\x02.,:;?!\'"]*$)/', $run) === 1) {
+                return true;
             }
         }
 
-        return $hasUrl && $hasEscape;
+        return false;
+    }
+
+    /**
+     * Link text as the characters it is written with: a backslash for an escape, \x01 for a node
+     * written as an HTML tag, \x02 for emphasis, strong and delete, and \x00 for other markup.
+     */
+    protected function linkTextOutline(Node $node): string
+    {
+        $outline = '';
+        foreach ($node->getChildren() as $child) {
+            $outline .= match (true) {
+                $child instanceof Text => $child->getContent(),
+                $child instanceof EscapedText => '\\' . $child->getContent(),
+                $child instanceof SoftBreak, $child instanceof HardBreak => "\n",
+                $child instanceof Span => $this->linkTextOutline($child),
+                $child instanceof Highlight, $child instanceof Superscript, $child instanceof Subscript,
+                $child instanceof Insert, $child instanceof Abbreviation => "\x01" . $this->linkTextOutline($child) . "\x01",
+                $child instanceof Emphasis, $child instanceof Strong, $child instanceof Delete => "\x02" . $this->linkTextOutline($child) . "\x02",
+                default => "\x00" . $this->linkTextOutline($child) . "\x00",
+            };
+        }
+
+        return $outline;
     }
 
     protected function renderLink(Link $node): string
