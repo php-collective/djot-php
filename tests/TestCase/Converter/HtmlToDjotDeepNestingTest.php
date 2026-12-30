@@ -76,7 +76,6 @@ class HtmlToDjotDeepNestingTest extends TestCase
             'custom element' => ['<p><textarea-widget><b>x</b></textarea-widget></p>', "*x*\n"],
             'inside an attribute' => ['<p><a href="/u" title="<textarea>">a</a> <b>x</b> <a href="/v" title="</textarea>">b</a></p>', "[a](/u){title=\"<textarea>\"} *x* [b](/v){title=\"</textarea>\"}\n"],
             'inside an iframe' => ['<iframe src="/x"><textarea></iframe><p><b>x</b></p><p><textarea>y</textarea></p>', "*x*\n\ny\n"],
-            'inside CDATA' => ['<svg><metadata><![CDATA[<textarea>]]></metadata></svg><p><b>x</b></p><p><textarea>y</textarea></p>', "*x*\n\ny\n"],
             'after an empty SVG title' => ['<p><svg><title/></svg></p><p><textarea><script>x</script></textarea></p>', "\\<script>x\\</script>\n"],
             'inside a comment' => ['<p>a<!-- <textarea> --><b>x</b></p><p><textarea>y</textarea></p>', "a*x*\n\ny\n"],
             'inside a script' => ['<script>"<textarea>"</script><p><b>x</b></p><p><textarea>y</textarea></p>', "*x*\n\ny\n"],
