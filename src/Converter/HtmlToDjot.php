@@ -260,18 +260,42 @@ class HtmlToDjot
      */
     protected function decodeDeclaredCharset(string $html): string
     {
-        $pattern = '/(<meta\s[^<>]*?charset\s*+=\s*+["\']?+)(?!utf-?8\b)([a-z][\w:.-]*+)/i';
-        if (preg_match($pattern, $html, $match) !== 1) {
+        if (stripos($html, '<meta') === false || stripos($html, 'charset') === false) {
             return $html;
         }
 
-        // Valid UTF-8 is no other charset, except for the 7-bit ones that switch with an escape byte.
-        if (preg_match('//u', $html) !== 1 || str_contains($html, "\x1B")) {
-            $decoded = function_exists('iconv') ? @iconv($match[2], 'UTF-8', $html) : false;
-            $html = $decoded === false ? $html : $decoded;
+        $charset = null;
+        $renamed = $this->replaceMarkup($html, static function (array $match) use (&$charset): string {
+            $attribute = '/[\s\/]++([^\s\/=>]++)(?:\s*+=\s*+("[^"]*+"|\'[^\']*+\'|[^\s"\'>]++))?+/';
+            if (preg_match('/^<meta[\s\/]/i', $match[0]) !== 1 || !preg_match_all($attribute, $match[0], $found, PREG_SET_ORDER | PREG_OFFSET_CAPTURE)) {
+                return $match[0];
+            }
+            $values = [];
+            foreach ($found as $set) {
+                $values += [strtolower($set[1][0]) => $set[2] ?? ['', 0]];
+            }
+            $isContentType = strtolower(trim($values['http-equiv'][0] ?? '', "\"' \t\r\n")) === 'content-type';
+            [$value, $offset] = $values['charset'] ?? ($isContentType ? $values['content'] ?? ['', 0] : ['', 0]);
+            $name = isset($values['charset']) ? '/^["\'\s]*+\K[\w:.-]++/' : '/charset\s*+=\s*+\K[\w:.-]++/i';
+            if (preg_match($name, $value, $declared, PREG_OFFSET_CAPTURE) !== 1) {
+                return $match[0];
+            }
+            $charset ??= $declared[0][0];
+
+            return substr_replace($match[0], 'utf-8', $offset + $declared[0][1], strlen($declared[0][0]));
+        });
+        if ($charset === null || preg_match('/^utf-?8$/i', $charset) === 1) {
+            return $renamed;
         }
 
-        return preg_replace($pattern, '$1utf-8', $html) ?? $html;
+        // Valid UTF-8 is no other charset, except for the 7-bit ones that switch with an escape byte.
+        $isEscaped = stripos($charset, 'iso-2022-') === 0 && str_contains($html, "\x1B");
+        if (!$isEscaped && preg_match('//u', $html) === 1) {
+            return $renamed;
+        }
+        $decoded = function_exists('iconv') ? @iconv($charset, 'UTF-8', $renamed) : false;
+
+        return $decoded === false ? $renamed : $decoded;
     }
 
     /**
@@ -537,7 +561,23 @@ class HtmlToDjot
             return $html;
         }
 
-        // Every tag is matched, so that a textarea in a comment, a script or an attribute value is not taken for one.
+        return $this->replaceMarkup(
+            $html,
+            static fn (array $match): string => strtolower($match[2] ?? '') === 'textarea' && $match[4] !== ''
+                ? $match[1] . str_replace('<', '&lt;', $match[3]) . $match[4]
+                : $match[0],
+        );
+    }
+
+    /**
+     * Call back for every comment, tag and element with raw text: the start tag, its name, the text and the end tag.
+     *
+     * @param string $html
+     * @param callable(array<int, string>): string $callback
+     */
+    protected function replaceMarkup(string $html, callable $callback): string
+    {
+        // Every tag is matched, so that a tag in a comment, a script or an attribute value is not taken for one.
         // A slash before the end closes the tag, unless it belongs to an unquoted value.
         $attributes = '(?:[^=>\/]++|\/(?!>)|=\s*+(?:"[^"]*+"|\'[^\']*+\'|[^\s"\'>][^\s>]*+)?+)*+';
 
@@ -545,9 +585,7 @@ class HtmlToDjot
             '/<!--(?:[^-]++|-(?!->))*+(?:-->|\z)|<!\[CDATA\[(?:[^\]]++|\](?!\]>))*+'
             . '|(<(script|style|title|xmp|iframe|textarea)(?=[\s\/>])' . $attributes . '(?:>|\z))((?:[^<]++|<(?!\/\2[\s\/>]))*+)(<\/\2|\z)'
             . '|<\/?[a-z]' . $attributes . '\/?+(?:>|\z)/is',
-            static fn (array $match): string => strtolower($match[2] ?? '') === 'textarea' && $match[4] !== ''
-                ? $match[1] . str_replace('<', '&lt;', $match[3]) . $match[4]
-                : $match[0],
+            $callback,
             $html,
         ) ?? $html;
     }

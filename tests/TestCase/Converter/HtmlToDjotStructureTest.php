@@ -67,6 +67,22 @@ class HtmlToDjotStructureTest extends TestCase
             'declared 7-bit charset' => ["<meta charset=\"iso-2022-jp\"><p>\x1B\$B\$\"\x1B(B</p>", "\u{3042}", "<p>\u{3042}</p>"],
             'declared charset of a text in UTF-8' => ["<meta charset=\"iso-8859-1\"><p>\u{E9}</p>", "\u{E9}", "<p>\u{E9}</p>"],
             'unknown declared charset' => ["<meta charset=\"x-none\"><p>\xE9</p>", "\u{E9}", "<p>\u{E9}</p>"],
+            'charset in a textarea' => [
+                "<p>\u{E9}</p><textarea><meta charset=windows-1252></textarea>",
+                "\u{E9}\n\n\\<meta charset=windows-1252>",
+                "<p>\u{E9}</p><p>&lt;meta charset=windows-1252&gt;</p>",
+            ],
+            'charset in a comment' => [
+                "<!-- <meta charset=shift_jis> --><meta charset=windows-1252><p>\x80</p>",
+                "\u{20AC}",
+                "<p>\u{20AC}</p>",
+            ],
+            'charset beside other attributes' => [
+                "<meta data-charset=iso-8859-1 title=\"a < b\" charset=windows-1252><p>\x80</p>",
+                "\u{20AC}",
+                "<p>\u{20AC}</p>",
+            ],
+            'escape byte in a text in UTF-8' => ["<meta charset=iso-8859-1><!-- \x1B --><p>\u{E9}</p>", "\u{E9}", "<p>\u{E9}</p>"],
             'invalid byte in a tag' => ["<p>\u{E9}</p><p \xE9>b\xE9</p>", "\u{E9}\n\nb\u{E9}", "<p>\u{E9}</p><p>b\u{E9}</p>"],
             'link around blocks in a paragraph' => [
                 '<p><a href="u"><h2>T</h2><p>x</p></a></p>',
