@@ -1004,4 +1004,15 @@ DJOT;
 
         $this->assertStringContainsString("| b |\n^ Cap *c*\n", (new HtmlToDjot(trustedRoundTrip: true))->convert($html));
     }
+
+    public function testLeftoverCloserAddsNoEmptyDiv(): void
+    {
+        $converter = new DjotConverter();
+        $converter->addExtension(new TabsExtension());
+
+        $html = $converter->convert(":::: tabs\n::: tab\n### A\n::: b\nx\n:::\n:::\n::::");
+
+        $this->assertStringContainsString("<div class=\"b\">\n<p>x</p>\n</div>", $html);
+        $this->assertStringNotContainsString('<div>', $html);
+    }
 }

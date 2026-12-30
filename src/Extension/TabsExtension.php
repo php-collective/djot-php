@@ -288,6 +288,9 @@ class TabsExtension implements ResettableExtensionInterface
 
         $loose = ['', ''];
         foreach ($wrapper->getChildren() as $child) {
+            if ($this->isLeftoverCloser($child)) {
+                continue;
+            }
             if (!$child instanceof Div || !$this->isTab($child)) {
                 $loose[$tabs === [] ? 0 : 1] .= $renderer->renderNodeFragment($child);
 
@@ -322,6 +325,16 @@ class TabsExtension implements ResettableExtensionInterface
         $this->looseContent = $loose;
 
         return $tabs;
+    }
+
+    /**
+     * A second `:::` after a closed div opens an empty one, which holds nothing to keep.
+     */
+    private function isLeftoverCloser(Node $node): bool
+    {
+        return $node instanceof Div
+            && $node->getChildren() === []
+            && array_diff_key($node->getAttributes(), ['data-source-line' => true]) === [];
     }
 
     private function isTab(Node $node): bool
@@ -570,6 +583,9 @@ class TabsExtension implements ResettableExtensionInterface
             $labels[spl_object_id($tab['node'])] = $tab['label'];
         }
         foreach ($wrapper->getChildren() as $node) {
+            if ($this->isLeftoverCloser($node)) {
+                continue;
+            }
             if (!$node instanceof Div || !isset($labels[spl_object_id($node)])) {
                 $loose = $this->reconstructChildToDjot($node, $renderer);
                 $djot .= $loose === '' ? '' : $loose . "\n\n";

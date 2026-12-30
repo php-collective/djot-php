@@ -10,6 +10,7 @@ use Djot\DjotConverter;
 use Djot\Event\RenderEvent;
 use Djot\Node\Block\CodeBlock;
 use Djot\Node\Block\Div;
+use Djot\Node\Node;
 use Djot\Renderer\HtmlRenderer;
 use Djot\Util\StringUtil;
 
@@ -235,7 +236,7 @@ class CodeGroupExtension implements ResettableExtensionInterface
         foreach ($wrapper->getChildren() as $child) {
             if ($child instanceof CodeBlock) {
                 $slot = 1;
-            } else {
+            } elseif (!$this->isLeftoverCloser($child)) {
                 $loose[$slot] .= $renderer->renderNodeFragment($child);
             }
         }
@@ -272,6 +273,16 @@ class CodeGroupExtension implements ResettableExtensionInterface
         $html .= $loose[1] . "</div>\n";
 
         return $html;
+    }
+
+    /**
+     * A second `:::` after a closed div opens an empty one, which holds nothing to keep.
+     */
+    private function isLeftoverCloser(Node $node): bool
+    {
+        return $node instanceof Div
+            && $node->getChildren() === []
+            && array_diff_key($node->getAttributes(), ['data-source-line' => true]) === [];
     }
 
     /**
@@ -312,6 +323,9 @@ class CodeGroupExtension implements ResettableExtensionInterface
 
         $renderer = (new HtmlRenderer())->setRoundTripMode(true);
         foreach ($wrapper->getChildren() as $block) {
+            if ($this->isLeftoverCloser($block)) {
+                continue;
+            }
             if (!$block instanceof CodeBlock) {
                 $loose = rtrim((new HtmlToDjot(trustedRoundTrip: true))->convert($renderer->renderNodeFragment($block)), "\n");
                 $djot .= $loose === '' ? '' : $loose . "\n\n";
