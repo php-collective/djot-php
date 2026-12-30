@@ -75,7 +75,7 @@ $converter = DjotConverter::markdown()->setSafeMode(true);
 | Raw HTML block | Passed through | Code block | Removed |
 | Raw inline HTML | Passed through | Inline code | Removed |
 | Links and images with a blocked scheme | Emptied | Emptied, also for your own schemes | Same |
-| Math that a reader without math could take as HTML or a link | Written as it is | Spaces keep it text: `$a< b$` | Same |
+| Math that a reader without math could take as HTML, a link or a URL | Written as it is | Inline math with backticks: `` $`a<b`$ `` | Same |
 
 Text is escaped in every mode. Node attributes are not written in Markdown, apart from titles.
 

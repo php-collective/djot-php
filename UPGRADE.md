@@ -8,7 +8,7 @@ Safe mode:
 
 - Attributes on admonitions, tabs, code groups, Mermaid blocks and semantic spans go through the same filter as all other attributes. Event handlers, `srcdoc`, `formaction` and URLs with a blocked scheme are gone from them. Strict mode also removes `style`.
 - Attribute names you block with `SafeMode::setBlockedAttributes()` match in any letter case, also for attributes an extension builds itself.
-- Safe mode works with `MarkdownRenderer`: raw HTML is written as code, or removed in strict mode, and math gets spaces where it could be read as a tag or link. `new DjotConverter(renderer: $renderer, safeMode: true)` used to ignore `safeMode`. It now applies it to an `HtmlRenderer` or `MarkdownRenderer`.
+- Safe mode works with `MarkdownRenderer`: raw HTML is written as code, or removed in strict mode, and math that could be read as a tag, link or URL is written as `` $`a<b`$ ``. Display math becomes inline math in that case. `new DjotConverter(renderer: $renderer, safeMode: true)` used to ignore `safeMode`. It now applies it to an `HtmlRenderer` or `MarkdownRenderer`.
 - `bin/djot --safe` applies to `--format markdown`.
 
 Profiles and link policies:
@@ -22,7 +22,7 @@ Profiles and link policies:
 
 Markdown output:
 
-- Text that Markdown would read as a tag, autolink, link or footnote is escaped in more places. A bare URL directly before code gets a backslash (`https\://example.com`), so it is no link there and the code stays code.
+- Text that Markdown would read as a tag, autolink, link or footnote is escaped in more places. If a paragraph holds a tag as text or code, or a link as code, a space separates it from a bare URL directly before it.
 - A line break inside inline code becomes a space where the next line would start a block.
 
 `HtmlToDjot`:

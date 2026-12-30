@@ -4,8 +4,8 @@ declare(strict_types=1);
 
 namespace Djot\Test\TestCase\Renderer;
 
-use Djot\Converter\MarkdownToDjot;
 use Djot\DjotConverter;
+use Djot\Renderer\MarkdownRenderer;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 
@@ -38,6 +38,10 @@ class MarkdownLiteralTextTest extends TestCase
             'note that reads as a link definition' => ["x[^a]\n\n[^a]: javascript:x", "x[^a]\n\n[^a]: javascript:x <!-- -->"],
             'code over lines' => ["`a\n<script>`", '`a <script>`'],
             'code with a fence' => ["`a\n~~~\nb`", "`a ~~~\nb`"],
+            'code whose fence would start a line' => ["```a``b\n```", '```a``b ```'],
+            'code that would start as a code block' => ["x\n```\na\n ``b`` <b>\n```", "x\n``` a ``b`` <b> ```"],
+            'code over lines with a definition' => ["`a\n: <b>`", '`a : <b>`'],
+            'code before code over lines' => ["`a\n2. b` `<b>`", '`a 2. b` `<b>`'],
             'code block with a split fence' => ["```\n``\x01`\n<b>\n```", "````\n```\n<b>\n````"],
             'code in a heading' => ["# `a\n# b`", '# `a b`'],
             'title in a link around a link' => ['[[x](u)](v){title="<b>`"}', '[[x](u)](<&#118;> "\<b>\`")'],
@@ -45,17 +49,23 @@ class MarkdownLiteralTextTest extends TestCase
             'link syntax in a title' => ['[a](/u){title="x](javascript:y)"}', '[a](</u> "x\](javascript:y)")'],
             'text after a bare URL' => ['http://a.b<script>', 'http://a.b&lt;script>'],
             'escaped text after a bare URL' => ['www.a.b\<script>', 'www.a.b&lt;script>'],
-            'code after a bare URL' => ['http://a.b`<b>`', 'http\://a.b`<b>`'],
-            'plain code after a bare URL' => ['www.a.b/c`foo`', 'www\.a.b/c`foo`'],
-            'code after a bare URL from two nodes' => ['[http]{.a}://a.b`<b>`', 'http\://a.b`<b>`'],
+            'code after a bare URL' => ['http://a.b`<b>`', 'http://a.b `<b>`'],
+            'plain code after a bare URL' => ['www.a.b/c`foo`', 'www.a.b/c`foo`'],
+            'code after a bare URL from two nodes' => ['[http]{.a}://a.b`<b>`', 'http://a.b `<b>`'],
             'code after code with a URL' => ['`http://a.b`x`c d`', '`http://a.b`x`c d`'],
             'code after a link with markup' => ['[*x*](http://a.b)`c d`', '[**x**](http://a.b)`c d`'],
             'code after an image' => ['![x](http://a.b)`c d`', '![x](http://a.b)`c d`'],
             'code after raw HTML' => ['`<i id="http://x">`{=html}`c d`', '<i id="http://x">`c d`'],
-            'code after a link around a link' => ['[[x](u)](http://a.b)`<b>`', '[[x](u)](http\://a.b)`<b>`'],
-            'text and code after a bare URL' => ['http://a.b<i>`<b>`', 'http\://a.b&lt;i>`<b>`'],
+            'code after a link around a link' => ['[[x](u)](http://a.b)`<b>`', '[[x](u)](http://a.b) `<b>`'],
+            'text and code after a bare URL' => ['http://a.b<i>`<b>`', 'http://a.b&lt;i> `<b>`'],
+            'tag in text further on' => ['http://a.b`c d` `http://e`<i>', 'http://a.b `c d` `http://e`\<i>'],
+            'code of a control character' => ["`\x01`c`<b>`", 'c`<b>`'],
+            'tag in code further on' => ['http://a.b`c d` e `<b>`', 'http://a.b `c d` e `<b>`'],
+            'link in code after a bare URL' => ['http://a.b`c [y](javascript:x)`', 'http://a.b `c [y](javascript:x)`'],
             'code after a link' => ['<http://a.b>`<b>`', '[http://a.b](http://a.b)`<b>`'],
             'line that makes a table' => ["`a | <b>`\n:- | -:", "`a | <b>`\n\\:- | -:"],
+            'code in a term and in its description' => [": www.a.b`x y`\n\n  `<b>`", "**www.a.b `x y`**\n: `<b>`"],
+            'insert that starts with empty lines' => ["{+\\\n\x01\n`<b>`+}", '<ins>`<b>`</ins>'],
             'highlight that starts with a line break' => ["{=\n`<b>`=}", '<mark>`<b>`</mark>'],
         ];
     }
@@ -66,12 +76,14 @@ class MarkdownLiteralTextTest extends TestCase
         $this->assertSame($markdown . "\n", DjotConverter::markdown()->convert($djot));
     }
 
-    public function testCodeAfterABareUrlSurvivesMarkdown(): void
+    public function testLongCodeNeedsLittleMemory(): void
     {
-        $djot = 'https://example.org`a+b`';
-        $markdown = DjotConverter::markdown()->convert($djot);
+        $document = (new DjotConverter())->parse('`<b> http://a' . str_repeat(' ', 1000000) . '`');
+        memory_reset_peak_usage();
+        $before = memory_get_usage();
+        (new MarkdownRenderer())->render($document);
 
-        $this->assertSame((new DjotConverter())->convert($djot), (new DjotConverter())->convert((new MarkdownToDjot())->convert($markdown)));
+        $this->assertLessThan(16 * 1024 * 1024, memory_get_peak_usage() - $before);
     }
 
     /**
@@ -84,6 +96,12 @@ class MarkdownLiteralTextTest extends TestCase
             'arrow' => ['a <- b'],
             'reference' => ["x[^1] (y)\n\n[^1]: note: z"],
             'code over lines' => ["`a\nb`"],
+            'code with an arrow and a number' => ["`a\n->b()\n2024\n2. c\n[e]\n: f`"],
+            'code over lines with backticks' => ["x ````a\n```b``` c````"],
+            'code without content' => ['a ``'],
+            'plain code after a bare URL' => ['https://example.org/a&copy;x`a+b`'],
+            'plain code with a space after a bare URL' => ['https://example.org`a b`'],
+            'line of dashes that is no delimiter row' => ["x `<b>`\n| - a |"],
             'URL before a space' => ['http://a.b < c `d e`'],
             'title' => ['[a](</u> "b & c")'],
             'delimiter-like line without code' => ["a | b\n:- | -:"],

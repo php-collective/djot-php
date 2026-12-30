@@ -108,29 +108,41 @@ class MarkdownRenderer implements RendererInterface
     private const NEXT_MATTERS = "\x02";
 
     /**
-     * Marker before code, which must not touch a bare URL: GFM readers take the backtick as part of the URL.
+     * Marker before code. Written twice if the code holds a tag or link, which must stay code for every reader.
      *
      * @var string
      */
     private const CODE_START = "\x03";
 
     /**
-     * Marker before a link, an image or raw HTML, whose URLs are no bare URLs.
+     * Markers around a link, an image and raw HTML, whose URLs are no bare URLs.
      *
      * @var string
      */
     private const LINK_START = "\x05";
 
     /**
-     * Marker after what CODE_START or LINK_START begins.
+     * @var string
+     */
+    private const LINK_END = "\x04";
+
+    /**
+     * Marker before a line break in code.
      *
      * @var string
      */
-    private const SPAN_END = "\x04";
+    private const CODE_LINE_END = "\x07";
+
+    /**
+     * Marker for code without content. Its two backticks could open other code, so they are left out next to a tag or link.
+     *
+     * @var string
+     */
+    private const EMPTY_CODE = "\x08";
 
     /**
      * Marker at the start of a text line like `:- | -:`, which makes a GFM table of the line before it. The table
-     * splits at each `|`, also inside code, so finish() escapes the line if the block has code.
+     * splits at each `|`, also inside code, so finish() escapes the line if code holds a tag or link.
      *
      * @var string
      */
@@ -184,18 +196,17 @@ class MarkdownRenderer implements RendererInterface
      */
     private bool $joinCodeLines = false;
 
+    /**
+     * Set in blocks that some readers take as one paragraph with the next block, which may hold a tag or link as code.
+     */
+    private bool $isMerged = false;
+
     protected ?SafeMode $safeMode = null;
 
     /**
      * @var \WeakMap<\Djot\Node\Inline\Text|\Djot\Node\Inline\Symbol, list<int>>|null
      */
     private ?WeakMap $urlBreaks = null;
-
-    /**
-     * Set how soft breaks are rendered
-     *
-     * @param \Djot\Renderer\SoftBreakMode $mode Newline (default) or Space
-     */
 
     /**
      * Safe mode decides about raw HTML and URL schemes. Text needs no safe mode, it is always escaped.
@@ -212,6 +223,11 @@ class MarkdownRenderer implements RendererInterface
         return $this->safeMode;
     }
 
+    /**
+     * Set how soft breaks are rendered
+     *
+     * @param \Djot\Renderer\SoftBreakMode $mode Newline (default) or Space
+     */
     public function setSoftBreakMode(SoftBreakMode $mode): self
     {
         $this->softBreakMode = $mode;
@@ -238,6 +254,7 @@ class MarkdownRenderer implements RendererInterface
             $this->codeFollowsCode, $this->listDepth, $this->inBlockQuote,
             $this->attributeTitleBytes, $this->attributeTitleBudget, $this->inGfmTableCell,
             $this->backtickOnLine, $this->inLinkText, $this->urlBreaks, $this->joinCodeLines,
+            $this->isMerged,
         ];
         $this->siblingBoundaries = new WeakMap();
         $this->footnoteLabels = $this->mapFootnoteLabels($document);
@@ -253,6 +270,7 @@ class MarkdownRenderer implements RendererInterface
         $this->inLinkText = false;
         $this->urlBreaks = null;
         $this->joinCodeLines = false;
+        $this->isMerged = false;
         $this->attributeTitleBytes = 0;
         // The same bound as abbreviation expansion.
         $this->attributeTitleBudget = max(self::ABBREVIATION_BUDGET_BASE, self::ABBREVIATION_BUDGET_FACTOR * $document->getSourceLength());
@@ -266,6 +284,7 @@ class MarkdownRenderer implements RendererInterface
                 $this->codeFollowsCode, $this->listDepth, $this->inBlockQuote,
                 $this->attributeTitleBytes, $this->attributeTitleBudget, $this->inGfmTableCell,
                 $this->backtickOnLine, $this->inLinkText, $this->urlBreaks, $this->joinCodeLines,
+                $this->isMerged,
             ] = $outer;
         }
 
@@ -491,6 +510,17 @@ class MarkdownRenderer implements RendererInterface
         return $prefix . $this->renderWithJoinedCode($node) . "\n\n";
     }
 
+    private function renderMerged(Node $node): string
+    {
+        $outer = $this->isMerged;
+        $this->isMerged = true;
+        try {
+            return $this->finish($node instanceof Footnote ? $this->renderWithJoinedCode($node) : $this->renderChildren($node));
+        } finally {
+            $this->isMerged = $outer;
+        }
+    }
+
     private function renderWithJoinedCode(Node $node): string
     {
         $outer = $this->joinCodeLines;
@@ -631,12 +661,12 @@ class MarkdownRenderer implements RendererInterface
 
     protected function renderDefinitionTerm(DefinitionTerm $node): string
     {
-        return '**' . $this->renderChildren($node) . "**\n";
+        return '**' . $this->renderMerged($node) . "**\n";
     }
 
     protected function renderDefinitionDescription(DefinitionDescription $node): string
     {
-        return ': ' . trim($this->renderChildren($node)) . "\n";
+        return ': ' . trim($this->renderMerged($node)) . "\n";
     }
 
     protected function renderDiv(Div $node): string
@@ -797,7 +827,7 @@ class MarkdownRenderer implements RendererInterface
 
     protected function renderFootnote(Footnote $node): string
     {
-        $content = trim($this->renderWithJoinedCode($node));
+        $content = trim($this->renderMerged($node));
         // A reader without footnotes takes `[^a]: url` for the definition of a link.
         if (UrlSafety::hasDangerousScheme(html_entity_decode(str_replace('\\', '', $content), ENT_QUOTES | ENT_HTML5, 'UTF-8'))) {
             $content = preg_replace('/$/m', ' <!-- -->', $content, 1) ?? $content;
@@ -1093,7 +1123,7 @@ class MarkdownRenderer implements RendererInterface
 
     protected function lastCharacter(string $text): string
     {
-        $text = rtrim($text, self::NEXT_MATTERS . self::SPAN_END);
+        $text = rtrim($text, self::NEXT_MATTERS . self::LINK_END);
 
         return preg_match('/.\z/su', $text, $match) === 1 ? $match[0] : substr($text, -1);
     }
@@ -1108,23 +1138,20 @@ class MarkdownRenderer implements RendererInterface
         return preg_match('/[\p{P}\p{S}]/u', $character) === 1;
     }
 
-    /**
-     * Markdown reads a line break in code as a space, so one goes where the next line could open a block and end the code.
-     */
-    private function joinCodeLines(string $code): string
+    private function looksLive(string $code): bool
     {
-        return preg_replace_callback(
-            '/\n[ \t\n]*+([<>~`#*+_=|:\[\d-]|\z)?/',
-            fn (array $match): string => $this->joinCodeLines || isset($match[1]) || substr_count($match[0], "\n") > 1 ? str_replace("\n", ' ', $match[0]) : $match[0],
-            $code,
-        ) ?? $code;
+        return preg_match('/<[A-Za-z\/!?]|\]\(/', $code) === 1;
     }
 
     protected function renderCode(Code $node): string
     {
-        $content = $this->joinCodeLines(StringUtil::stripControlCharacters($node->getContent()));
+        $content = StringUtil::stripControlCharacters($node->getContent());
+        if ($content === '') {
+            return self::EMPTY_CODE;
+        }
+        $content = str_replace("\n", $this->joinCodeLines ? ' ' : self::CODE_LINE_END . "\n", $content);
         // An empty comment keeps the fences of two adjacent code spans from joining into one run.
-        $separator = ($this->codeFollowsCode ? '<!-- -->' : '') . self::CODE_START;
+        $separator = ($this->codeFollowsCode ? '<!-- -->' : '') . self::CODE_START . ($this->looksLive($content) ? self::CODE_START : '');
 
         $backticks = StringUtil::findSafeCodeFence($content, 1);
 
@@ -1134,10 +1161,10 @@ class MarkdownRenderer implements RendererInterface
             str_starts_with($content, '`') || str_ends_with($content, '`')
             || (str_starts_with($content, ' ') && str_ends_with($content, ' ') && trim($content, ' ') !== '')
         ) {
-            return $separator . $backticks . ' ' . $content . ' ' . $backticks . self::SPAN_END;
+            return $separator . $backticks . ' ' . $content . ' ' . $backticks;
         }
 
-        return $separator . $backticks . $content . $backticks . self::SPAN_END;
+        return $separator . $backticks . $content . $backticks;
     }
 
     /**
@@ -1298,7 +1325,7 @@ class MarkdownRenderer implements RendererInterface
             } elseif ($child instanceof RawInline) {
                 $content = $this->renderRawInline($child);
                 if ($content !== '') {
-                    $parts[] = str_starts_with($content, self::LINK_START . '<') ? "\x01" : "\x00";
+                    $parts[] = str_starts_with(ltrim($content, self::LINK_START), '<') ? "\x01" : "\x00";
                 }
             } else {
                 $marker = match (true) {
@@ -1357,7 +1384,7 @@ class MarkdownRenderer implements RendererInterface
         $link = '[' . $text . '](' . $this->destination($url, $this->title($node)) . ')';
 
         // Around another link this one stays text in Markdown.
-        return $this->hasLink($node) ? $link : self::LINK_START . $link . self::SPAN_END;
+        return $this->hasLink($node) ? $link : self::LINK_START . $link . self::LINK_END;
     }
 
     /**
@@ -1391,7 +1418,7 @@ class MarkdownRenderer implements RendererInterface
         $alt = $this->escapeImageAlt($node->getAlt());
         $src = $this->sanitizeUrl($node->getSource());
 
-        return self::LINK_START . '![' . $this->escapeCaret($alt) . '](' . $this->destination($src, $this->title($node)) . ')' . self::SPAN_END;
+        return self::LINK_START . '![' . $this->escapeCaret($alt) . '](' . $this->destination($src, $this->title($node)) . ')' . self::LINK_END;
     }
 
     /**
@@ -1479,7 +1506,7 @@ class MarkdownRenderer implements RendererInterface
     private function wrapInTag(Node $node, string $tag): string
     {
         $content = $this->renderChildren($node);
-        $start = preg_match('/^[ \t]*\n\s*/', $content, $match) === 1 ? $match[0] : '';
+        $start = preg_match('/^(?:[\x00 \t]|' . StringUtil::NBSP_PLACEHOLDER . ')*+\n[\x00\s]*/', $content, $match) === 1 ? $match[0] : '';
 
         return $start . '<' . $tag . '>' . substr($content, strlen($start)) . '</' . $tag . '>';
     }
@@ -1524,19 +1551,9 @@ class MarkdownRenderer implements RendererInterface
     {
         $content = $node->getContent();
 
-        // A reader without math takes this as text with markup. TeX ignores the added spaces.
-        if ($this->safeMode !== null) {
-            $content = StringUtil::stripControlCharacters($content);
-            if (str_contains($content, '`')) {
-                $delimiter = $node->isDisplay() ? '$$' : '$';
-
-                return $delimiter . $this->renderCode(new Code($content)) . $delimiter;
-            }
-            $content = preg_replace(
-                ['/<(?=[A-Za-z\/!?])/', '/\](?=[(\[:])/', '/\n[ \t\n]*(?=[<>~#*+_=|:\[\d-])/'],
-                ['< ', '] ', ' '],
-                $content,
-            ) ?? $content;
+        // A reader without math takes this as text with markup.
+        if ($this->safeMode !== null && ($this->looksLive($content) || preg_match('/[`@]|:\/\/|www\.|\n[ \t\n]*[^\w\s\\\\{}]|\n[ \t]*\d+[.)]/i', $content) === 1)) {
+            return '$' . $this->renderCode(new Code($content)) . '$';
         }
 
         if ($node->isDisplay()) {
@@ -1565,7 +1582,9 @@ class MarkdownRenderer implements RendererInterface
     protected function renderRawInline(RawInline $node): string
     {
         if ($node->getFormat() === 'html' && $this->allowsRawHtml()) {
-            return $node->getContent() === '' ? '' : self::LINK_START . $node->getContent() . self::SPAN_END;
+            $content = StringUtil::stripControlCharacters($node->getContent());
+
+            return str_ends_with($content, '>') ? self::LINK_START . $content . self::LINK_END : $content;
         }
 
         return '';
@@ -1659,53 +1678,49 @@ class MarkdownRenderer implements RendererInterface
     }
 
     /**
-     * GFM readers take everything up to a space or `<` into a bare URL, also a backslash or backtick. A `<` of text
-     * after one becomes a character reference, and one that runs into code is written so that it stays text.
+     * GFM readers take everything up to a space or `<` into a bare URL, also a backslash or backtick. So a `<` of text
+     * after one becomes a character reference, and code after one gets a space.
      */
     private function separateUrls(string $markdown): string
     {
-        $stops = self::CODE_START . self::LINK_START . self::SPAN_END;
-        $pieces = preg_split('/([\s<' . $stops . '])/', $markdown, -1, PREG_SPLIT_DELIM_CAPTURE) ?: [$markdown];
-        $escaped = self::NEXT_MATTERS . '\\';
-        $depth = 0;
-        $inUrl = false;
-        // Pieces of text with a URL that nothing has ended so far.
-        $open = [];
-        for ($i = 0, $count = count($pieces); $i < $count; $i += 2) {
-            if (preg_match('/(?:https?|ftp):\/\/|www\./i', $pieces[$i]) === 1) {
-                $inUrl = true;
-                if ($depth === 0) {
-                    $open[] = $i;
-                }
-            }
-            $stop = $pieces[$i + 1] ?? '';
-            if ($stop === '<' && $inUrl && str_ends_with($pieces[$i], $escaped)) {
-                $pieces[$i] = substr($pieces[$i], 0, -strlen($escaped));
-                $pieces[$i + 1] = '&lt;';
+        $part = '[^\s<' . self::CODE_START . ']*+';
+        $marks = self::LINK_START . self::LINK_END;
+        $pattern = '/' . self::LINK_START . '(?:[^' . $marks . ']++|' . self::LINK_START . '[^' . self::LINK_END . ']*+' . self::LINK_END . ')*+' . self::LINK_END . '(*SKIP)(*F)'
+            . '|' . self::CODE_START . '++(`++)(?:[^`]++|(?!\1(?!`))`++)*+\1(*SKIP)(*F)'
+            . '|(?:(?:https?|ftp):\/\/|www\.)' . $part . '(?:(?<=' . self::NEXT_MATTERS . '\\\\)<' . $part . ')*+(' . self::CODE_START . '?)/i';
 
-                continue;
-            }
-            if ($stop === self::CODE_START) {
-                foreach ($open as $at) {
-                    $pieces[$at] = preg_replace('/(?:https?|ftp)(?=:\/\/)|www(?=\.)/i', '$0\\\\', $pieces[$at]) ?? $pieces[$at];
-                }
-            }
-            if ($stop === self::CODE_START || $stop === self::LINK_START) {
-                $depth++;
-            } elseif ($stop === self::SPAN_END) {
-                $depth = max(0, $depth - 1);
-            }
-            if ($stop !== self::LINK_START && ($stop !== self::SPAN_END || $open === [])) {
-                $inUrl = false;
-                $open = [];
-            }
-        }
-
-        return implode('', $pieces);
+        return preg_replace_callback(
+            $pattern,
+            static fn (array $match): string => str_replace([self::NEXT_MATTERS . '\\<', self::CODE_START], ['&lt;', ' ' . self::CODE_START], $match[0]),
+            $markdown,
+        ) ?? $markdown;
     }
 
     /**
-     * Remove control characters, and resolve the NEXT_MATTERS markers.
+     * Markdown reads a line break in code as a space, so one goes where the next line would open a block and end the code.
+     *
+     * @param string $markdown
+     * @param bool $isStrict Whether to count what only some readers take for a block
+     */
+    private function joinCodeLines(string $markdown, bool $isStrict): string
+    {
+        $lineEnd = self::CODE_LINE_END . "\n";
+        $block = $isStrict
+            ? '[ \t]*+(?:[>#]|~~~|```|<(?:[!?]|\/?[A-Za-z][\w:-]*+[\s\/>' . self::CODE_LINE_END . '])|[-+*:~][ \t]|\d+[.)][ \t]|\[[^\]\s]*\]:|[=|:*_-][=|:*_ \t-]*+' . $lineEnd . ')'
+            // Four columns of indentation open no block here.
+            : ' {0,3}+(?:\t {0,2}+)?(?:>|#{1,6}[ \t' . self::CODE_LINE_END . ']|~~~|`{3,}+[^`\n]*+(?:\n|\z)|[-+*][ \t]|0*1[.)][ \t]|\[\^[^\]\s]+\]:'
+                . '|(?:=++|[:|-][:| \t-]*+|([*_-])[ \t]*+(?:\1[ \t]*+){2,})[ \t]*+' . $lineEnd . ')';
+
+        return preg_replace_callback(
+            // The last part is a fence that would open a code block, for lack of another backtick in its line.
+            '/(?:' . $lineEnd . '[ \t]*+){2,}+|' . $lineEnd . '(?=' . $block . ')|^[\x00-\x06 \t]*+`{3,}+[^`]*+/m',
+            static fn (array $match): string => str_replace($lineEnd, ' ', $match[0]),
+            $markdown,
+        ) ?? $markdown;
+    }
+
+    /**
+     * Resolve the markers, and remove control characters.
      */
     private function finish(string $markdown): string
     {
@@ -1722,12 +1737,16 @@ class MarkdownRenderer implements RendererInterface
                 $markdown,
             ) ?? $markdown;
         }
-        if (strpbrk($markdown, self::NEXT_MATTERS . self::CODE_START) !== false && preg_match('/(?:https?|ftp):\/\/|www\./i', $markdown) === 1) {
-            $markdown = $this->separateUrls($markdown);
+        $hasLiveCode = $this->isMerged || str_contains($markdown, self::CODE_START . self::CODE_START);
+        if (str_contains($markdown, self::CODE_LINE_END)) {
+            $markdown = $this->joinCodeLines($markdown, $hasLiveCode);
         }
-
-        if (str_contains($markdown, self::DELIMITER_ROW) && str_contains($markdown, '`')) {
-            $markdown = preg_replace('/' . self::DELIMITER_ROW . '(?!\\\\)/', '\\\\', $markdown) ?? $markdown;
+        if ($hasLiveCode || str_contains($markdown, self::NEXT_MATTERS . '\\<')) {
+            $markdown = $this->separateUrls(str_replace(self::EMPTY_CODE, '', $markdown));
+        }
+        $markdown = str_replace(self::EMPTY_CODE, '``', $markdown);
+        if ($hasLiveCode && str_contains($markdown, self::DELIMITER_ROW)) {
+            $markdown = preg_replace('/' . self::DELIMITER_ROW . '(?=[\x00-\x08 \t:|-]*$)/m', '\\\\', $markdown) ?? $markdown;
         }
 
         return StringUtil::stripControlCharacters($markdown);
