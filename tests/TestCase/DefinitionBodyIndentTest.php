@@ -550,6 +550,10 @@ class DefinitionBodyIndentTest extends TestCase
                 ": t\n\n  intro\n  {#O'Brien % note % title='x'}\n",
                 "<dl>\n<dt>t</dt>\n<dd id=\"O'Brien\" title=\"x\">\n<p>intro</p>\n</dd>\n</dl>\n",
             ],
+            'double quotes inside a single-quoted value hide no class' => [
+                ": t\n\n  intro\n  {title='\" .a \"' .real data=\"x\"}\n",
+                "<dl>\n<dt>t</dt>\n<dd class=\"real\" title=\"&quot; .a &quot;\" data=\"x\">\n<p>intro</p>\n</dd>\n</dl>\n",
+            ],
             'percent sign inside a quoted value is no comment' => [
                 ": t\n\n  intro\n  {k='a % b' .c}\n",
                 "<dl>\n<dt>t</dt>\n<dd class=\"c\" k=\"a % b\">\n<p>intro</p>\n</dd>\n</dl>\n",

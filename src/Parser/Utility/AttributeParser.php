@@ -92,8 +92,7 @@ class AttributeParser
         // Strip quoted values and unquoted key=value pairs before matching .class and #id
         // to avoid matching dots/hashes inside attribute values like key="file.txt"
         // or partial matches from invalid unquoted values like key=foo.bar
-        $strippedForShorthand = preg_replace('/(?:(?<=[\s=])|^)"[^"\\\\]*+(?:\\\\.[^"\\\\]*+)*+"/', '', $attrStr) ?? $attrStr;
-        $strippedForShorthand = preg_replace("/(?:(?<=[\s=])|^)'[^'\\\\]*+(?:\\\\.[^'\\\\]*+)*+'/", '', $strippedForShorthand) ?? $strippedForShorthand;
+        $strippedForShorthand = preg_replace('/(?:(?<=[\s=])|^)(?:"[^"\\\\]*+(?:\\\\.[^"\\\\]*+)*+"|\'[^\'\\\\]*+(?:\\\\.[^\'\\\\]*+)*+\')/', '', $attrStr) ?? $attrStr;
         // Strip unquoted key=value tokens entirely (up to whitespace) to prevent
         // invalid chars like dots from being misinterpreted as .class shorthand
         $strippedForShorthand = preg_replace('/[a-zA-Z][a-zA-Z0-9_:-]*=[^\s}]+/', '', $strippedForShorthand) ?? $strippedForShorthand;
