@@ -322,6 +322,33 @@ class TabIndentationTest extends TestCase
         $this->assertSame($expected, $this->converter->convert($input));
     }
 
+    public function testTabInFootnoteCodeBlockIsKept(): void
+    {
+        $this->assertStringContainsString(
+            "<pre><code>\tx\n</code></pre>",
+            $this->converter->convert("a[^n]\n\n[^n]:\n\n ~~~\n \tx\n ~~~\n"),
+        );
+    }
+
+    public function testTabIndentedCaptionBelowTabIndentedQuote(): void
+    {
+        $this->assertSame(
+            $this->converter->convert(" > a\n ^ cap\n"),
+            $this->converter->convert("\t> a\n\t^ cap\n"),
+        );
+        $this->assertStringContainsString('<figcaption>cap</figcaption>', $this->converter->convert("\t> a\n\t^ cap\n"));
+    }
+
+    public function testTabIndentedLineContinuesAnItemWithoutBlankLines(): void
+    {
+        $converter = new DjotConverter(nestedListsWithoutBlankLine: true);
+
+        $this->assertSame(
+            $converter->convert("- a\n\n  b\n    %%%\nlazy"),
+            $converter->convert("- a\n\n  b\n\t\t%%%\nlazy"),
+        );
+    }
+
     public function testTabReachesTheContentOfAnItemWithoutBlankLines(): void
     {
         $this->assertSame(

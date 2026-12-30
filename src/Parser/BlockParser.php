@@ -2335,7 +2335,7 @@ class BlockParser
             } elseif (
                 !$this->endsLazyContinuation($currentLine)
                 // A caption indented no more than the quote belongs to it.
-                && preg_match('/^ {0,' . min($lead, 1000) . '}\^ /', $currentLine) !== 1
+                && preg_match('/^[ \t]{0,' . min($lead, 1000) . '}\^ /', $currentLine) !== 1
                 && ($scanner ??= $this->openTextScanner(0, $lostColumns))->takesLazyLine($innerLines, $currentLine)
             ) {
                 // The line keeps its own indentation, so an indented `%%%` stays text.
@@ -5255,7 +5255,7 @@ class BlockParser
             ) {
                 $contentLines[] = $nextLine[0] === "\t" && $lost < $baseIndent
                     ? substr($nextLine, 1)
-                    : substr($nextLine, strspn($nextLine, " \t", 0, max(0, $baseIndent - $lost)));
+                    : substr($nextLine, strspn($nextLine, ' ', 0, max(0, $baseIndent - $lost)));
             } elseif (
                 !$this->endsLazyContinuation($nextLine) && !$this->opensUnfinishedAttributes($nextLine)
                 && $scanner->takesLazyLine($lines, $nextLine, $j)

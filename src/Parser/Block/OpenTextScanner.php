@@ -1001,7 +1001,7 @@ final class OpenTextScanner
         }
         $width = min($width, $pos);
 
-        return $lost + $pos > $this->flatColumn && strspn($line, " \t", 0, $width) === $width ? $width : null;
+        return $lost + $pos > $this->flatColumn && strspn($line, $this->tabWidth === 1 ? " \t" : ' ', 0, $width) === $width ? $width : null;
     }
 
     private function isQuoteMarker(string $line, int $pos): bool
