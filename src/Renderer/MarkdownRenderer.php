@@ -1740,23 +1740,19 @@ class MarkdownRenderer implements RendererInterface
     }
 
     /**
-     * GFM readers take everything up to a space or `<` into a bare URL, also a backslash or backtick. So a `<` of text
-     * after one becomes a character reference, and a space goes before code or a link after one.
+     * GFM readers take everything up to a space or `<` into a bare URL, also a backslash or backtick. So a space goes
+     * before an escaped `<`, code or a link after one.
      */
     private function separateUrls(string $markdown): string
     {
-        $part = '[^\s<' . self::CODE_START . self::LINK_START . ']*+';
+        $tag = self::NEXT_MATTERS . '\\\\<';
         $marks = self::LINK_START . self::LINK_END;
         $pattern = '/' . self::LINK_START . '(?:[^' . $marks . ']++|' . self::LINK_START . '[^' . self::LINK_END . ']*+' . self::LINK_END . ')*+' . self::LINK_END . '(*SKIP)(*F)'
             . '|' . self::CODE_START . '++\$?(`++)(?:[^`]++|(?!\1(?!`))`++)*+\1(*SKIP)(*F)'
-            . '|(?:(?:https?|ftp):\/\/|www\.)' . $part . '(?:(?<=' . self::NEXT_MATTERS . '\\\\)<' . $part . ')*+((?=' . self::CODE_START . '|' . self::LINK_START . '!?\[))?+/i';
+            . '|(?:(?:https?|ftp):\/\/|www\.)(?:[^\s<' . self::NEXT_MATTERS . self::CODE_START . self::LINK_START . ']++|(?!' . $tag . ')' . self::NEXT_MATTERS . ')*+'
+            . '(?=' . $tag . '|' . self::CODE_START . '|' . self::LINK_START . '!?\[)/i';
 
-        return preg_replace_callback(
-            $pattern,
-            static fn (array $match): string => str_replace(self::NEXT_MATTERS . '\\<', '&lt;', $match[0]) . (isset($match[2]) ? ' ' : ''),
-            $markdown,
-            flags: PREG_UNMATCHED_AS_NULL,
-        ) ?? $markdown;
+        return preg_replace($pattern, '$0 ', $markdown) ?? $markdown;
     }
 
     /**
