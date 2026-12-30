@@ -149,10 +149,8 @@ class MarkdownToDjot
         $literalEnd = null;
         // The previous line was a complete link reference definition, which leaves no paragraph text.
         $afterReferenceDefinition = false;
-        // Normalized labels of the reference definitions written so far
+        // Labels of the reference definitions written so far, as Djot compares them
         $definedLabels = [];
-        // Exact labels of the definitions written with a title
-        $titledLabels = [];
         $inFootnote = false;
         // Content column of the outermost open list item
         $outerItemColumn = 0;
@@ -162,6 +160,8 @@ class MarkdownToDjot
         $containerHtmlBlock = false;
         $quoteParagraph = false;
         $containerHeadingEnd = -2;
+        // Closing line of the last fence behind container markers
+        $containerFenceClose = -2;
         // Task box gaps are only touched where no line can be code: no fence, code span or HTML
         // anywhere in the document, and only top-level items (see taskBoxGap()).
         $mayNormalize = preg_match('/`|~~~|<[A-Za-z\/!?]/', $markdown) !== 1;
@@ -189,7 +189,7 @@ class MarkdownToDjot
                         ($isBlockquote && $prevLineType !== 'blank' && $prevLineType !== 'blockquote')
                         || ($isList && $prevLineType !== 'blank' && ($prevLineType !== 'list' || $indent > $prevIndent))
                         // Djot lets no fence interrupt the item's paragraph.
-                        || (!$isBlockquote && !$isList && $itemColumns !== [] && $prevLineType !== 'blank')
+                        || (!$isBlockquote && !$isList && $itemColumns !== [] && $prevLineType !== 'blank' && $i !== $containerFenceClose + 1)
                     ) {
                         $result[] = '';
                     }
@@ -203,6 +203,7 @@ class MarkdownToDjot
                         $result[] = trim($lines[$i]) === '' ? $emptyCodeLine . $lines[$i] : $lines[$i];
                     }
                     $i--;
+                    $containerFenceClose = $i;
                     $prevLineType = $isBlockquote ? 'blockquote' : ($itemColumns !== [] ? 'list' : 'text');
                     $inParagraph = false;
                     $inFencedItem = $inFencedItem || (!$inList && $itemColumns !== []);
@@ -400,7 +401,6 @@ class MarkdownToDjot
                     || ($this->balancedDestination($definition[2]) && $this->validReferenceLabel($definition[1])));
             // Djot takes a reference title from an attribute block, not from the definition.
             $definedTitle = $isReferenceDefinition ? $definition[3] : '';
-            $label = $isReferenceDefinition ? $this->normalizeReferenceLabel(substr(ltrim($definition[1]), 1, -2)) : '';
             $titleLine = $isReferenceDefinition && $definedTitle === '' && $i + 1 < $lineCount
                 && preg_match('/^[ \t]*("(?:\\\\.|[^"\\\\]++)*+"|\'(?:\\\\.|[^\'\\\\]++)*+\'|\((?:\\\\.|[^()\\\\]++)*+\))[ \t]*\r?$/', $lines[$i + 1], $nextTitle) === 1;
             $title = $titleLine ? $nextTitle[1] : $definedTitle;
@@ -413,11 +413,11 @@ class MarkdownToDjot
             $keptDefinition = $isReferenceDefinition && !$isContainerLiteral && ($writesTitle || ($title === ''
                 && preg_match('/^ {0,3}\[[^\]]+\]:[ \t]/', $line) === 1
                 && $this->balancedDestination($definition[2]) && $this->validReferenceLabel($definition[1])));
-            $spelling = $isReferenceDefinition ? trim((string)preg_replace('/\s+/', ' ', substr(ltrim($definition[1]), 1, -2))) : '';
-            // Markdown keeps the first definition of a label, Djot the last one. Djot labels are case-sensitive,
-            // so an untitled duplicate only goes after a titled definition of the same spelling.
+            // Markdown keeps the first definition of a label, Djot the last one. Djot compares labels as
+            // written, so only a duplicate of the same spelling goes.
+            $label = $isReferenceDefinition ? substr(ltrim($definition[1]), 1, -2) : '';
             if ($keptDefinition) {
-                if ($writesTitle ? isset($definedLabels[$label]) : isset($titledLabels[$spelling])) {
+                if (isset($definedLabels[$label])) {
                     $i += $titleLine ? 1 : 0;
                     if ($afterReferenceDefinition && $i + 1 < $lineCount && preg_match('/^[ \t]+\S/', $lines[$i + 1]) === 1) {
                         $result[] = '';
@@ -430,7 +430,6 @@ class MarkdownToDjot
                 $definedLabels[$label] = true;
             }
             if ($isReferenceDefinition && $writesTitle) {
-                $titledLabels[$spelling] = true;
                 if (!$afterReferenceDefinition && $result !== [] && trim($result[count($result) - 1]) !== '') {
                     $result[] = '';
                 }

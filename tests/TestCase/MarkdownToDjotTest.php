@@ -1460,9 +1460,21 @@ DJOT;
                 "[r]\n\n[r]: /first\n[r]: /second \"Tip\"\n",
                 "[r][]\n\n[r]: /first\n",
             ],
-            'later duplicate titled definitions are dropped' => [
+            'later duplicate titled definitions of the same spelling are dropped' => [
                 "[r]: /a \"A\"\n[R]: /b \"B\"\n[r]: /c\n\"C\"\nTitle\n===\n",
-                "{title=\"A\"}\n[r]: /a\n\n# Title\n",
+                "{title=\"A\"}\n[r]: /a\n{title=\"B\"}\n[R]: /b\n\n# Title\n",
+            ],
+            'mixed duplicate definitions keep the first' => [
+                "[r]\n\n[r]: /first\n[r]: /second \"B\"\n[r]: /third\n",
+                "[r][]\n\n[r]: /first\n",
+            ],
+            'titled definition with another case stays' => [
+                "[R]\n\n[r]: /first\n[R]: /second\n\"title\"\n",
+                "[R][]\n\n[r]: /first\n{title=\"title\"}\n[R]: /second\n",
+            ],
+            'consecutive fences in a tight item' => [
+                "- ~~~\n  x\n  ~~~\n  ~~~\n  y\n  ~~~\n- last\n",
+                "- ~~~\n  x\n  ~~~\n  ~~~\n  y\n  ~~~\n- last\n",
             ],
             'dropped duplicate definition before an indented line' => [
                 "[r]: /u \"t\"\n[r]: /v \"t\"\n  ~~~\ny\n ~~~\n",
