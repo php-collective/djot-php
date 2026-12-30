@@ -5,6 +5,9 @@ declare(strict_types=1);
 namespace Djot\Test\TestCase\Parser;
 
 use Djot\DjotConverter;
+use Djot\Node\Document;
+use Djot\Parser\BlockParser;
+use Djot\Renderer\HtmlRenderer;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 
@@ -167,5 +170,108 @@ class SourceColumnTest extends TestCase
                 "<ul>\n<li>\n<ul>\n<li>\n<ul>\n<li>\nx\n</li>\n<li>\na\n</li>\n</ul>\n</li>\n<li>\nb\n</li>\n</ul>\n</li>\n</ul>\n",
             ],
         ];
+    }
+
+    /**
+     * A line held by its marker says nothing about the next line at its column.
+     */
+    #[DataProvider('provideLineThatRepeatsThePrefix')]
+    public function testLineThatRepeatsThePrefix(string $djot, string $expected): void
+    {
+        $this->assertSame($expected, (new DjotConverter())->convert($djot));
+    }
+
+    /**
+     * @return array<string, array{string, string}>
+     */
+    public static function provideLineThatRepeatsThePrefix(): array
+    {
+        return [
+            'text after a marker' => [
+                ">   - a\n> - b\n>   - c\n>   ---\nlazy\n",
+                "<blockquote>\n<ul>\n<li>\na\n</li>\n<li>\nb\n- c\n</li>\n</ul>\n<hr>\n</blockquote>\n<p>lazy</p>\n",
+            ],
+        ];
+    }
+
+    /**
+     * A tab across the column of the body counts as stripped whole.
+     */
+    #[DataProvider('provideTabBelowBareMarker')]
+    public function testTabBelowBareMarker(string $djot, string $expected): void
+    {
+        $this->assertSame($expected, (new DjotConverter())->convert($djot));
+    }
+
+    /**
+     * @return array<string, array{string, string}>
+     */
+    public static function provideTabBelowBareMarker(): array
+    {
+        return [
+            'code' => [
+                "-\n ~~~\n\tx\n ~~~\n",
+                "<ul>\n<li>\n<pre><code>x\n</code></pre>\n</li>\n</ul>\n",
+            ],
+            'list' => [
+                "-\n - a\n\t- b\n",
+                "<ul>\n<li>\n<ul>\n<li>\na\n</li>\n<li>\nb\n</li>\n</ul>\n</li>\n</ul>\n",
+            ],
+        ];
+    }
+
+    /**
+     * Columns count UTF-16 code units, not bytes.
+     */
+    #[DataProvider('provideNonAsciiFootnoteLabel')]
+    public function testNonAsciiFootnoteLabel(string $djot, string $expected): void
+    {
+        $this->assertSame($expected, (new DjotConverter())->convert($djot));
+    }
+
+    /**
+     * @return array<string, array{string, string}>
+     */
+    public static function provideNonAsciiFootnoteLabel(): array
+    {
+        return [
+            'two bytes' => [
+                "a[^é]\n\n[^é]: ~~~\n       x\n  ~~~\n",
+                "<p>a<a id=\"fnref1\" href=\"#fn1\" role=\"doc-noteref\"><sup>1</sup></a></p>\n<section role=\"doc-endnotes\">\n<hr>\n<ol>\n<li id=\"fn1\">\n<pre><code> x\n</code></pre>\n<p><a href=\"#fnref1\" role=\"doc-backlink\">↩︎</a></p>\n</li>\n</ol>\n</section>\n",
+            ],
+            'same length in ASCII' => [
+                "a[^e]\n\n[^e]: ~~~\n       x\n  ~~~\n",
+                "<p>a<a id=\"fnref1\" href=\"#fn1\" role=\"doc-noteref\"><sup>1</sup></a></p>\n<section role=\"doc-endnotes\">\n<hr>\n<ol>\n<li id=\"fn1\">\n<pre><code> x\n</code></pre>\n<p><a href=\"#fnref1\" role=\"doc-backlink\">↩︎</a></p>\n</li>\n</ol>\n</section>\n",
+            ],
+            'outside the BMP' => [
+                "a[^😀]\n\n[^😀]: ~~~\n         x\n  ~~~\n",
+                "<p>a<a id=\"fnref1\" href=\"#fn1\" role=\"doc-noteref\"><sup>1</sup></a></p>\n<section role=\"doc-endnotes\">\n<hr>\n<ol>\n<li id=\"fn1\">\n<pre><code>  x\n</code></pre>\n<p><a href=\"#fnref1\" role=\"doc-backlink\">↩︎</a></p>\n</li>\n</ol>\n</section>\n",
+            ],
+            'braces in the label' => [
+                "a[^b.{c}]\n\n[^b.{c}]: ~~~\n             x\n  ~~~\n",
+                "<p>a<a id=\"fnref1\" href=\"#fn1\" role=\"doc-noteref\"><sup>1</sup></a></p>\n<section role=\"doc-endnotes\">\n<hr>\n<ol>\n<li id=\"fn1\">\n<pre><code>   x\n</code></pre>\n<p><a href=\"#fnref1\" role=\"doc-backlink\">↩︎</a></p>\n</li>\n</ol>\n</section>\n",
+            ],
+        ];
+    }
+
+    public function testBlankLineEndsAttributesInAnItem(): void
+    {
+        $html = (new DjotConverter())->convert("- [x] intro\n\n  {.a\n\n   .b}\n  hi\n");
+
+        $this->assertStringContainsString('{.a', $html);
+        $this->assertStringNotContainsString('class="a b"', $html);
+    }
+
+    public function testLazyLineLeavesNoColumnForTheNextContent(): void
+    {
+        $parser = new BlockParser();
+        $parser->parseBlockContent(new Document(), ['> text', ' %%%']);
+        $document = new Document();
+        $parser->parseBlockContent($document, ['- c', '', '  - d']);
+
+        $this->assertSame(
+            "<ul>\n<li>\nc\n<ul>\n<li>\nd\n</li>\n</ul>\n</li>\n</ul>\n",
+            (new HtmlRenderer())->render($document),
+        );
     }
 }

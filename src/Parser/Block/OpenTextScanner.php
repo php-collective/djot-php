@@ -8,6 +8,7 @@ use Closure;
 use Djot\Node\Block\ListBlock;
 use Djot\Parser\Utility\AttributeParser;
 use Djot\Parser\Utility\IndentationHelper;
+use Djot\Util\StringUtil;
 
 /**
  * Follows the block structure of the lines of a quote, list item, definition body or note to tell
@@ -242,9 +243,12 @@ final class OpenTextScanner
                 if (!$this->isPast($container, $column, $line, $pos)) {
                     return false;
                 }
-                $base = $this->skipColumns($line, $base, $pos, $container['content'] - $column + $this->columns($line, $base, $pos));
-                // A tab across that column is stripped whole.
-                $column = min($column, max($container['content'], 0) + $this->columns($line, $base, $pos));
+                $skip = $container['content'] - $column + $this->columns($line, $base, $pos);
+                if ($skip > 0) {
+                    $base = $this->skipColumns($line, $base, $pos, $skip);
+                    // A tab across that column is stripped whole.
+                    $column = min($column, $container['content'] + $this->columns($line, $base, $pos));
+                }
             }
         }
 
@@ -413,6 +417,7 @@ final class OpenTextScanner
             $base = $this->skipFlat($line, $pos, $this->lost);
             $matched = $base === null ? 0 : $this->flatCount;
             $base ??= 0;
+            $reachesContent = $reachesAll = $matched === 0 || $pos === $end || $column >= $this->flatContent;
         }
         for (; $matched < $count; $matched++) {
             $container = $containers[$matched];
@@ -446,10 +451,14 @@ final class OpenTextScanner
                     $this->measure();
                 }
                 $reachesContent = $column >= $container['content'];
-                $reachesAll = $reachesAll && $reachesContent;
-                $base = $this->skipColumns($line, $base, $pos, $container['content'] - $column + $this->columns($line, $base, $pos));
-                // A tab across that column is stripped whole.
-                $column = min($column, max($container['content'], 0) + $this->columns($line, $base, $pos));
+                // Up to the list's first column, the text decides too, so another line may not repeat it.
+                $reachesAll = $reachesAll && $reachesContent && $column > $container['list'];
+                $skip = $container['content'] - $column + $this->columns($line, $base, $pos);
+                if ($skip > 0) {
+                    $base = $this->skipColumns($line, $base, $pos, $skip);
+                    // A tab across that column is stripped whole.
+                    $column = min($column, $container['content'] + $this->columns($line, $base, $pos));
+                }
             }
         }
 
@@ -680,6 +689,9 @@ final class OpenTextScanner
             $pos += strspn($line, " \t", $pos);
             $attributes = $marker['attrs'] ?? null;
             $column += $pos - (is_string($attributes) ? strlen($attributes) + 2 : 0);
+            if ($type === 'footnote') {
+                $column += StringUtil::utf16Length(substr($rest, 0, $markerLength)) - $markerLength;
+            }
             $base = $type === 'term' || $this->startsList(substr($line, $pos)) ? $strip : $pos;
             if ($pos === $end) {
                 $this->leaf = $type === 'footnote' ? null : 'empty';
@@ -822,9 +834,6 @@ final class OpenTextScanner
      */
     private function skipColumns(string $line, int $from, int $to, int $columns): int
     {
-        if ($columns <= 0) {
-            return $from;
-        }
         if (strcspn($line, "\t", $from, $to - $from) === $to - $from) {
             return min($from + $columns, $to);
         }
@@ -955,8 +964,8 @@ final class OpenTextScanner
             $this->inQuote = true;
         } elseif ($this->flatCount === $index && $container['type'] !== 'footnote') {
             $this->flatCount++;
-            $this->flatContent = $container['content'];
-            $this->flatColumn = max($this->flatColumn, $container['list']);
+            $this->flatContent = max($this->flatContent, $container['content']);
+            $this->flatColumn = max($this->flatColumn, $container['list'], $container['column']);
         }
     }
 
@@ -981,6 +990,12 @@ final class OpenTextScanner
         if ($pos === strlen($line)) {
             return min($width, $pos);
         }
+
+        if ($pos < $width && $this->containers[0]['line'] < $this->lastBlank) {
+            // The line may set how much an item takes off.
+            return null;
+        }
+        $width = min($width, $pos);
 
         return $lost + $pos > $this->flatColumn && strspn($line, ' ', 0, $width) === $width ? $width : null;
     }
