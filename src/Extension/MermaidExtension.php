@@ -7,6 +7,7 @@ namespace Djot\Extension;
 use Djot\DjotConverter;
 use Djot\Event\RenderEvent;
 use Djot\Node\Block\CodeBlock;
+use Djot\Parser\Utility\AttributeParser;
 use Djot\Renderer\HtmlRenderer;
 use Djot\Util\StringUtil;
 
@@ -94,6 +95,8 @@ use Djot\Util\StringUtil;
  */
 class MermaidExtension implements ExtensionInterface
 {
+    use FilteredAttributesTrait;
+
     protected bool $roundTripMode = false;
 
     /**
@@ -114,11 +117,12 @@ class MermaidExtension implements ExtensionInterface
     {
         // Check for round-trip mode from HTML renderer
         $renderer = $converter->getRenderer();
-        if ($renderer instanceof HtmlRenderer) {
-            $this->roundTripMode = $renderer->isRoundTripMode();
+        if (!$renderer instanceof HtmlRenderer) {
+            return;
         }
+        $this->roundTripMode = $renderer->isRoundTripMode();
 
-        $converter->on('render.code_block', function (RenderEvent $event): void {
+        $converter->on('render.code_block', function (RenderEvent $event) use ($renderer): void {
             $node = $event->getNode();
             if (!$node instanceof CodeBlock) {
                 return;
@@ -128,6 +132,7 @@ class MermaidExtension implements ExtensionInterface
                 return;
             }
 
+            $this->attributeRenderer = $renderer;
             $html = $this->renderMermaid($node);
             $event->setHtml($html);
         });
@@ -142,7 +147,7 @@ class MermaidExtension implements ExtensionInterface
 
         // Build CSS classes
         $classes = [$this->cssClass];
-        foreach ($node->getClassList() as $class) {
+        foreach ($this->filteredClassList($node) as $class) {
             if (!in_array($class, $classes, true)) {
                 $classes[] = $class;
             }
@@ -207,20 +212,9 @@ class MermaidExtension implements ExtensionInterface
      */
     protected function renderDjotAttributeBlock(CodeBlock $node, array $skipAttrs = [], array $skipClasses = []): string
     {
-        $parts = [];
-
-        $id = $node->getAttribute('id');
-        if ($id !== null && $id !== '' && !in_array('id', $skipAttrs, true)) {
-            $parts[] = '#' . $id;
-        }
-
-        if (!in_array('class', $skipAttrs, true)) {
-            foreach ($node->getClassList() as $class) {
-                if (!in_array($class, $skipClasses, true)) {
-                    $parts[] = '.' . $class;
-                }
-            }
-        }
+        $id = in_array('id', $skipAttrs, true) ? '' : (string)$node->getAttribute('id');
+        $classes = in_array('class', $skipAttrs, true) ? [] : array_values(array_diff($node->getClassList(), $skipClasses));
+        $parts = AttributeParser::identityParts($id, $classes);
 
         foreach ($node->getAttributes() as $name => $value) {
             if ($name === 'id' || $name === 'class' || in_array($name, $skipAttrs, true)) {
@@ -236,12 +230,12 @@ class MermaidExtension implements ExtensionInterface
             return '';
         }
 
-        return '{' . implode(' ', $parts) . "}\n";
+        return AttributeParser::wrap(implode(' ', $parts)) . "\n";
     }
 
     protected function quoteDjotAttributeValue(string $value): string
     {
-        if ($value !== '' && preg_match('/^[A-Za-z0-9._:-]+$/', $value) === 1) {
+        if ($value !== '' && preg_match('/^[A-Za-z0-9_:-]+$/D', $value) === 1) {
             return $value;
         }
 
@@ -253,16 +247,6 @@ class MermaidExtension implements ExtensionInterface
      */
     protected function buildExtraAttributes(CodeBlock $node): string
     {
-        $excluded = ['class'];
-        $attrs = '';
-
-        foreach ($node->getAttributes() as $name => $value) {
-            if (in_array($name, $excluded, true)) {
-                continue;
-            }
-            $attrs .= ' ' . StringUtil::escapeHtml((string)$name) . '="' . StringUtil::escapeHtml((string)$value) . '"';
-        }
-
-        return $attrs;
+        return $this->filteredAttributes($node, ['class']);
     }
 }

@@ -56,8 +56,8 @@ Extensions are applied in registration order. Generally, order doesn't matter, b
 Extensions are reset per render, so reusing the same `DjotConverter` across multiple `convert()` calls will not carry per-document extension state such as collected TOC entries into the next output.
 
 Extensions that need render lifecycle hooks should implement
-`ResettableExtensionInterface` and/or `BeforeRenderExtensionInterface` rather
-than relying on undocumented `clear()` or `beforeRender()` magic methods.
+`ResettableExtensionInterface` and/or `BeforeRenderExtensionInterface`, and for
+state of one document `BeforeParseExtensionInterface`, rather than relying on undocumented `clear()` or `beforeRender()` magic methods.
 
 ## AdmonitionExtension
 
@@ -258,7 +258,7 @@ See [Heading ID Generation](/reference/enhancements#heading-id-generation) for t
 
 ## ExternalLinksExtension
 
-Adds `target="_blank"` and `rel="noopener noreferrer"` to external links (http/https URLs).
+Adds `target="_blank"` and `rel="noopener noreferrer"` to external links (http/https URLs). Other `rel` values of the link, from the document or from the link policy of a profile, are kept.
 
 ```php
 use Djot\Extension\ExternalLinksExtension;
@@ -1279,7 +1279,17 @@ Labels are resolved in this order:
 .code-group-radio:nth-of-type(5):checked ~ .code-group-panel:nth-of-type(5) {
   display: block;
 }
+/* Text beside the code blocks */
+.code-group > :not(.code-group-radio, .code-group-label, .code-group-panel) {
+  width: 100%;
+}
+.code-group-panel ~ :not(.code-group-panel) {
+  order: 2;
+}
 ```
+
+Content of the group that is not a code block is kept. What stands above the first code block comes before the tab
+labels, everything else below the panels.
 
 **Syntax highlighting integration:**
 
@@ -1501,6 +1511,9 @@ This tab is selected by default.
 
 Note: Use 4 colons (`::::`) for the outer `tabs` wrapper and 3 colons (`:::`) for inner `tab` divs. This is required for djot to parse nested fenced divs correctly.
 
+Content of the wrapper that is not a tab is kept. What stands above the first tab comes before the tab labels,
+everything else below the panels.
+
 **Configuration options:**
 
 | Option | Type | Default | Description |
@@ -1563,6 +1576,9 @@ Uses radio inputs and CSS sibling selectors. No JavaScript required.
 .tabs-radio:nth-of-type(5):checked ~ .tabs-panel:nth-of-type(5) {
   display: block;
 }
+/* Content beside the tabs */
+.tabs > :not(.tabs-radio, .tabs-label, .tabs-panel) { width: 100%; }
+.tabs-panel ~ :not(.tabs-panel) { order: 2; }
 ```
 
 ### ARIA Mode

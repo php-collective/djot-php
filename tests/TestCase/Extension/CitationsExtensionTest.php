@@ -8,7 +8,9 @@ use Djot\DjotConverter;
 use Djot\Extension\CitationGroup;
 use Djot\Extension\CitationsExtension;
 use Djot\Node\Document;
+use Djot\Renderer\PlainTextRenderer;
 use PHPUnit\Framework\TestCase;
+use RuntimeException;
 
 class CitationsExtensionTest extends TestCase
 {
@@ -188,5 +190,49 @@ class CitationsExtensionTest extends TestCase
 
         $this->assertStringContainsString('[@kuhn1962]', $html);
         $this->assertStringNotContainsString('data-citation-rendered="resolved"', $html);
+    }
+
+    public function testResolverSeesTableCaption(): void
+    {
+        $converter = new DjotConverter(renderer: new PlainTextRenderer());
+        $converter->addExtension(new CitationsExtension(static fn (array $groups): array => [$groups[0]->id => 'Doe']));
+
+        $this->assertSame("A\nDoe\n", $converter->convert("| A |\n^ [@doe]"));
+    }
+
+    public function testNumbersStartAgainForEachDocument(): void
+    {
+        $converter = new DjotConverter();
+        $converter->addExtension(new CitationsExtension());
+
+        $html = $converter->convert('[@doe] [@roe]');
+        $this->assertStringContainsString('data-citation-id="citation-1"', $html);
+        $this->assertSame($html, $converter->convert('[@doe] [@roe]'));
+    }
+
+    public function testNumbersStartAgainAfterAnException(): void
+    {
+        $converter = new DjotConverter();
+        $converter->addExtension(new CitationsExtension());
+        $converter->getParser()->getInlineParser()->addInlinePattern('/BOOM/', static fn () => throw new RuntimeException('boom'));
+
+        try {
+            $converter->convert('[@doe] BOOM');
+            $this->fail('No exception');
+        } catch (RuntimeException) {
+        }
+
+        $this->assertStringContainsString('data-citation-id="citation-1"', $converter->convert('[@doe]'));
+    }
+
+    public function testCitationInResolvedTextGetsItsOwnNumber(): void
+    {
+        $converter = new DjotConverter();
+        $converter->addExtension(new CitationsExtension(static fn (array $groups): array => [$groups[0]->id => 'see [@x]']));
+
+        $first = $converter->parse('[@a] [@b]');
+        $converter->parse('[@c]');
+
+        $this->assertStringContainsString('see <span class="citation citation-single" data-citation-id="citation-3"', $converter->render($first));
     }
 }

@@ -7,11 +7,15 @@ namespace Djot\Test\TestCase\Renderer;
 use Djot\Converter\MarkdownToDjot;
 use Djot\DjotConverter;
 use Djot\Event\RenderEvent;
+use Djot\Node\Block\Paragraph;
+use Djot\Node\Document;
+use Djot\Node\Inline\Code;
 use Djot\Node\Inline\FootnoteRef;
 use Djot\Node\Inline\Symbol;
 use Djot\Renderer\MarkdownRenderer;
 use Djot\Util\StringUtil;
 use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\Attributes\RunInSeparateProcess;
 use PHPUnit\Framework\TestCase;
 
 class MarkdownRendererTest extends TestCase
@@ -1516,5 +1520,123 @@ DJOT;
         $this->assertSame("| A |\n\n1\\. First\n", $render("| A |\n^ 1. First"));
         $this->assertSame("| A |\n\n\\- item\n", $render("| A |\n^ - item"));
         $this->assertSame("> q\n\n\\- item\n", $render("> q\n^ - item"));
+    }
+
+    public function testNoSpaceInUrlWithoutHost(): void
+    {
+        $render = static fn (string $djot): string => trim((new MarkdownRenderer())->render((new DjotConverter())->parse($djot)));
+
+        $this->assertSame('https://&lt;host>/docs and www.&lt;name>.org', $render('https://<host>/docs and www.<name>.org'));
+        $this->assertSame('https://a.org \<b>', $render('https://a.org<b>'));
+        $this->assertSame('https://&lt;host>:&lt;port>/api', $render('https://<host>:<port>/api'));
+        // Pandoc can take the code into the URL.
+        $this->assertSame('https:// `a[b](c)<b>`', $render('https://`a[b](c)<b>`'));
+    }
+
+    public function testRepeatedUrlPrefixesStayLinear(): void
+    {
+        $time = static function (int $times): float {
+            $document = (new DjotConverter())->parse(str_repeat('www.', $times) . ' <b>');
+            $best = INF;
+            for ($i = 0; $i < 3; $i++) {
+                $start = hrtime(true);
+                (new MarkdownRenderer())->render($document);
+                $best = min($best, (hrtime(true) - $start) / 1e9);
+            }
+
+            return $best;
+        };
+
+        // Eight times the input: quadratic work takes 64 times as long.
+        $this->assertLessThan(32, $time(16000) / max(0.002, $time(2000)));
+    }
+
+    #[DataProvider('invisibleLineProvider')]
+    public function testLinesThatPrintNothing(string $djot, string $expected): void
+    {
+        $this->assertSame($expected, (new MarkdownRenderer())->render((new DjotConverter())->parse($djot)));
+    }
+
+    /**
+     * @return array<string, array{string, string}>
+     */
+    public static function invisibleLineProvider(): array
+    {
+        return [
+            'hard break' => ["a\n[ ]{.b}\\\nb", "a\n<br>b\n"],
+            'before a delimiter row' => ["a|b\n{% x %}\n-|-\n1|2", "a|b\n\\-|-\n1|2\n"],
+            'before a delimiter row like a list item' => ["a|b\n{% x %}\n- | -\n1|2", "a|b\n\\- | -\n1|2\n"],
+            'deleted hard break inside a line' => ["x{-\\\n-}y", "x<del><br></del>y\n"],
+        ];
+    }
+
+    public function testBlankLineInCodeKeepsItsSpaces(): void
+    {
+        $paragraph = new Paragraph();
+        $paragraph->appendChild(new Code("a\n\nb"));
+        $document = new Document();
+        $document->appendChild($paragraph);
+
+        $this->assertSame("`a  b`\n", (new MarkdownRenderer())->render($document));
+    }
+
+    #[DataProvider('firstLineProvider')]
+    public function testNoTagAloneOnTheFirstLine(string $djot, string $expected): void
+    {
+        $this->assertSame($expected, (new MarkdownRenderer())->render((new DjotConverter())->parse($djot)));
+    }
+
+    /**
+     * @return array<string, array{string, string}>
+     */
+    public static function firstLineProvider(): array
+    {
+        return [
+            'deletion' => ["{-\n-}\n<b>", "<del></del>\n\\<b>\n"],
+            'deletion with a hard break' => ["{-\\\n-}\n<b>", "<del><br></del>\n\\<b>\n"],
+            'no-break space between hard breaks' => ["\\\n\\ \\\na\n<b>", "<br>\u{A0}<br>a\n\\<b>\n"],
+            'line break after an empty line' => ["\x07\n\\\n\x07\n`a`\n<b>", "<br>`a`\n\\<b>\n"],
+        ];
+    }
+
+    public function testLongRunOfNoBreakSpacesKeepsTheTagInItsLine(): void
+    {
+        $djot = "\\\n" . str_repeat('\\ ', 20000) . "\n<b>";
+        $markdown = (new MarkdownRenderer())->render((new DjotConverter())->parse($djot));
+
+        $this->assertStringStartsWith("<br>\u{A0}", $markdown);
+        $this->assertStringEndsWith("<br>\\<b>\n", $markdown);
+    }
+
+    /**
+     * In its own process, since a pattern stays compiled with JIT once another test used it.
+     */
+    #[RunInSeparateProcess]
+    public function testLongRunOfSpacesKeepsTheHardBreakWithoutJit(): void
+    {
+        ini_set('pcre.jit', '0');
+        $document = (new DjotConverter())->parse('{% a %}' . str_repeat(' ', 400000) . "{% b %}\\\nx");
+
+        $this->assertSame("<br>x\n", (new MarkdownRenderer())->render($document));
+    }
+
+    #[DataProvider('emptyLineProvider')]
+    public function testNoBlankLineInsideAParagraph(string $empty): void
+    {
+        $markdown = (new MarkdownRenderer())->render((new DjotConverter())->parse("{+a\n$empty\n+}\n<b>"));
+
+        $this->assertSame("<ins>a\n</ins>\n\\<b>\n", $markdown);
+    }
+
+    /**
+     * @return array<string, array{string}>
+     */
+    public static function emptyLineProvider(): array
+    {
+        return [
+            'control character' => ["\x07"],
+            'comment' => ['{% x %}'],
+            'empty span' => ['[]{.b}'],
+        ];
     }
 }

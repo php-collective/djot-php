@@ -5,7 +5,9 @@ declare(strict_types=1);
 namespace Djot\Performance;
 
 use Djot\Renderer\HeadingIdTracker;
+use Djot\Util\ExpansionBudget;
 use Djot\Util\StringUtil;
+use Djot\Util\UrlSafety;
 
 /**
  * Conservative, allocation-light HTML facade for an unambiguous core subset.
@@ -105,6 +107,11 @@ final class BorrowedHtmlLayout
         $stats = $this->emptyStats();
         $definitions = $this->collectDefinitions($lines, $stats);
         if ($definitions === null) {
+            return null;
+        }
+        // The parser decides which references lose their target.
+        $longest = $definitions === [] ? 0 : max(array_map(static fn (array $definition): int => strlen($definition['href']), $definitions));
+        if (!(new ExpansionBudget(strlen($source)))->charge(substr_count($source, '][') * $longest)) {
             return null;
         }
         $rendered = $this->renderBlocks($lines, $definitions, $stats);
@@ -1066,15 +1073,15 @@ final class BorrowedHtmlLayout
     private function externalLinkAttributes(string $href): string
     {
         $external = $this->events['externalLinks'];
-        if ($external === null || preg_match('#^https?://#i', $href) !== 1) {
+        if ($external === null || preg_match('/^https?:/', UrlSafety::normalize($href)) !== 1) {
             return '';
         }
-        $host = parse_url($href, PHP_URL_HOST);
-        if (!is_string($host)) {
+        $host = UrlSafety::host($href);
+        if ($host === null || $host === '') {
             return '';
         }
         foreach ($external['internalHosts'] as $internalHost) {
-            if (strtolower($internalHost) === strtolower($host)) {
+            if (UrlSafety::normalizeHost($internalHost) === $host) {
                 return '';
             }
         }
@@ -1089,7 +1096,7 @@ final class BorrowedHtmlLayout
 
     private function escape(string $text): string
     {
-        $escaped = htmlspecialchars($text, ENT_NOQUOTES | ENT_HTML5, 'UTF-8');
+        $escaped = htmlspecialchars($text, ENT_NOQUOTES | ENT_SUBSTITUTE | ENT_HTML5, 'UTF-8');
 
         return str_replace([StringUtil::NBSP_PLACEHOLDER, "\u{00A0}"], '&nbsp;', $escaped);
     }

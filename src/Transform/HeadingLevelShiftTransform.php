@@ -52,7 +52,7 @@ class HeadingLevelShiftTransform implements RenderAwareTransformerInterface
             $node->setLevel($node->getLevel() + $this->shift);
         }
 
-        foreach ($node->getChildren() as $child) {
+        foreach ($node->getNestedNodes() as $child) {
             $this->walkAndShift($child, $preserveSourceLevels);
         }
     }

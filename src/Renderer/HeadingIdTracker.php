@@ -107,6 +107,8 @@ class HeadingIdTracker
      */
     public function trackId(string $id): void
     {
+        // Reserve what the renderer writes.
+        $id = StringUtil::scrubInvalidUtf8($id);
         if ($id !== '' && !isset($this->usedIds[$id])) {
             $this->usedIds[$id] = 0;
         }
@@ -128,7 +130,7 @@ class HeadingIdTracker
             $this->trackId($id);
         }
 
-        foreach ($node->getChildren() as $child) {
+        foreach ($node->getNestedNodes() as $child) {
             $this->reserveExplicitIds($child);
         }
     }
@@ -179,7 +181,7 @@ class HeadingIdTracker
         // An escaped space (NBSP_PLACEHOLDER) separates words like a space.
         $text = str_replace(StringUtil::NBSP_PLACEHOLDER, ' ', $text);
 
-        return trim(preg_replace('/[^0-9A-Za-z\x{0080}-\x{10FFFF}]+/u', '-', $text) ?? $text, '-');
+        return trim(preg_replace('/[^0-9A-Za-z\x{0080}-\x{10FFFF}]+/u', '-', StringUtil::scrubInvalidUtf8($text)) ?? $text, '-');
     }
 
     /**
@@ -298,7 +300,7 @@ class HeadingIdTracker
         // If heading has explicit id attribute, use it
         $idAttr = $node->getFoldedAttribute('id');
         if ($idAttr !== null) {
-            $id = $idAttr;
+            $id = StringUtil::scrubInvalidUtf8($idAttr);
             // Track explicit IDs so auto-generated IDs don't conflict
             if (!isset($this->usedIds[$id])) {
                 $this->usedIds[$id] = 0;

@@ -54,6 +54,16 @@ abstract class Node
         return $this->children;
     }
 
+    /**
+     * The nodes a tree walk has to visit below this one: the children and content kept elsewhere, such as a table caption.
+     *
+     * @return array<\Djot\Node\Node>
+     */
+    public function getNestedNodes(): array
+    {
+        return $this->children;
+    }
+
     public function getParent(): ?Node
     {
         return $this->parent;
@@ -75,8 +85,8 @@ abstract class Node
      */
     public function replaceChildNode(Node $oldChild, Node $newChild): bool
     {
-        $index = array_search($oldChild, $this->children, true);
-        if ($index === false) {
+        $index = $this->indexOfChild($oldChild);
+        if ($index === null) {
             return false;
         }
 
@@ -115,15 +125,30 @@ abstract class Node
      */
     public function removeChild(Node $child): bool
     {
-        $index = array_search($child, $this->children, true);
-        if ($index === false) {
+        $index = $this->indexOfChild($child);
+        if ($index === null) {
             return false;
         }
 
-        array_splice($this->children, (int)$index, 1);
+        if ($index === array_key_last($this->children)) {
+            array_pop($this->children);
+        } else {
+            array_splice($this->children, $index, 1);
+        }
         $child->parent = null;
 
         return true;
+    }
+
+    private function indexOfChild(Node $child): ?int
+    {
+        $last = array_key_last($this->children);
+        if ($last !== null && $this->children[$last] === $child) {
+            return (int)$last;
+        }
+        $index = array_search($child, $this->children, true);
+
+        return $index === false ? null : (int)$index;
     }
 
     /**
@@ -185,6 +210,19 @@ abstract class Node
                 unset(self::$classMemberships[$this]);
             }
         }
+    }
+
+    /**
+     * Set an attribute and drop the same name in other letter case, which would win over it.
+     */
+    public function setFoldedAttribute(string $name, string $value): void
+    {
+        foreach (array_keys($this->attributes) as $key) {
+            if ((string)$key !== $name && strtolower((string)$key) === $name) {
+                $this->removeAttribute((string)$key);
+            }
+        }
+        $this->setAttribute($name, $value);
     }
 
     public function getAttribute(string $key): ?string

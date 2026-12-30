@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Djot;
 
+use Djot\Util\UrlSafety;
+
 /**
  * Link URL policy for Profile-based filtering
  *
@@ -205,126 +207,77 @@ class LinkPolicy
      */
     public function isUrlAllowed(string $url, ?string $baseHost = null): bool
     {
-        $url = trim($url);
+        $url = UrlSafety::normalize($url);
 
         if ($url === '') {
             return true;
         }
 
-        // Fragment-only URLs are always internal
-        if (str_starts_with($url, '#')) {
-            return $this->allowInternal;
-        }
-
-        // Protocol-relative URLs are absolute external URLs, not internal paths.
         if (str_starts_with($url, '//')) {
             return $this->isProtocolRelativeUrlAllowed($url, $baseHost);
         }
 
-        // Relative paths are internal
-        if (str_starts_with($url, '/') || str_starts_with($url, './') || str_starts_with($url, '../')) {
+        // Without a scheme it is a relative URL or a fragment.
+        if (preg_match('/^([a-zA-Z][a-zA-Z0-9+.-]*):/', $url, $match) !== 1) {
             return $this->allowInternal;
         }
 
-        // Check for scheme
-        $colonPos = strpos($url, ':');
-        if ($colonPos !== false) {
-            $scheme = strtolower(substr($url, 0, $colonPos));
-
-            // Check denied schemes
-            if (in_array($scheme, $this->deniedSchemes, true)) {
-                return false;
-            }
-
-            // Check allowed schemes if set
-            if ($this->allowedSchemes !== null && !in_array($scheme, $this->allowedSchemes, true)) {
-                return false;
-            }
-
-            // mailto: and tel: are considered internal for simplicity
-            if (in_array($scheme, ['mailto', 'tel'], true)) {
-                return true;
-            }
-
-            // Parse host for http/https URLs
-            if (in_array($scheme, ['http', 'https'], true)) {
-                $parsed = parse_url($url);
-                $host = $parsed['host'] ?? null;
-
-                if ($host !== null) {
-                    // Check denied domains
-                    if ($this->isDomainDenied($host)) {
-                        return false;
-                    }
-
-                    // Check allowed domains if set
-                    if ($this->allowedDomains !== null && !$this->isDomainAllowed($host)) {
-                        return false;
-                    }
-
-                    // Check external policy
-                    if (!$this->allowExternal) {
-                        // If we have a base host, compare
-                        if ($baseHost !== null && !$this->isSameHost($host, $baseHost)) {
-                            return false;
-                        }
-                        // If no base host, assume all absolute URLs are external
-                        if ($baseHost === null) {
-                            return false;
-                        }
-                    }
-                }
-            }
+        $scheme = strtolower($match[1]);
+        if (in_array($scheme, $this->deniedSchemes, true)) {
+            return false;
+        }
+        if ($this->allowedSchemes !== null && !in_array($scheme, $this->allowedSchemes, true)) {
+            return false;
         }
 
-        return true;
+        // mailto: and tel: are considered internal for simplicity
+        if (in_array($scheme, ['mailto', 'tel'], true)) {
+            return true;
+        }
+
+        $host = UrlSafety::host($url);
+        if ($host !== null) {
+            return $this->isHostAllowed($host, $baseHost);
+        }
+
+        // Such a URL (`sms:123`) has no host to check, so a policy about hosts needs its scheme listed.
+        return $this->allowedSchemes !== null || ($this->allowExternal && $this->allowedDomains === null);
     }
 
     protected function isProtocolRelativeUrlAllowed(string $url, ?string $baseHost): bool
     {
-        if ($this->allowedSchemes !== null) {
-            $allowedSchemes = array_map('strtolower', $this->allowedSchemes);
-            if (
-                !in_array('http', $allowedSchemes, true)
-                && !in_array('https', $allowedSchemes, true)
-            ) {
-                return false;
-            }
-        }
-
-        $parsed = parse_url('https:' . $url);
-        $host = $parsed['host'] ?? null;
-
-        if ($host === null) {
+        if (
+            $this->allowedSchemes !== null
+            && !in_array('http', $this->allowedSchemes, true)
+            && !in_array('https', $this->allowedSchemes, true)
+        ) {
             return false;
         }
 
+        $host = UrlSafety::host($url) ?? '';
+
+        return $host !== '' && $this->isHostAllowed($host, $baseHost);
+    }
+
+    private function isHostAllowed(string $host, ?string $baseHost): bool
+    {
         if ($this->isDomainDenied($host)) {
             return false;
         }
-
         if ($this->allowedDomains !== null && !$this->isDomainAllowed($host)) {
             return false;
         }
 
-        if (!$this->allowExternal) {
-            if ($baseHost !== null && !$this->isSameHost($host, $baseHost)) {
-                return false;
-            }
-
-            if ($baseHost === null) {
-                return false;
-            }
-        }
-
-        return true;
+        // Without a base host every absolute URL is external.
+        return $this->allowExternal || ($baseHost !== null && $this->isSameHost($host, $baseHost));
     }
 
     protected function isDomainDenied(string $host): bool
     {
-        $host = strtolower($host);
+        $host = UrlSafety::normalizeHost($host);
         foreach ($this->deniedDomains as $denied) {
-            if ($host === strtolower($denied) || str_ends_with($host, '.' . strtolower($denied))) {
+            $denied = UrlSafety::normalizeHost($denied);
+            if ($host === $denied || str_ends_with($host, '.' . $denied)) {
                 return true;
             }
         }
@@ -338,9 +291,10 @@ class LinkPolicy
             return true;
         }
 
-        $host = strtolower($host);
+        $host = UrlSafety::normalizeHost($host);
         foreach ($this->allowedDomains as $allowed) {
-            if ($host === strtolower($allowed) || str_ends_with($host, '.' . strtolower($allowed))) {
+            $allowed = UrlSafety::normalizeHost($allowed);
+            if ($host === $allowed || str_ends_with($host, '.' . $allowed)) {
                 return true;
             }
         }
@@ -350,6 +304,6 @@ class LinkPolicy
 
     protected function isSameHost(string $host1, string $host2): bool
     {
-        return strtolower($host1) === strtolower($host2);
+        return UrlSafety::normalizeHost($host1) === UrlSafety::normalizeHost($host2);
     }
 }

@@ -10,6 +10,7 @@ use Djot\Extension\ExternalLinksExtension;
 use Djot\Extension\HeadingPermalinksExtension;
 use Djot\Extension\HeadingReferenceExtension;
 use Djot\Extension\MentionsExtension;
+use Djot\Extension\SemanticSpanExtension;
 use Djot\Extension\TableOfContentsExtension;
 use PHPUnit\Framework\TestCase;
 
@@ -393,5 +394,24 @@ DJOT;
 
         // External link should have nofollow
         $this->assertStringContainsString('nofollow', $html);
+    }
+
+    public function testRenderingADocumentTwiceGivesTheSameOutput(): void
+    {
+        $toc = new TableOfContentsExtension(position: 'top');
+        $converter = new DjotConverter();
+        $converter->getHtmlRenderer()->setRoundTripMode(true);
+        $converter->addExtension(new HeadingPermalinksExtension());
+        $converter->addExtension($toc);
+        $converter->addExtension(new SemanticSpanExtension());
+
+        $document = $converter->parse("# A\n\n[Ctrl]{kbd .x} [A]{dfn=t}\n\n# A");
+        $html = $converter->render($document);
+
+        $this->assertStringContainsString('<span class="x"><kbd>Ctrl</kbd></span> <dfn title="t">A</dfn>', $html);
+        $this->assertSame($html, $converter->render($document));
+        $this->assertSame($html, $converter->convert("# A\n\n[Ctrl]{kbd .x} [A]{dfn=t}\n\n# A"));
+        $this->assertSame([], $document->getChildren()[0]->getAttributes());
+        $this->assertCount(1, $document->getChildren()[0]->getChildren());
     }
 }

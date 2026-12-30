@@ -7,6 +7,7 @@ namespace Djot\Extension;
 use Djot\DjotConverter;
 use Djot\Node\Inline\Link;
 use Djot\Node\Inline\Text;
+use Djot\Parser\InlineParser;
 
 /**
  * Auto-links bare URLs in text
@@ -53,7 +54,10 @@ class AutolinkExtension implements ExtensionInterface
 
         $inlineParser->addInlinePattern(
             $pattern,
-            function (string $match, array $_groups): Link {
+            function (string $match, array $_groups, InlineParser $parser): Link|Text {
+                if ($parser->isInsideLink()) {
+                    return new Text($match);
+                }
                 $url = $match;
 
                 $link = new Link($url);
@@ -70,7 +74,10 @@ class AutolinkExtension implements ExtensionInterface
 
             $inlineParser->addInlinePattern(
                 $emailPattern,
-                function (string $match, array $_groups): Link {
+                function (string $match, array $_groups, InlineParser $parser): Link|Text {
+                    if ($parser->isInsideLink()) {
+                        return new Text($match);
+                    }
                     $link = new Link($match);
                     // Display without mailto: prefix
                     $display = substr($match, 7);
@@ -85,7 +92,10 @@ class AutolinkExtension implements ExtensionInterface
 
             $inlineParser->addInlinePattern(
                 $bareEmailPattern,
-                function (string $match, array $_groups): Link {
+                function (string $match, array $_groups, InlineParser $parser): Link|Text {
+                    if ($parser->isInsideLink()) {
+                        return new Text($match);
+                    }
                     $link = new Link('mailto:' . $match);
                     $link->appendChild(new Text($match));
 

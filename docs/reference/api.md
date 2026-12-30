@@ -42,9 +42,9 @@ public function __construct(
 - `$softBreakMode`: Override how soft breaks are rendered. When `null`, uses the renderer's default (newline for HTML).
 - `$roundTripMode`: When `true`, adds round-trip metadata for Djot→HTML→Djot workflows (HTML renderer only).
 - `$parser`: Optional pre-configured parser. When provided, inline parser constructor flags such as `warnings`, `strict`, `significantNewlines` (deprecated), `nestedBlocksInLists`, `blocksInterruptParagraphs`, and `nestedListsWithoutBlankLine` are ignored.
-- `$renderer`: Optional pre-configured renderer. When provided, inline renderer constructor flags such as `xhtml`, `safeMode`, `softBreakMode`, `roundTripMode`, and `sections` are ignored.
-- `$nestedBlocksInLists`: **Deprecated.** When `true`, indentation alone introduces nested blocks of **any** type inside list items without a blank line (broad, eager - no lone-marker lookahead), while top-level paragraph interruption stays spec-compliant (see [Nested Blocks in Lists Mode](/guide/parser-options#nested-blocks-in-lists-mode)). Prefer `$blocksInterruptParagraphs` + `$nestedListsWithoutBlankLine`. No longer implied by `$significantNewlines`.
-- `$blocksInterruptParagraphs`: When `true`, top-level block elements (lists, blockquotes, headings, tables, thematic breaks, and code/div/comment fences) can interrupt a paragraph without a preceding blank line. It **also** interrupts a list item's lead paragraph, so an indented non-list block nests inside the item without a blank line, using the **same** lone-marker lookahead as the top level: unambiguous openers (`#`, fenced code, `:::`, `---`) and real multi-line blocks nest, while a single ambiguous marker line (`>`, `|`) stays literal. It does not nest sublists (see [Block Interrupts Paragraphs Mode](/guide/parser-options#block-interrupts-paragraphs-mode)). Implied by `$significantNewlines`.
+- `$renderer`: Optional pre-configured renderer. When provided, inline renderer constructor flags such as `xhtml`, `softBreakMode`, `roundTripMode`, and `sections` are ignored. `$safeMode` applies to a given `HtmlRenderer` or `MarkdownRenderer`.
+- `$nestedBlocksInLists`: **Deprecated.** When `true`, indentation alone introduces nested blocks of **any** type inside list items without a blank line (also an empty marker or a list that starts with `2.`), while top-level paragraph interruption stays spec-compliant (see [Nested Blocks in Lists Mode](/guide/parser-options#nested-blocks-in-lists-mode)). Prefer `$blocksInterruptParagraphs` + `$nestedListsWithoutBlankLine`. No longer implied by `$significantNewlines`.
+- `$blocksInterruptParagraphs`: When `true`, top-level block elements (lists, blockquotes, headings, tables, thematic breaks, and code/div/comment fences) can interrupt a paragraph without a preceding blank line. It **also** interrupts a list item's lead paragraph, so an indented block, a sublist included, nests inside the item without a blank line. One line is enough. An empty list marker, a `|` that forms no table row and a list number other than 1 stay text (see [Block Interrupts Paragraphs Mode](/guide/parser-options#block-interrupts-paragraphs-mode)). Implied by `$significantNewlines`.
 - `$nestedListsWithoutBlankLine`: When `true`, a sublist nests inside a list item without a blank line. Only sublists nest; non-list blocks under the item stay literal and top-level paragraph interruption is unaffected (see [Nested Lists Without Blank Line Mode](/guide/parser-options#nested-lists-without-blank-line-mode)). Implied by `$significantNewlines`.
 - `$sourceLines`: When `true`, block elements, nested blocks, list items, and definition terms/descriptions are stamped with a `data-source-line` attribute holding the **1-based** source line where the block started. Off by default, so normal output is unchanged. Intended for editor live-preview scroll-sync (map a rendered block back to the source textarea). Ignored when a pre-configured `$parser` is supplied (pass `new BlockParser(trackSourceLines: true)` instead). See [Source-line tracking](#source-line-tracking).
 - `$sections`: When `true` (default), document-level headings are wrapped in `<section>` elements and the heading id is placed on the section. When `false`, no heading section wrapper is emitted and the heading keeps its id inline. HTML renderer only; the footnote endnotes section is unaffected. CLI: `--no-sections`.
@@ -99,7 +99,7 @@ public static function withBlocksInterruptParagraphs(
 ): self
 ```
 
-Creates a converter that allows top-level block elements (lists, blockquotes, headings, tables, thematic breaks, and code/div/comment fences) to interrupt a paragraph without a preceding blank line, and nests indented non-list blocks inside list items without a blank line. Sublist nesting stays spec-compliant. See [Block Interrupts Paragraphs Mode](/guide/parser-options#block-interrupts-paragraphs-mode).
+Creates a converter that allows top-level block elements (lists, blockquotes, headings, tables, thematic breaks, and code/div/comment fences) to interrupt a paragraph without a preceding blank line, and nests indented blocks, sublists included, inside list items without a blank line. See [Block Interrupts Paragraphs Mode](/guide/parser-options#block-interrupts-paragraphs-mode).
 
 #### withNestedListsWithoutBlankLine()
 
@@ -283,7 +283,7 @@ Clears any collected warnings.
 public function setSafeMode(bool|SafeMode|null $safeMode): self
 ```
 
-Enable, disable, or configure safe mode after construction. Pass `true` for defaults, a `SafeMode` instance for custom configuration, or `null`/`false` to disable.
+Enable, disable, or configure safe mode after construction. Pass `true` for defaults, a `SafeMode` instance for custom configuration, or `null`/`false` to disable. It works with `HtmlRenderer` and `MarkdownRenderer`; other renderers have no safe mode.
 
 ## Safe Mode
 
@@ -711,6 +711,10 @@ $inlineParser = $converter->getParser()->getInlineParser();
 
 // Register @mention pattern
 $inlineParser->addInlinePattern('/@([a-zA-Z0-9_]+)/', function ($match, $groups, $p) {
+    // HTML links cannot nest: `[ask @bob](url)` keeps the name as text.
+    if ($p->isInsideLink()) {
+        return new Text($match);
+    }
     $link = new Link('https://example.com/users/' . $groups[1]);
     $link->appendChild(new Text('@' . $groups[1]));
     return $link;
@@ -886,7 +890,7 @@ $markdown = $renderer->render($document);
 | Spans | Content only (no wrapper) |
 | Definition lists | Bold term + `: description` |
 | Line blocks | Hard breaks (`  \n`) |
-| Raw HTML | Passed through |
+| Raw HTML | Passed through; with safe mode shown as code, or removed in strict mode |
 | Comments | Stripped |
 
 **Behavior:**
@@ -1166,7 +1170,7 @@ This matrix shows which features are supported by each renderer.
 | Thematic Break | ✓ | ✓ (dashes) | ✓ | ✓ |
 | Footnotes | ✓ | ✓ (numbered) | ✓ (GFM) | ✓ |
 | Figure/Caption | ✓ | – | – | ✓ |
-| Raw HTML | ✓ / escaped | – | ✓ | – |
+| Raw HTML | ✓ / escaped | – | ✓ / code | – |
 | Comments | – (stripped) | – | – | – |
 
 ### Inline Elements
@@ -1190,7 +1194,7 @@ This matrix shows which features are supported by each renderer.
 | Footnote Refs | ✓ | ✓ (`[n]`) | ✓ (`[^n]`) | ✓ |
 | Soft Break | ✓ (configurable) | ✓ | ✓ | ✓ |
 | Hard Break | ✓ (`<br>`) | ✓ (newline) | ✓ (`  \n`) | ✓ |
-| Raw HTML | ✓ / escaped | – | ✓ | – |
+| Raw HTML | ✓ / escaped | – | ✓ / code | – |
 
 ### Legend
 

@@ -5,11 +5,16 @@ declare(strict_types=1);
 namespace Djot\Extension;
 
 use Closure;
+use Djot\Converter\HtmlToDjot;
 use Djot\DjotConverter;
 use Djot\Event\RenderEvent;
 use Djot\Node\Block\CodeBlock;
 use Djot\Node\Block\Div;
+use Djot\Node\Node;
+use Djot\Parser\Utility\AttributeParser;
 use Djot\Renderer\HtmlRenderer;
+use Djot\Util\DivFence;
+use Djot\Util\DivSource;
 use Djot\Util\StringUtil;
 
 /**
@@ -76,6 +81,8 @@ use Djot\Util\StringUtil;
  */
 class CodeGroupExtension implements ResettableExtensionInterface
 {
+    use FilteredAttributesTrait;
+
     /**
      * Counter for generating unique group IDs
      */
@@ -216,6 +223,7 @@ class CodeGroupExtension implements ResettableExtensionInterface
      */
     protected function renderCodeGroup(Div $wrapper, array $codeBlocks, HtmlRenderer $renderer): string
     {
+        $this->attributeRenderer = $renderer;
         $this->groupCounter++;
         $tracker = $renderer->getHeadingIdTracker();
         $groupId = $tracker->uniqueId($this->idPrefix . '-' . $this->groupCounter);
@@ -223,13 +231,27 @@ class CodeGroupExtension implements ResettableExtensionInterface
         // Build wrapper attributes
         $attrs = $this->buildWrapperAttributes($wrapper);
 
-        // Add data-djot-src for round-trip support
+        // Before the content is rendered, so that nothing a listener adds gets in.
         if ($renderer->isRoundTripMode()) {
-            $djotSrc = $wrapper->getSource() ?? $this->reconstructDjotSource($wrapper, $codeBlocks);
+            $djotSrc = DivSource::exact($wrapper, $renderer) ?? $this->reconstructDjotSource($wrapper, $codeBlocks, $renderer);
             $attrs .= ' data-djot-src="' . StringUtil::escapeHtml($djotSrc) . '"';
         }
 
-        $html = '<div' . $attrs . ">\n";
+        $loose = ['', ''];
+        $slot = 0;
+        foreach ($wrapper->getChildren() as $child) {
+            if ($child instanceof CodeBlock) {
+                $slot = 1;
+            } elseif (!$this->isLeftoverCloser($child)) {
+                $loose[$slot] .= $renderer->renderNodeFragment($child);
+            }
+        }
+        // The documented CSS counts the `div` elements to find a panel, so none may stand above the panels.
+        if (str_contains($loose[0], '<div')) {
+            $loose[0] = "<section>\n" . $loose[0] . "</section>\n";
+        }
+
+        $html = '<div' . $attrs . ">\n" . $loose[0];
 
         // Render all radio inputs and labels first
         foreach ($codeBlocks as $index => $item) {
@@ -254,9 +276,19 @@ class CodeGroupExtension implements ResettableExtensionInterface
             $html .= "</div>\n";
         }
 
-        $html .= "</div>\n";
+        $html .= $loose[1] . "</div>\n";
 
         return $html;
+    }
+
+    /**
+     * A second `:::` after a closed div opens an empty one, which holds nothing to keep.
+     */
+    private function isLeftoverCloser(Node $node): bool
+    {
+        return $node instanceof Div
+            && $node->getChildren() === []
+            && array_diff_key($node->getAttributes(), ['data-source-line' => true]) === [];
     }
 
     /**
@@ -289,15 +321,27 @@ class CodeGroupExtension implements ResettableExtensionInterface
      *
      * @param \Djot\Node\Block\Div $wrapper
      * @param array<array{block: \Djot\Node\Block\CodeBlock, language: string|null, label: string, selected: bool}> $codeBlocks
+     * @param \Djot\Renderer\HtmlRenderer $renderer
      */
-    protected function reconstructDjotSource(Div $wrapper, array $codeBlocks): string
+    protected function reconstructDjotSource(Div $wrapper, array $codeBlocks, HtmlRenderer $renderer): string
     {
-        $djot = $this->renderDjotAttributeBlock($wrapper, skipClasses: ['code-group']);
-        $djot .= "::: code-group\n";
+        $djot = '';
+        $outerFence = ':::';
+        $divSource = $renderer->getDivSource();
+        $wrapper = $divSource->detach($wrapper, $renderer);
+        $renderer = $divSource->renderer($renderer);
+        foreach ($wrapper->getChildren() as $block) {
+            if ($this->isLeftoverCloser($block)) {
+                continue;
+            }
+            if (!$block instanceof CodeBlock) {
+                $loose = rtrim((new HtmlToDjot(trustedRoundTrip: true))->convert($renderer->renderNodeFragment($block)), "\n");
+                $djot .= $loose === '' ? '' : $loose . "\n\n";
+                $outerFence = DivFence::around($loose, strlen($outerFence));
 
-        foreach ($codeBlocks as $item) {
-            /** @var \Djot\Node\Block\CodeBlock $block */
-            $block = $item['block'];
+                continue;
+            }
+
             $langHint = $block->getLanguage() ?? '';
 
             $content = $block->getContent();
@@ -319,10 +363,8 @@ class CodeGroupExtension implements ResettableExtensionInterface
         }
 
         // Remove trailing blank line
-        $djot = rtrim($djot) . "\n";
-        $djot .= ":::\n";
-
-        return $djot;
+        return $this->renderDjotAttributeBlock($wrapper, skipClasses: ['code-group'])
+            . $outerFence . " code-group\n" . rtrim($djot) . "\n" . $outerFence . "\n";
     }
 
     /**
@@ -332,20 +374,9 @@ class CodeGroupExtension implements ResettableExtensionInterface
      */
     protected function renderDjotAttributeBlock(Div|CodeBlock $node, array $skipAttrs = [], array $skipClasses = []): string
     {
-        $parts = [];
-
-        $id = $node->getAttribute('id');
-        if ($id !== null && $id !== '' && !in_array('id', $skipAttrs, true)) {
-            $parts[] = '#' . $id;
-        }
-
-        if (!in_array('class', $skipAttrs, true)) {
-            foreach ($node->getClassList() as $class) {
-                if (!in_array($class, $skipClasses, true)) {
-                    $parts[] = '.' . $class;
-                }
-            }
-        }
+        $id = in_array('id', $skipAttrs, true) ? '' : (string)$node->getAttribute('id');
+        $classes = in_array('class', $skipAttrs, true) ? [] : array_values(array_diff($node->getClassList(), $skipClasses));
+        $parts = AttributeParser::identityParts($id, $classes);
 
         foreach ($node->getAttributes() as $name => $value) {
             if ($name === 'id' || $name === 'class' || in_array($name, $skipAttrs, true)) {
@@ -361,12 +392,12 @@ class CodeGroupExtension implements ResettableExtensionInterface
             return '';
         }
 
-        return '{' . implode(' ', $parts) . "}\n";
+        return AttributeParser::wrap(implode(' ', $parts)) . "\n";
     }
 
     protected function quoteDjotAttributeValue(string $value): string
     {
-        if ($value !== '' && preg_match('/^[A-Za-z0-9._:-]+$/', $value) === 1) {
+        if ($value !== '' && preg_match('/^[A-Za-z0-9_:-]+$/D', $value) === 1) {
             return $value;
         }
 
@@ -381,7 +412,7 @@ class CodeGroupExtension implements ResettableExtensionInterface
         $classes = [$this->wrapperClass];
 
         // Add any additional classes from the original div (except 'code-group')
-        foreach ($wrapper->getClassList() as $class) {
+        foreach ($this->filteredClassList($wrapper) as $class) {
             if ($class !== 'code-group' && !in_array($class, $classes, true)) {
                 $classes[] = $class;
             }
@@ -389,14 +420,6 @@ class CodeGroupExtension implements ResettableExtensionInterface
 
         $attrs = ' class="' . StringUtil::escapeHtml(implode(' ', $classes)) . '"';
 
-        // Copy other attributes (except class)
-        foreach ($wrapper->getAttributes() as $name => $value) {
-            if ($name === 'class') {
-                continue;
-            }
-            $attrs .= ' ' . StringUtil::escapeHtml((string)$name) . '="' . StringUtil::escapeHtml((string)$value) . '"';
-        }
-
-        return $attrs;
+        return $attrs . $this->filteredAttributes($wrapper, ['class']);
     }
 }

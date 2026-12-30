@@ -70,9 +70,26 @@ class FigureGroupExtension implements BeforeRenderExtensionInterface
 
     public function beforeRender(Document $document): Document
     {
+        if (!$this->hasGroup($document)) {
+            return $document;
+        }
+
+        // A copy, so that a second render of the document starts from the same tree.
+        $document = clone $document;
         $this->transformChildren($document);
 
         return $document;
+    }
+
+    private function hasGroup(Node $node): bool
+    {
+        foreach ($node->getChildren() as $child) {
+            if (($child instanceof Div && $child->hasClass($this->triggerClass)) || $this->hasGroup($child)) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     protected function transformChildren(Node $container): void

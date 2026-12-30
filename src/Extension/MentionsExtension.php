@@ -72,7 +72,8 @@ class MentionsExtension implements BeforeRenderExtensionInterface
 
         // Register @username pattern
         $inlineParser->addInlinePattern(
-            '/@([a-zA-Z0-9_-]+)/',
+            // Not inside an e-mail address.
+            '/(?<![A-Za-z0-9_])@([a-zA-Z0-9_-]+)/',
             function (string $match, array $groups) use ($urlTemplate): Link {
                 $username = $groups[1];
                 $url = $this->resolver === null
@@ -151,7 +152,7 @@ class MentionsExtension implements BeforeRenderExtensionInterface
                 }
             }
         }
-        foreach ($node->getChildren() as $child) {
+        foreach ($node->getNestedNodes() as $child) {
             $this->resolveMentions($child, $insideLink || $node instanceof Link);
         }
     }

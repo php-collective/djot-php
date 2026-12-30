@@ -1571,6 +1571,8 @@ text, `[ref]: /url` continues the paragraph and does not define a reference.
 With `blocksInterruptParagraphs` enabled, an interrupting block such as a thematic
 break establishes a boundary for the following reference definition.
 
+Many references to one very long definition reach a [limit](./safe-mode#output-limits).
+
 **Input:**
 ```djot
 [Link text][ref]

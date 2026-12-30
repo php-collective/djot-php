@@ -155,6 +155,10 @@ $converter = new HtmlToDjot();
 $djot = $converter->convert($html);
 ```
 
+By default, text and attributes of the HTML never become raw HTML or attributes in the Djot. Round-trip attributes with values that Djot syntax cannot hold as plain text are read as ordinary HTML. For HTML that djot-php rendered from a document you trust, `new HtmlToDjot(trustedRoundTrip: true)` takes them as they are, including raw HTML and the source of code blocks, tabs and diagrams.
+
+The converter is no sanitizer. Render the result with [safe mode](./safe-mode) if you do not trust the HTML.
+
 **Conversion Table:**
 
 | HTML | Djot Output |
@@ -321,6 +325,19 @@ The following extensions support round-trip via the `data-djot-src` attribute:
 - `CodeGroupExtension` - Code groups with tabs
 - `TabsExtension` - Generic tabs containers
 - `MermaidExtension` - Mermaid diagrams
+
+The source of tabs is always written from the document, so it follows edits, transforms and filters. It holds nothing that safe mode or the profile removed, and nothing that listeners add during that render, such as permalinks. References become inline links. Comments, unused definitions and the exact text of raw HTML are not kept.
+
+A code group stores its original lines, so an edit of its nodes does not show up there. Its source is written from the document, with the same limits as for tabs:
+
+- in safe mode
+- when the profile has a link policy or changed anything in the document
+- when the group uses a reference, footnote or abbreviation that is undefined or defined outside the group
+- when the group has a URL with a dangerous scheme such as `javascript:`
+- after `DjotConverter::transform()`
+- when the closing fence is missing
+
+A tab label keeps code, emphasis, strong and links without special characters in the URL. Everything else in the label becomes plain text.
 
 The following extensions support round-trip via specific data attributes:
 - `HeadingReferenceExtension` - Wikilinks `[[Heading]]`

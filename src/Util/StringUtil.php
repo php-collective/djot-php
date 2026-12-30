@@ -59,7 +59,7 @@ final class StringUtil
      */
     public static function escapeHtml(string $value): string
     {
-        $escaped = htmlspecialchars($value, ENT_COMPAT | ENT_HTML5, 'UTF-8');
+        $escaped = htmlspecialchars($value, ENT_COMPAT | ENT_SUBSTITUTE | ENT_HTML5, 'UTF-8');
 
         return str_replace(self::NBSP_PLACEHOLDER, '&nbsp;', $escaped);
     }
@@ -85,6 +85,22 @@ final class StringUtil
     }
 
     /**
+     * Replace invalid UTF-8 sequences with U+FFFD.
+     */
+    public static function scrubInvalidUtf8(string $text): string
+    {
+        if (preg_match('//u', $text) === 1) {
+            return $text;
+        }
+
+        // ENT_SUBSTITUTE does it without needing mbstring.
+        return htmlspecialchars_decode(
+            htmlspecialchars($text, ENT_NOQUOTES | ENT_SUBSTITUTE, 'UTF-8'),
+            ENT_NOQUOTES,
+        );
+    }
+
+    /**
      * Remove terminal control characters from document text.
      *
      * Strips C0 controls except tab and newline, DEL, and C1 controls
@@ -94,13 +110,7 @@ final class StringUtil
      */
     public static function stripControlCharacters(string $text): string
     {
-        if (preg_match('//u', $text) !== 1) {
-            // ENT_SUBSTITUTE turns invalid sequences into U+FFFD without needing mbstring.
-            $text = htmlspecialchars_decode(
-                htmlspecialchars($text, ENT_NOQUOTES | ENT_SUBSTITUTE, 'UTF-8'),
-                ENT_NOQUOTES,
-            );
-        }
+        $text = self::scrubInvalidUtf8($text);
 
         return preg_replace('/[\x00-\x08\x0B-\x1F\x7F]|\xC2[\x80-\x9F]/', '', $text) ?? $text;
     }

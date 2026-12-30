@@ -3967,4 +3967,29 @@ DJOT;
         $result = $converter->setSafeMode(true);
         $this->assertSame($converter, $result);
     }
+
+    public function testInvalidUtf8KeepsTheText(): void
+    {
+        $html = $this->converter->convert("# h \xE9x\n\ncaf\xE9 text `c\xE9d` [l\xE9](u\xE9) ![i\xE9](s\xE9){k=\"v\xE9\"}\n\n```\na\xE9\n```");
+
+        $this->assertSame(
+            "<section id=\"h-\u{FFFD}x\">\n<h1>h \u{FFFD}x</h1>\n<p>caf\u{FFFD} text <code>c\u{FFFD}d</code> <a href=\"u\u{FFFD}\">l\u{FFFD}</a> "
+            . "<img alt=\"i\u{FFFD}\" src=\"s\u{FFFD}\" k=\"v\u{FFFD}\"></p>\n<pre><code>a\u{FFFD}\n</code></pre>\n</section>\n",
+            $html,
+        );
+    }
+
+    public function testExplicitIdWithInvalidUtf8IsReservedAsWritten(): void
+    {
+        $converter = new DjotConverter(warnings: true);
+        $html = $converter->convert("{#a\xE9}\np\n\n# a\u{FFFD}\n\n[a\u{FFFD}][] [x](#a\xE9)");
+
+        $this->assertStringContainsString("<p id=\"a\u{FFFD}\">", $html);
+        $this->assertStringContainsString("<section id=\"a\u{FFFD}-1\">", $html);
+        $this->assertStringContainsString("<a href=\"#a\u{FFFD}-1\">a\u{FFFD}</a>", $html);
+        $this->assertSame([], $converter->getWarnings());
+
+        $converter->convert("# a\xE9\n\n[x](#a\xE9)");
+        $this->assertSame([], $converter->getWarnings());
+    }
 }

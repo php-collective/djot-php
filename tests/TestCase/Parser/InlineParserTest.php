@@ -16,6 +16,7 @@ use Djot\Node\Inline\Image;
 use Djot\Node\Inline\Insert;
 use Djot\Node\Inline\Link;
 use Djot\Node\Inline\Math;
+use Djot\Node\Inline\RawInline;
 use Djot\Node\Inline\SoftBreak;
 use Djot\Node\Inline\Span;
 use Djot\Node\Inline\Strong;
@@ -954,5 +955,17 @@ class InlineParserTest extends TestCase
         $em = $this->getFirstChild($para);
         $this->assertInstanceOf(Emphasis::class, $em);
         $this->assertEmpty($em->getAttributes());
+    }
+
+    public function testHighlightAroundRawInline(): void
+    {
+        foreach (['{=a `b`{=html} c=}', '{=a `b`{=html}=}'] as $djot) {
+            $paragraph = new Paragraph();
+            $this->parser->parse($paragraph, $djot);
+
+            $this->assertCount(1, $paragraph->getChildren(), $djot);
+            $this->assertInstanceOf(Highlight::class, $paragraph->getChildren()[0]);
+            $this->assertInstanceOf(RawInline::class, $paragraph->getChildren()[0]->getChildren()[1]);
+        }
     }
 }

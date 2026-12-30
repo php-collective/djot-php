@@ -8,6 +8,7 @@ use Djot\Exception\ProfileViolationException;
 use Djot\LinkPolicy;
 use Djot\Node\Block\BlockNode;
 use Djot\Node\Block\BlockQuote;
+use Djot\Node\Block\Caption;
 use Djot\Node\Block\CodeBlock;
 use Djot\Node\Block\Comment;
 use Djot\Node\Block\DefinitionDescription;
@@ -31,8 +32,10 @@ use Djot\Node\Inline\Link;
 use Djot\Node\Inline\Symbol;
 use Djot\Node\Inline\Text;
 use Djot\Node\Node;
+use Djot\NodeType;
 use Djot\Profile;
 use Djot\ProfileViolation;
+use Djot\Util\DivSource;
 
 /**
  * Filters a document AST according to a Profile
@@ -63,8 +66,22 @@ class ProfileFilter
     public function filter(Document $doc, Profile $profile): Document
     {
         $this->violations = [];
+        if ($profile->getDisallowedAction() === Profile::ACTION_ERROR) {
+            // Throws on a copy, so the caller keeps an unchanged document.
+            $this->filterChildren(clone $doc, $profile, 0);
+        }
         $this->filterChildren($doc, $profile, 0);
         $this->cleanupEmptyContainers($doc);
+        // A link policy does not see the URLs of unused definitions.
+        $changed = $this->violations !== [] || $profile->getLinkPolicy() !== null;
+        if (!$profile->isTypeAllowed(NodeType::ABBREVIATION)) {
+            $changed = $changed || $doc->getAbbreviations() !== [];
+            $doc->setAbbreviations([]);
+        }
+        if ($changed) {
+            // A definition in the lines of a div belongs to the document, so any source may hold what was filtered.
+            DivSource::forget($doc);
+        }
 
         return $doc;
     }
@@ -84,10 +101,13 @@ class ProfileFilter
 
     protected function filterChildren(Node $parent, Profile $profile, int $depth): void
     {
-        // Get a copy of children since we may modify during iteration
-        $children = $parent->getChildren();
+        // Each child is the last one while it is handled, so replacing or removing it needs no search.
+        $children = array_values($parent->getChildren());
+        $parent->removeChildren($children);
 
         foreach ($children as $child) {
+            $parent->appendChild($child);
+
             // Check nesting depth
             $maxNesting = $profile->getMaxNesting();
             if ($maxNesting > 0 && $depth > $maxNesting) {
@@ -115,6 +135,33 @@ class ProfileFilter
 
             // Recursively filter children
             $this->filterChildren($child, $profile, $depth + 1);
+
+            if ($child instanceof Table && $child->getCaption() !== null) {
+                $this->filterTableCaption($child, $child->getCaption(), $profile, $depth + 1);
+            }
+        }
+    }
+
+    /**
+     * A caption the profile turns into text stays the caption of its table, without markup.
+     */
+    private function filterTableCaption(Table $table, Caption $caption, Profile $profile, int $depth): void
+    {
+        $holder = new Document();
+        $holder->appendChild($caption);
+        $this->filterChildren($holder, $profile, $depth);
+
+        $filtered = $holder->getChildren()[0] ?? null;
+        if ($filtered === null) {
+            $table->removeCaption();
+        } elseif ($filtered === $caption) {
+            $table->setCaption($caption);
+        } else {
+            $text = new Caption();
+            foreach ($filtered->getChildren() as $child) {
+                $text->appendChild($child);
+            }
+            $table->setCaption($text);
         }
     }
 
@@ -158,8 +205,7 @@ class ProfileFilter
             return;
         }
 
-        $existing = $node->getAttribute('rel');
-        $existingArray = $existing !== null ? explode(' ', (string)$existing) : [];
+        $existingArray = preg_split('/\s+/', $node->getFoldedAttribute('rel') ?? '', -1, PREG_SPLIT_NO_EMPTY) ?: [];
 
         foreach ($relAttrs as $rel) {
             if (!in_array($rel, $existingArray, true)) {
@@ -167,7 +213,7 @@ class ProfileFilter
             }
         }
 
-        $node->setAttribute('rel', implode(' ', $existingArray));
+        $node->setFoldedAttribute('rel', implode(' ', $existingArray));
     }
 
     protected function handleViolation(Node $node, Node $parent, Profile $profile, string $reason): void
@@ -251,16 +297,26 @@ class ProfileFilter
     protected function cleanupEmptyContainers(Node $parent): void
     {
         $children = $parent->getChildren();
+        $empty = [];
 
         foreach ($children as $child) {
             // Recursively clean up children first
             $this->cleanupEmptyContainers($child);
 
+            $caption = $child instanceof Table ? $child->getCaption() : null;
+            if ($child instanceof Table && $caption !== null) {
+                $this->cleanupEmptyContainers($caption);
+                if ($this->isEmptyContainer($caption)) {
+                    $child->removeCaption();
+                }
+            }
+
             // Check if this node is now empty and should be removed
             if ($this->isEmptyContainer($child)) {
-                $parent->removeChild($child);
+                $empty[] = $child;
             }
         }
+        $parent->removeChildren($empty);
     }
 
     /**
@@ -356,6 +412,9 @@ class ProfileFilter
                     }
                     $rows[] = implode(' | ', $cells);
                 }
+            }
+            if ($node->getCaption() !== null) {
+                $rows[] = $this->extractTextContent($node->getCaption());
             }
 
             return implode("\n", $rows);

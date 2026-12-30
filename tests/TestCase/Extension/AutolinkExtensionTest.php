@@ -156,4 +156,20 @@ class AutolinkExtensionTest extends TestCase
 
         $this->assertStringContainsString('href="https://example.com"', $html);
     }
+
+    public function testNoLinkInsideLinkText(): void
+    {
+        $converter = new DjotConverter();
+        $converter->addExtension(new AutolinkExtension());
+
+        $this->assertSame(
+            '<p><a href="https://a.b">https://a.b</a> <a href="mailto:foo@bar.com">mail foo@bar.com</a> '
+            . '<a href="u"><strong>mailto:a@b.co</strong></a> <a href="v">a@b.co</a> <a href="https://c.d">https://c.d</a></p>' . "\n",
+            $converter->convert("[https://a.b](https://a.b) [mail foo@bar.com](mailto:foo@bar.com) [*mailto:a@b.co*](u) [a@b.co][r] https://c.d\n\n[r]: v"),
+        );
+        $this->assertSame(
+            '<p><span class="x"><a href="https://a.b">https://a.b</a></span></p>' . "\n",
+            $converter->convert('[https://a.b]{.x}'),
+        );
+    }
 }
