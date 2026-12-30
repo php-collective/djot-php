@@ -74,7 +74,12 @@ class HtmlToDjot
      */
     protected array $codeBlocks = [];
 
-    private bool $holdsDivFence = false;
+    /**
+     * The longest div fence in a stored source, by its index in `$codeBlocks`.
+     *
+     * @var array<int, int>
+     */
+    private array $storedDivFences = [];
 
     protected string $codeBlockNonce = '';
 
@@ -171,7 +176,7 @@ class HtmlToDjot
         $this->referenceDefinitions = [];
         $this->footnoteDefinitions = [];
         $this->codeBlocks = [];
-        $this->holdsDivFence = false;
+        $this->storedDivFences = [];
         $this->codeBlockNonce = bin2hex(random_bytes(8));
         $this->abbreviationDefinitions = [];
         $this->abbreviationMap = [];
@@ -1098,8 +1103,15 @@ class HtmlToDjot
     protected function fencedDiv(string $attrs, string $name, string $content): string
     {
         // An attribute line-break marker turns into indentation later, so it counts as such here.
-        preg_match_all('/^[ \t]*(?:' . preg_quote($this->attributeLineBreakMarker(), '/') . '[ \t]*)?(:{3,})/m', $this->holdsDivFence ? $this->restoreCodeBlocks($content) : $content, $matches);
-        $fence = str_repeat(':', max([2, ...array_map('strlen', $matches[1])]) + 1);
+        preg_match_all('/^[ \t]*(?:' . preg_quote($this->attributeLineBreakMarker(), '/') . '[ \t]*)?(:{3,})/m', $content, $matches);
+        $lengths = array_map('strlen', $matches[1]);
+        if ($this->storedDivFences !== []) {
+            preg_match_all("/\x01{$this->codeBlockNonce}(\d+)\x01/", $content, $held);
+            foreach ($held[1] as $index) {
+                $lengths[] = $this->storedDivFences[(int)$index] ?? 0;
+            }
+        }
+        $fence = str_repeat(':', max([2, ...$lengths]) + 1);
         $output = $attrs . rtrim($fence . ' ' . $name) . "\n";
         if ($content !== '') {
             $output .= $content . "\n";
@@ -1699,7 +1711,12 @@ class HtmlToDjot
 
         $source = rtrim($node->getAttribute('data-djot-src'), "\n");
 
-        return $this->holdCodeBlock($source) . "\n\n";
+        $held = $this->holdCodeBlock($source);
+        if ($tagName !== 'pre' && preg_match_all('/^[ \t]*(:{3,})/m', $source, $fences) > 0) {
+            $this->storedDivFences[count($this->codeBlocks) - 1] = max([0, ...array_map('strlen', $fences[1])]);
+        }
+
+        return $held . "\n\n";
     }
 
     protected function processLink(DOMElement $node): string
@@ -3357,6 +3374,7 @@ class HtmlToDjot
         $converter->preserveTextWhitespace = true;
         // Held code blocks go into this converter's store, restored with the rest.
         $converter->codeBlocks = &$this->codeBlocks;
+        $converter->storedDivFences = &$this->storedDivFences;
         $converter->codeBlockNonce = $this->codeBlockNonce;
 
         $doc = $this->loadHtml('<?xml encoding="UTF-8"><span>', $this->escapeTextareaMarkup($html), '</span>');
@@ -3731,7 +3749,6 @@ class HtmlToDjot
         $held = [];
         foreach ($parts as $part) {
             $this->codeBlocks[] = $part;
-            $this->holdsDivFence = $this->holdsDivFence || str_contains($part, ':::');
             $held[] = "\x01" . $this->codeBlockNonce . (count($this->codeBlocks) - 1) . "\x01";
         }
 

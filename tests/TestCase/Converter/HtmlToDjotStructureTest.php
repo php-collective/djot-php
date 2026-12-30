@@ -297,4 +297,14 @@ class HtmlToDjotStructureTest extends TestCase
             'alias of a 7-bit charset' => ["<meta charset=csISO2022JP><p>\x1B\$B\$\"\x1B(B</p>", "\u{3042}", "<p>\u{3042}</p>"],
         ];
     }
+
+    public function testColonsInCodeDoNotLengthenDivFences(): void
+    {
+        $html = str_repeat('<div class="a">', 3) . '<pre><code>:::::::</code></pre>' . str_repeat('</div>', 3);
+
+        $this->assertSame(
+            "::::: a\n:::: a\n::: a\n```\n:::::::\n```\n:::\n::::\n:::::\n",
+            (new HtmlToDjot())->convert($html),
+        );
+    }
 }
