@@ -226,6 +226,7 @@ class MarkdownToDjot
         $outerItemColumn = 0;
         // Pattern that ends a raw HTML block opened behind container markers
         $containerLiteralEnd = null;
+        $isQuotedLiteral = false;
         // An HTML block behind container markers, which ends at a blank line
         $containerHtmlBlock = false;
         $quoteParagraph = false;
@@ -365,6 +366,7 @@ class MarkdownToDjot
                 $inParagraph = false;
                 $inHtmlBlock = false;
                 $containerHtmlBlock = false;
+                $containerLiteralEnd = $isQuotedLiteral ? null : $containerLiteralEnd;
 
                 continue;
             }
@@ -417,6 +419,10 @@ class MarkdownToDjot
 
             // Raw HTML behind container markers stays as it is, see literalBlockEnd().
             $isContainerLine = $inList || $isBlockquote;
+            if ($isQuotedLiteral && !$isBlockquote) {
+                $containerLiteralEnd = null;
+                $containerHtmlBlock = false;
+            }
             if ($containerLiteralEnd !== null) {
                 $containerLiteralEnd = preg_match($containerLiteralEnd, $line) === 1 ? null : $containerLiteralEnd;
                 $isContainerLiteral = true;
@@ -430,6 +436,7 @@ class MarkdownToDjot
                 if ($containerLiteralEnd !== null && preg_match($containerLiteralEnd, substr($stripped, 1)) === 1) {
                     $containerLiteralEnd = null;
                 }
+                $isQuotedLiteral = $isBlockquote;
                 $containerHtmlBlock = $stripped !== '' && $this->startsHtmlBlock($stripped);
                 $isContainerLiteral = $containerLiteralEnd !== null || $containerHtmlBlock;
             }
@@ -583,14 +590,19 @@ class MarkdownToDjot
             }
 
             // Convert inline formatting
+            $itemColumn = $inList && $itemColumns !== [] && $prevLineType === 'blank' && ctype_space($line[0]) ? end($itemColumns) : null;
+            $isItemText = $itemColumn !== null && $lineColumn >= $itemColumn && $lineColumn < $itemColumn + 4 && !$isList && !$isBlockquote;
             $mayBeCode = $isLiteral || $inHtmlBlock || (
-                $this->mayBeIndentedCode($line) && !$wasDefinition && !($wasText && $this->continuesParagraph($line, $lines[$i - 1]))
+                $this->mayBeIndentedCode($line) && !$isItemText && !$wasDefinition && !($wasText && $this->continuesParagraph($line, $lines[$i - 1]))
             );
             $afterText = !$mayBeCode && !$isContainerLiteral;
-            $definitionLine = $isLiteral || $inHtmlBlock || $isContainerLiteral
-                ? null
-                : $this->containerDefinition($lines, $i, $mayBeCode, $wasDefinition);
-            $afterDefinition = $definitionLine !== null;
+            if ($isLiteral || $inHtmlBlock || $isContainerLiteral) {
+                $isHtml = $inHtmlBlock || ($isContainerLiteral && ($isBlockquote || $lineColumn >= $outerItemColumn));
+                $definitionLine = $this->literalDefinition($lines, $i, $isHtml && !$isLiteral);
+            } else {
+                $definitionLine = $this->numberIsText ? null : $this->containerDefinition($lines, $i, $mayBeCode, $wasDefinition);
+                $afterDefinition = $definitionLine !== null;
+            }
             $line = $definitionLine ?? $this->convertLine($lines, $i, $line, $mayBeCode);
             if (
                 $inParagraph
@@ -990,14 +1002,33 @@ class MarkdownToDjot
         }
         if ($this->isFirstDefinition(substr($match[2], 1, -2), $index) === false) {
             $alias = $this->definitionAlias($match[2], $djot);
-            if ($alias === null) {
+            // `- - -` alone would be a thematic break.
+            if ($alias === null && preg_match(self::THEMATIC_BREAK, $match[1]) !== 1) {
                 return rtrim($match[1]) . $match[5];
             }
-            $url = $alias[0];
+            $url = $alias[0] ?? $this->definedLabels[$this->definitionKeys(substr($match[2], 1, -2))[0]][1];
         }
         $this->addSpelling($match[2], $djot);
 
         return $label . ($match[3] === '' ? ' ' : $match[3]) . $url . $match[5];
+    }
+
+    /**
+     * Line $index of a code or HTML block when it looks like a definition, else null. Code stays as it is.
+     * HTML is text for the Djot parser, so there the bracket is escaped.
+     *
+     * @param array<int, string> $lines
+     * @param int $index
+     * @param bool $isHtml
+     */
+    protected function literalDefinition(array $lines, int $index, bool $isHtml): ?string
+    {
+        $line = $lines[$index];
+        if (preg_match('/^((?:[\s>]|(?:[*+-]|\d{1,9}[.)])(?=\s))*+)\[(?!\^)[^\[\]]+\]:[ \t]*' . self::DESTINATION . '\s*$/', $line, $match) !== 1) {
+            return null;
+        }
+
+        return $isHtml ? $match[1] . '\\' . substr($this->convertLine($lines, $index, $line, true), strlen($match[1])) : $line;
     }
 
     /**
@@ -1922,23 +1953,27 @@ class MarkdownToDjot
                 // A reference label, destination or title is literal: no code span, no emphasis.
                 // A pipe between the brackets and `)` ends the table cell, so there is no link.
                 $isSplit = $isTableRow && ($cellBrackets === 0 || preg_match('/(?<!\\\\)\|/', $token) === 1);
-                $literal = $token[1] === '(' && !$isSplit ? strpbrk($token, '`*_~=$"\'') !== false : str_contains($token, '`');
+                $literal = $token[1] === '(' && !$isSplit ? strpbrk($token, '`*_~=$"\'[') !== false : str_contains($token, '`');
                 $mark = $token[1] === '[' && $token !== '][]' && $openBrackets > 0 && !$isSplit
                     ? $this->referenceMark(substr($token, 2, -1), false, $source)
                     : '';
-                if ($openBrackets === 0 || !$literal) {
-                    $result .= $mark === '' ? ']' : '][' . $mark;
-                    $offset = $at + ($mark === '' ? 1 : 2);
-                    // The `[` of the label was skipped, its `]` comes later.
-                    $openBrackets += $mark === '' ? 0 : 1;
-                    $cellBrackets += $mark === '' ? 0 : 1;
+                if ($mark !== '' && !$literal) {
+                    $offset = $at + strlen($token);
+                    $result .= '][' . $mark . preg_replace_callback(
+                        '/\\\\[!-\/:-@\[-`{-~]/',
+                        fn (array $escape): string => $protect('PROTECTED', $escape[0], $escape[0]),
+                        substr($token, 2),
+                    );
+                } elseif ($openBrackets === 0 || !$literal) {
+                    $result .= ']';
+                    $offset = $at + 1;
                 } elseif ($token[1] === '(') {
                     $offset = $at + strlen($token);
                     // A pointy destination and its title are rewritten in convertInlineFormatting().
                     $title = $token[2] === '<' || $keepTitle || $isSplit || $this->mayFollowStrayRun() ? null : $match['title'] ?? null;
                     $target = $title === null ? substr($token, 0, -1) : rtrim(substr($token, 0, $title[1] - $at));
                     $result .= preg_replace_callback(
-                        $isSplit ? '/`+/' : '/\\\\[!-\/:-@\[-`{-~]|[`*_~=$]+/',
+                        $isSplit ? '/`+/' : '/\\\\[!-\/:-@\[-`{-~]|[`*_~=$\[]+/',
                         fn (array $run): string => $protect('PROTECTED', $run[0], $run[0]),
                         $target,
                     );
@@ -2187,7 +2222,12 @@ class MarkdownToDjot
     protected function definitionAlias(string $label, string $djot): ?array
     {
         $key = $this->definitionKeys(substr(ltrim($label), 1, -2))[0];
-        if (!isset($this->definedLabels[$key]) || isset($this->labelSpellings[$key][$this->normalizeReferenceLabel(substr(ltrim($djot), 1, -2))])) {
+        $spelling = $this->normalizeReferenceLabel(substr(ltrim($djot), 1, -2));
+        if (
+            !isset($this->definedLabels[$key]) || isset($this->labelSpellings[$key][$spelling])
+            // Another Markdown label reads the same in Djot.
+            || !isset($this->djotLabels[$this->definitionKeys(substr(ltrim($label), 1, -2))[1]])
+        ) {
             return null;
         }
         $this->addSpelling($label, $djot);

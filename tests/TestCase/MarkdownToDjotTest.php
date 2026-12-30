@@ -1600,6 +1600,10 @@ DJOT;
                 "para\n     [Guide](/guide \"Setup\")\n",
                 '<p>para<a href="/guide" title="Setup">Guide</a></p>',
             ],
+            'title in the second paragraph of an item' => [
+                "10. a\n\n    [x](/u \"T\")\n",
+                '<ol start="10"><li><p>a</p><p><a href="/u" title="T">x</a></p></li></ol>',
+            ],
             'title on an indented quote line' => [
                 "> para\n>     [x](/u \"T\")\n",
                 '<blockquote><p>para<a href="/u" title="T">x</a></p></blockquote>',
@@ -1692,9 +1696,34 @@ DJOT;
             ],
             'example in HTML in an item' => [
                 "- <pre>\n\n  [r]: /1\n  </pre>\n\n[r]: /2\n\n[r]\n",
-                '<ul><li><p>&lt;pre&gt;</p><p>&lt;/pre&gt;</p></li></ul><p><a href="/2">r</a></p>',
+                '<ul><li><p>&lt;pre&gt;</p><p>[r]: /1&lt;/pre&gt;</p></li></ul><p><a href="/2">r</a></p>',
             ],
-            'example in an indented fence' => ["  ~~~\n\n[r]:/u\n  ~~~\n", '<pre><code>[r]:/u</code></pre>'],
+            'example in an indented fence' => ["  ~~~\n\n[r]:/a*b*\n  ~~~\n", '<pre><code>[r]:/a*b*</code></pre>'],
+            'example in HTML' => [
+                "[r]: /1\n\n<div>\n[r]: /2\n</div>\n\n[r]\n",
+                '<p>&lt;div&gt;[r]: /2&lt;/div&gt;</p><p><a href="/1">r</a></p>',
+            ],
+            'after unclosed HTML in a quote' => [
+                "> <pre>\n\n  [r]:/u\n\n[r]\n",
+                '<blockquote><p>&lt;pre&gt;</p></blockquote><p><a href="/u">r</a></p>',
+            ],
+            'after a number that starts no list' => [
+                "[r]: /1\n\np\n2. [r]: /2\n",
+                '<p>p2. [r]: /2</p>',
+            ],
+            'defined again in a third-level item' => [
+                "[r]: /1\n\n- - - [r]: /2\n\n[r]\n",
+                '<ul><li><ul><li><ul><li></li></ul></li></ul></li></ul><p><a href="/1">r</a></p>',
+            ],
+            'labels that read the same in Djot' => [
+                "[&eacute;]: /1\n[É]: /2\n[&Eacute;]: /3\n\n[x][É] [y][&eacute;]\n",
+                '<p><a href="/2">x</a> <a href="/1">y</a></p>',
+            ],
+            'link right after a reference' => [
+                "[r]: /1\n\n[x][r][R](/foo)\n",
+                '<p><a href="/1">x</a><a href="/foo">R</a></p>',
+            ],
+            'brackets in a link destination' => ["[r]: /1\n\n[x](/u?[r]=1)\n", '<p><a href="/u?[r]=1">x</a></p>'],
             'label over two lines' => ["[a b]: /1\n[A B]: /2\n\n[x][A\nB]\n", '<p><a href="/1">x</a></p>'],
             'different case and a character reference' => [
                 "[a&amp;b]: /u\n\n[A&amp;B] [A&amp;B][]\n",
