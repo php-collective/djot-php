@@ -9,8 +9,8 @@ use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 
 /**
- * Quotes inside attributes, autolinks, link destinations and reference labels, and a dd attribute
- * line at the nesting limit. Expected output is djot.js output.
+ * Quotes inside attributes, autolinks, link destinations and reference labels, a tab before a
+ * block attribute line, and a dd attribute line at the nesting limit. Expected output is djot.js output.
  */
 class AttributeQuoteAndDepthTest extends TestCase
 {
@@ -35,6 +35,38 @@ class AttributeQuoteAndDepthTest extends TestCase
             'quote in a reference label' => [
                 "[a][b\"c] _12\"_ x\n\n[b\"c]: /u\n",
                 "<p><a href=\"/u\">a</a> <em>12“</em> x</p>\n",
+            ],
+            'quote opener inside a finished link' => [
+                "[12\"](u){title=\"size\"} _14\"_\n",
+                "<p><a href=\"u\" title=\"size\">12“</a> <em>14“</em></p>\n",
+            ],
+            'stray link closer is no link' => [
+                "foo ]({+text+})\n",
+                "<p>foo ](<ins>text</ins>)</p>\n",
+            ],
+            'escaped bracket in a reference label' => [
+                "[a][b\"c\\]d\"e] _12\"_ x\n",
+                "<p><a>a</a> <em>12“</em> x</p>\n",
+            ],
+            'closing quote after a link' => [
+                "The \"See [docs](file):\" label.\n",
+                "<p>The “See <a href=\"file\">docs</a>:” label.</p>\n",
+            ],
+            'closing quote after an autolink' => [
+                "The \"See <http://x>:\" label.\n",
+                "<p>The “See <a href=\"http://x\">http://x</a>:” label.</p>\n",
+            ],
+            'rejected attributes stay text' => [
+                "foo{ hidden title=\"{+x+}\" }\n",
+                "<p>foo{ hidden title=“<ins>x</ins>” }</p>\n",
+            ],
+            'tab before a block attribute line' => [
+                "\t{.c}\n- a\n",
+                "<ul class=\"c\">\n<li>\na\n</li>\n</ul>\n",
+            ],
+            'tab before a block attribute line on a paragraph' => [
+                "\t{.c}\npara\n",
+                "<p class=\"c\">para</p>\n",
             ],
             'explicit quote braces still pair' => [
                 "{\"a\"} _12\"_ x\n",

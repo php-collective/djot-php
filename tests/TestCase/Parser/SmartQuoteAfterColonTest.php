@@ -116,7 +116,7 @@ class SmartQuoteAfterColonTest extends TestCase
             'emphasis after a quote in a reference label' => ['[a][b"c] _12"_ key:"value"', '<em>12“</em> key:“value”'],
             // Markup between the opener and the colon quote may pair differently in djot.js, so the heuristics keep both.
             'quote in an email djot.js reads as an autolink' => ['<a"b@x.y> _a"_ key:"value"', '_a”_ key:“value”'],
-            'quote before literal braces' => ['![x"y](u) {_a"_} a:""b "w"', '{_a“_} a:““b “w”'],
+            'quote in image text before braced emphasis' => ['![x"y](u) {_a"_} a:""b "w"', '<em>a“</em> a:““b “w”'],
             // The span is parsed once as an image candidate and again as a span.
             // In a container, an opener the parser cannot see outside may take the closer, so nothing is paired.
             'colon quote in emphasis' => ['_"a:"_', '<em>“a:“</em>'],

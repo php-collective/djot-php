@@ -1911,7 +1911,7 @@ DJOT;
         );
     }
 
-    public function testTabIndentedHeadingOrAttributeInDefinitionIsText(): void
+    public function testTabIndentedHeadingIsTextAndAttributeLineIsIndentInDefinition(): void
     {
         $converter = new DjotConverter();
 
@@ -1919,8 +1919,9 @@ DJOT;
             "<dl>\n<dt>t</dt>\n<dd id=\"data\">\n<p># h\n~~~</p>\n</dd>\n</dl>\n",
             $converter->convert(": t\n\n  \t# h\n  ~~~\n  {#data}\n"),
         );
-        $this->assertStringContainsString(
-            '<dd id="data">',
+        // A tab before a block attribute line is indentation, as in djot.js.
+        $this->assertSame(
+            "<dl>\n<dt>t</dt>\n<dd>\n<pre class=\"sample\"><code>{#data}\n</code></pre>\n</dd>\n</dl>\n",
             $converter->convert(": t\n\n  \t{.sample}\n  ~~~\n  {#data}\n"),
         );
     }

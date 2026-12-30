@@ -552,6 +552,7 @@ class InlineParser
 
         $outerBracketText = $this->bracketText;
         $outerBracketEnds = $this->bracketEnds;
+        $outerBracketNested = $this->bracketNested;
         $outerLastCloser = $this->lastBracketCloser;
         $outerTriggerText = $this->linkTriggerText;
         $outerTriggerPresent = $this->linkTriggerPresent;
@@ -606,6 +607,7 @@ class InlineParser
             $this->colonQuoteOpeners = $outerColonQuoteOpeners;
             $this->bracketText = $outerBracketText;
             $this->bracketEnds = $outerBracketEnds;
+            $this->bracketNested = $outerBracketNested;
             $this->lastBracketCloser = $outerLastCloser;
             $this->linkTriggerText = $outerTriggerText;
             $this->linkTriggerPresent = $outerTriggerPresent;
@@ -1839,6 +1841,8 @@ class InlineParser
             $lastByType = [];
             $delimiterCount = 0;
             $lastBracket = strrpos($text, ']');
+            /** @var list<array{int, int, bool}> $brackets Open `[`: position, opener count before it, reference label. */
+            $brackets = [];
             for ($i = 0; $i < $length; $i++) {
                 $char = $text[$i];
                 if ($char === '\\') {
@@ -1854,13 +1858,46 @@ class InlineParser
                         continue;
                     }
                 }
-                $skipEnd = $this->quotePairSkipEnd($text, $i);
+                // Quotes in attributes, autolinks, link destinations and reference labels pair with
+                // nothing outside, and openers in a link's text close with it, as in djot.js.
+                $skipEnd = null;
+                $isLabel = false;
+                if ($char === '{') {
+                    $skipEnd = $this->inlineAttributeEnd($text, $i);
+                } elseif ($char === '<') {
+                    $skipEnd = $this->findAutolinkEnd($text, $i);
+                } elseif ($char === ']' && $brackets !== []) {
+                    [$openPos, $openerCount, $isLabel] = array_pop($brackets);
+                    $skipEnd = $isLabel ? $i + 1 : $this->linkTargetEnd($text, $openPos, $i);
+                    // A reference label is scanned as text: its quotes may close an earlier opener.
+                    if (!$isLabel && $skipEnd === $i + 2 && $text[$i + 1] === '[') {
+                        $brackets[] = [$i + 1, $openerCount, true];
+                    }
+                    if ($skipEnd !== null) {
+                        for ($j = count($openerTypes) - 1; $j >= $openerCount; $j--) {
+                            $lastByType[$openerTypes[$j]] = $openerPrevious[$j];
+                            array_pop($openerTypes);
+                            array_pop($openerPositions);
+                            array_pop($openerEnds);
+                            array_pop($openerDelimiters);
+                            array_pop($openerPrevious);
+                        }
+                    }
+                }
                 if ($skipEnd !== null) {
+                    // Markup between two quotes counts like a delimiter for their direction.
+                    $delimiterCount += $char === ']' && $isLabel ? 0 : 1;
                     $i = $skipEnd - 1;
 
                     continue;
                 }
-                if ($char === '[' && ($text[$i + 1] ?? '') === '^' && $lastBracket !== false && $lastBracket >= $i + 2) {
+                if ($char === '[' && ($text[$i + 1] ?? '') !== '^') {
+                    $brackets[] = [$i, count($openerTypes), false];
+
+                    continue;
+                }
+                // Any `[` left here opens a footnote reference.
+                if ($char === '[' && $lastBracket !== false && $lastBracket >= $i + 2) {
                     $end = strpos($text, ']', $i + 2);
                     if ($end !== false) {
                         $i = $end;
@@ -1946,42 +1983,41 @@ class InlineParser
     }
 
     /**
-     * End (exclusive) of an attribute payload, autolink, link destination or
-     * reference label at $i, whose quotes never pair with quotes in the text.
+     * End (exclusive) of the destination, reference label or attributes after the `]` at $close
+     * when the parser reads `[` at $open to it as a link or span, else null.
      */
-    private function quotePairSkipEnd(string $text, int $i): ?int
+    private function linkTargetEnd(string $text, int $open, int $close): ?int
     {
-        $char = $text[$i];
-        if ($char === '{') {
-            $attrEnd = $this->findAttributeEnd($text, $i);
-            if (
-                $attrEnd !== null
-                && !isset($this->invalidAttributeStarts[$i])
-                && preg_match('/^\s*[.#a-zA-Z%]/', substr($text, $i + 1, $attrEnd - $i - 1)) === 1
-                && AttributeParser::isValid(substr($text, $i + 1, $attrEnd - $i - 1))
-            ) {
-                return $attrEnd + 1;
-            }
-
+        $next = $text[$close + 1] ?? '';
+        if (($next !== '(' && $next !== '[' && $next !== '{') || $this->bracketEnd($text, $open) !== $close) {
             return null;
         }
-        if ($char === '<') {
-            return $this->findAutolinkEnd($text, $i);
-        }
-        if ($char !== ']') {
-            return null;
-        }
-        $next = $text[$i + 1] ?? '';
         if ($next === '(') {
-            return $this->findLinkDestinationEnd($text, $i + 1);
+            return $this->findLinkDestinationEnd($text, $close + 1);
         }
-        if ($next === '[') {
-            $labelEnd = strpos($text, ']', $i + 2);
-
-            return $labelEnd === false ? null : $labelEnd + 1;
+        if ($next === '{') {
+            return $this->inlineAttributeEnd($text, $close + 1);
         }
 
-        return null;
+        // The label itself is scanned on: only the `[` that opens it is skipped.
+        return $this->bracketEnd($text, $close + 1, true) === null ? null : $close + 2;
+    }
+
+    /**
+     * findBalancedBracketEnd() with its per-text cache reset for $text, as parseLink() does;
+     * null as well for a bracket holding another pair if $simple.
+     */
+    private function bracketEnd(string $text, int $open, bool $simple = false): ?int
+    {
+        if ($text !== $this->bracketText) {
+            $this->bracketText = $text;
+            $this->bracketEnds = [];
+            $this->bracketNested = [];
+            $this->lastBracketCloser = strrpos($text, ']');
+        }
+        $end = $this->findBalancedBracketEnd($text, $open);
+
+        return $simple && isset($this->bracketNested[$open]) ? null : $end;
     }
 
     /**
@@ -2759,32 +2795,12 @@ class InlineParser
     {
         $length = strlen($text);
 
-        // Find the closing brace, handling quoted strings
-        $attrEnd = $this->findAttributeEnd($text, $pos);
-        if ($attrEnd === null || ($this->attributeScanText === $text && isset($this->invalidAttributeStarts[$pos]))) {
+        $end = $this->inlineAttributeEnd($text, $pos);
+        if ($end === null) {
             return null;
         }
-
-        $rawAttrStr = substr($text, $pos + 1, $attrEnd - $pos - 1);
-        $attrStr = trim($rawAttrStr);
-        if (
-            $rawAttrStr !== ltrim($rawAttrStr) && $attrStr !== ''
-            && !preg_match('/^[.#%]|^[a-zA-Z][a-zA-Z0-9_:-]*=/', $attrStr)
-        ) {
-            return null;
-        }
-
-        // Check if this looks like valid attributes (starts with ., #, % comment, or key=)
-        // Exclude _ * = + - ~ ^ which are braced inline markers
-        if ($attrStr !== '' && !preg_match('/^[.#a-zA-Z%]/', $attrStr)) {
-            return null;
-        }
-
-        // An invalid character anywhere in the spec invalidates it entirely;
-        // the braces then stay literal text
-        if (!AttributeParser::isValid($attrStr)) {
-            return null;
-        }
+        $attrEnd = $end - 1;
+        $attrStr = trim(substr($text, $pos + 1, $attrEnd - $pos - 1));
 
         // Remove comments from attributes: % ... % or % to end
         $attrStr = $this->removeAttributeComments($attrStr);
@@ -3031,6 +3047,38 @@ class InlineParser
         $last = $this->lastTerminators[$marker];
 
         return $last !== false && $last >= $pos;
+    }
+
+    /**
+     * End (exclusive) of the inline attributes opened by the `{` at $pos, or null if
+     * the braces are no attributes and stay text.
+     */
+    private function inlineAttributeEnd(string $text, int $pos): ?int
+    {
+        // Find the closing brace, handling quoted strings
+        $attrEnd = $this->findAttributeEnd($text, $pos);
+        if ($attrEnd === null || ($this->attributeScanText === $text && isset($this->invalidAttributeStarts[$pos]))) {
+            return null;
+        }
+
+        $rawAttrStr = substr($text, $pos + 1, $attrEnd - $pos - 1);
+        $attrStr = trim($rawAttrStr);
+        if (
+            $rawAttrStr !== ltrim($rawAttrStr) && $attrStr !== ''
+            && !preg_match('/^[.#%]|^[a-zA-Z][a-zA-Z0-9_:-]*=/', $attrStr)
+        ) {
+            return null;
+        }
+
+        // Check if this looks like valid attributes (starts with ., #, % comment, or key=)
+        // Exclude _ * = + - ~ ^ which are braced inline markers
+        if ($attrStr !== '' && !preg_match('/^[.#a-zA-Z%]/', $attrStr)) {
+            return null;
+        }
+
+        // An invalid character anywhere in the spec invalidates it entirely;
+        // the braces then stay literal text
+        return AttributeParser::isValid($attrStr) ? $attrEnd + 1 : null;
     }
 
     /**

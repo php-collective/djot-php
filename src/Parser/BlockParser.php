@@ -824,7 +824,7 @@ class BlockParser
     protected function parseBlocks(Node $parent, array $lines, int $indent, ?array $lineMap = null): void
     {
         if ($this->nestingDepth >= self::MAX_NESTING_DEPTH) {
-            // A definition body still gives its trailing attribute line to the dd.
+            // A definition body still gives its trailing attribute line to the dd; no fence opens here.
             $body = $this->definitionBody;
             if (
                 $body !== null && $body['last'] !== null && $body['depth'] === $this->nestingDepth + 1
@@ -908,6 +908,14 @@ class BlockParser
             $lead = strspn($line, ' ');
             if ($attrConsumed === null && $lead > 0 && ($line[$lead] ?? '') === '{') {
                 $attrConsumed = $this->tryParseBlockAttributes($this->dedentedLines($lines, $lead, $dedented), $i);
+            }
+            // A tab before the brace is indentation too.
+            $attrLead = strspn($line, " \t");
+            if ($attrConsumed === null && $attrLead > $lead && ($line[$attrLead] ?? '') === '{') {
+                $attrConsumed = $this->tryParseBlockAttributes(array_map(
+                    static fn (string $l): string => substr($l, min($attrLead, strspn($l, " \t"))),
+                    $lines,
+                ), $i);
             }
             if ($attrConsumed !== null) {
                 $i += $attrConsumed;
