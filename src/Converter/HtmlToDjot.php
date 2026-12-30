@@ -2849,9 +2849,9 @@ class HtmlToDjot
     protected function formatFootnoteDefinition(string|int $label, string $content): string
     {
         $lines = explode("\n", $content);
-        // A list after the marker would need its continuation lines indented past
-        // the `[^label]: ` prefix; starting it on its own line keeps it inside.
-        if (count($lines) > 1 && preg_match('/^(?:[-*+]|\(?[0-9A-Za-z]+[.)]) /', $lines[0]) === 1) {
+        // A list or code block after the marker would need its continuation lines indented
+        // past the `[^label]: ` prefix; starting it on its own line keeps it inside.
+        if (count($lines) > 1 && preg_match('/^(?:[-*+]|\(?[0-9A-Za-z]+[.)]) |^(?:`{3}|\x01)/', $lines[0]) === 1) {
             array_unshift($lines, '');
         }
         $firstLine = $lines[0];

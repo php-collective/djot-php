@@ -359,7 +359,7 @@ class HtmlToDjotRoundTripFixesTest extends TestCase
     public static function codeBlockFirstInContainerCases(): array
     {
         $list = "- ```\n  x\n  y\n  ```\n- b\n";
-        $footnote = "a[^1]\n\n[^1]: ```\n    x\n    y\n    ```\n\n    more\n";
+        $footnote = "a[^1]\n\n[^1]:\n  ```\n    x\n    y\n  ```\n\n  more\n";
 
         return [
             'list item, trusted' => [$list, true, 2, ['<pre><code>x' . "\n" . 'y' . "\n" . '</code></pre>', '<p>b</p>']],
