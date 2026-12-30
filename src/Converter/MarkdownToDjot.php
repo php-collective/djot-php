@@ -106,6 +106,11 @@ class MarkdownToDjot
     protected int $bracketLine = -2;
 
     /**
+     * Whether an unescaped run may open a code span for the Djot parser, up to the next blank line.
+     */
+    protected bool $strayRun = false;
+
+    /**
      * Unmatched `[` after the line protectLiterals() last scanned.
      */
     protected int $bracketsAfterLine = 0;
@@ -339,20 +344,25 @@ class MarkdownToDjot
             $line = $this->convertLine($lines, $i, $line, $mayBeCode);
             if (
                 $inParagraph
+                && !$inList
                 && !$mayBeCode
                 && !$this->inlineLiteral
                 && !str_contains($line, '|')
                 && $i + 1 < $lineCount
                 && trim($lines[$i + 1]) !== ''
                 && !$this->interruptsParagraph($lines[$i + 1])
-                // A list marker after a paragraph line in an item starts the next item.
-                && preg_match('/^\s*(?:[-+*]|\d{1,9}[.)])(?:\s|$)|^ {0,3}(?:=+|-+)\s*$/', $lines[$i + 1]) !== 1
-                // A line with only container markers and a task box has no text to break.
-                && preg_match('/^\s*(?:(?:>|[-+*]|\d{1,9}[.)])\s*)*(?:\[[ xX]\]\s*)?$/', $lines[$i]) !== 1
+                // Either line may start a list, quote, definition, attribute block or caption for the Djot parser.
+                && preg_match(
+                    '/^\s*(?:[#>{:^]|\[[^\]]+\]:|(?:[-+*]|\d{1,9}[.)])(?:\s|$)|[-=]+\s*$)/m',
+                    $lines[$i] . "\n" . $lines[$i + 1],
+                ) !== 1
             ) {
                 $line = $this->hardBreak($lines[$i], $line);
             }
             $result[] = $line;
+            if ($isLiteral && $literalEnd === null) {
+                $this->bracketLine = -2;
+            }
 
             // After heading, add blank line if next line is non-blank and not a heading
             if ($isHeading && $i + 1 < $lineCount) {
@@ -634,6 +644,24 @@ class MarkdownToDjot
     }
 
     /**
+     * Whether line $index, which follows a non-blank line, starts a new block.
+     *
+     * @param array<int, string> $lines
+     * @param int $index
+     */
+    protected function startsBlock(array $lines, int $index): bool
+    {
+        $line = (string)preg_replace('/^(?: {0,3}> ?)++/', '', $lines[$index]);
+        $previous = (string)preg_replace('/^(?: {0,3}> ?)++/', '', $lines[$index - 1]);
+
+        return trim($line) === ''
+            || ($line !== $lines[$index] && $previous === $lines[$index - 1])
+            || preg_match('/^\s*(?:[-+*]|\d{1,9}[.)])(?:\s|$)/', $line) === 1
+            || preg_match('/^\s*(?:#{1,6}\s|\[[^\]]+\]:\s*\S+\s*$)/', $previous) === 1
+            || $this->interruptsParagraph($line);
+    }
+
+    /**
      * $converted, the conversion of Markdown line $markdown, with a trailing hard break (two or more
      * spaces) spelled the Djot way.
      */
@@ -647,6 +675,7 @@ class MarkdownToDjot
             || trim($content) === ''
             || str_ends_with($content, '\\')
             || $this->openCodeSpan !== null
+            || $this->mayFollowStrayRun()
             || !str_ends_with($converted, '  ' . $eol)
         ) {
             return $converted;
@@ -1022,7 +1051,7 @@ class MarkdownToDjot
             $this->collectCodeRuns($lines, $index);
         }
 
-        if ($index !== $this->bracketLine + 1) {
+        if ($index !== $this->bracketLine + 1 || ($this->openBrackets > 0 && $this->startsBlock($lines, $index))) {
             $this->openBrackets = 0;
         }
         $converted = $this->convertInlineFormatting($text);
@@ -1060,6 +1089,7 @@ class MarkdownToDjot
         $this->codeRuns = [];
         $this->codeRunCursors = [];
         $this->unclearRuns = [];
+        $this->strayRun = false;
         $this->codeParagraphs = [];
         $paragraph = 0;
         $lineCount = count($lines);
@@ -1090,6 +1120,11 @@ class MarkdownToDjot
                 $this->codeRuns[strlen($run)][] = $i;
             }
         }
+    }
+
+    protected function mayFollowStrayRun(): bool
+    {
+        return $this->strayRun && isset($this->codeParagraphs[$this->inlineLine]);
     }
 
     protected function mayBeIndentedCode(string $line): bool
@@ -1160,38 +1195,48 @@ class MarkdownToDjot
             $offset = strlen($match[0]) - 2;
             $result = $match[1] . $protect('PROTECTED', $match[2], $match[2]);
         }
-        $openBrackets = $this->openBrackets;
+        $openBrackets = $cellBrackets = $this->openBrackets;
 
-        $linkEnd = '\]\[[^\]]*\]|\]\((?:<[^<>]*>|[^\s()<>]*)(?:[ \t]+(?:"(?:\\\\.|[^"\\\\])*"|\'(?:\\\\.|[^\'\\\\])*\'))?[ \t]*\)';
+        $linkEnd = '\]\[[^\]]*\]|\]\((?:<[^<>]*>|[^\s()<>]*)(?:[ \t]+(?<title>"(?:\\\\.|[^"\\\\])*"|\'(?:\\\\.|[^\'\\\\])*\'))?[ \t]*\)';
+        $isTableRow = preg_match('/^[\s>*+-]*\|/', $line) === 1;
+        // An attribute at the end would turn `[a]: [x](/u "t")` into a definition and `::: [x](/u "t")` into a div.
+        $keepTitle = $this->inlineLiteral
+            || preg_match('/^(?:[\s>*+-]|\d{1,9}[.)])*(?::{3}|\[(?!\^)[^\]]+\]:)/', $line) === 1;
         while (preg_match('/\\\\[!-\/:-@\[-`{-~]|`+|' . $linkEnd . '/', $line, $match, PREG_OFFSET_CAPTURE, $offset) === 1) {
             [$token, $at] = $match[0];
             $text = substr($line, $offset, $at - $offset);
             $result .= $text;
             $openBrackets = $this->countOpenBrackets($text, $openBrackets);
+            $cell = $isTableRow ? strrchr($text, '|') : false;
+            $cellBrackets = $this->countOpenBrackets($cell === false ? $text : $cell, $cell === false ? $cellBrackets : 0);
             if ($token[0] === ']') {
                 // A reference label, destination or title is literal: no code span, no emphasis.
-                $literal = $token[1] === '(' ? strpbrk($token, '`*_~=$"\'') !== false : str_contains($token, '`');
+                // A pipe between the brackets and `)` ends the table cell, so there is no link.
+                $isSplit = $isTableRow && ($cellBrackets === 0 || preg_match('/(?<!\\\\)\|/', $token) === 1);
+                $literal = $token[1] === '(' && !$isSplit ? strpbrk($token, '`*_~=$"\'') !== false : str_contains($token, '`');
                 if ($openBrackets === 0 || !$literal) {
                     $result .= ']';
                     $offset = $at + 1;
                 } elseif ($token[1] === '(') {
                     $offset = $at + strlen($token);
                     // A pointy destination and its title are rewritten in convertInlineFormatting().
-                    $tail = $token[2] === '<' ? ')' : (string)preg_replace('/^\](\([^\s()<>]*)/', '', $token);
+                    $title = $token[2] === '<' || $keepTitle || $isSplit || $this->mayFollowStrayRun() ? null : $match['title'] ?? null;
+                    $target = $title === null ? substr($token, 0, -1) : rtrim(substr($token, 0, $title[1] - $at));
                     $result .= preg_replace_callback(
-                        '/\\\\[!-\/:-@\[-`{-~]|[`*_~=$]+/',
+                        $isSplit ? '/`+/' : '/\\\\[!-\/:-@\[-`{-~]|[`*_~=$]+/',
                         fn (array $run): string => $protect('PROTECTED', $run[0], $run[0]),
-                        substr($token, 0, -strlen($tail)),
+                        $target,
                     );
                     // Djot has no link title, so the title becomes an attribute.
-                    $result .= $tail === ')' || $token[2] === '<'
-                        ? $tail
-                        : $protect('PROTECTED', ')' . $this->titleAttribute(rtrim(substr($tail, 0, -1))), $tail);
+                    $result .= $title === null
+                        ? ')'
+                        : $protect('PROTECTED', ')' . $this->titleAttribute($title[0]), substr($token, strlen($target)));
                 } else {
                     $offset = $at + strlen($token);
                     $result .= substr($token, 0, 2) . $protect('PROTECTED', substr($token, 2, -1), substr($token, 2, -1)) . substr($token, -1);
                 }
                 $openBrackets = max(0, $openBrackets - 1);
+                $cellBrackets = max(0, $cellBrackets - 1);
 
                 continue;
             }
@@ -1219,6 +1264,7 @@ class MarkdownToDjot
 
             $later = $this->closingLine($length);
             if ($this->inlineLiteral || $later === false) {
+                $this->strayRun = true;
                 $result .= $token;
 
                 continue;
@@ -1313,10 +1359,15 @@ class MarkdownToDjot
             static fn (array $match): string => $match[0][0] === '\\'
                 ? substr($match[0], 1)
                 : html_entity_decode($match[0], ENT_QUOTES | ENT_HTML5, 'UTF-8'),
-            substr(trim($title), 1, -1),
+            substr($title, 1, -1),
         ) ?? $title;
 
-        return '{title="' . str_replace(['\\', '"'], ['\\\\', '\\"'], $title) . '"}';
+        if ($title === '') {
+            return '';
+        }
+
+        // `\|` keeps a table cell together; a line break could end the paragraph.
+        return '{title="' . str_replace(['\\', '"', '|', "\n", "\r"], ['\\\\', '\\"', '\\|', ' ', ' '], $title) . '"}';
     }
 
     protected function quoteMarkdownTitle(string $title): string
