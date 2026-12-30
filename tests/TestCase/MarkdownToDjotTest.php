@@ -1558,6 +1558,14 @@ DJOT;
                 "[a\\]b]: /u \"t\"\n",
                 "[a\\]b]: /u \"t\"\n",
             ],
+            'labels that differ in case after decoding' => [
+                "[&#201;]: /v\n\n[é]: /u \"t\"\n",
+                "[É]: /v\n\n{title=\"t\"}\n[é]: /u\n",
+            ],
+            'label ending in an escaped backslash' => [
+                "[a\\\\]: /u \"t\"\n",
+                "{title=\"t\"}\n[a\\\\]: /u\n",
+            ],
             'text after the title' => ["[r]: /u \"t\" x\n", "[r]: /u \"t\" x\n"],
             'inside a paragraph' => ["p\n[r]: /u \"t\"\n", "p\n[r]: /u \"t\"\n"],
             'inside a fence' => ["```\n[r]: /u \"t\"\n```\n", "```\n[r]: /u \"t\"\n```\n"],

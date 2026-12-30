@@ -781,7 +781,7 @@ class MarkdownToDjot
             || !$this->balancedDestination($match['url'])
             || !$this->validReferenceLabel($match['label'])
             // Djot ends a label at the first `]`, escaped or not.
-            || str_contains($match['label'], '\\]')
+            || str_contains(substr($match['label'], 1, -2), ']')
             || !$this->isDefinedOnce(substr($match['label'], 1, -2))
         ) {
             return null;
@@ -1952,13 +1952,14 @@ class MarkdownToDjot
             $label,
         ) ?? $label;
 
-        $keys = [];
-        foreach (['m ' . $label, 'd ' . $decoded] as $form) {
-            $form = $this->normalizeReferenceLabel($form);
-            $keys[] = function_exists('mb_convert_case') ? mb_convert_case($form, MB_CASE_FOLD, 'UTF-8') : $form;
-        }
+        $source = $this->normalizeReferenceLabel($label);
+        // Djot compares labels with their case.
+        $decoded = trim((string)preg_replace('/\s+/', ' ', $decoded));
 
-        return $keys;
+        return [
+            'm ' . (function_exists('mb_convert_case') ? mb_convert_case($source, MB_CASE_FOLD, 'UTF-8') : $source),
+            'd ' . $decoded,
+        ];
     }
 
     protected function escapeDecodedEntity(string $text): string
