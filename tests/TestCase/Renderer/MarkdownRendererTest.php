@@ -15,6 +15,7 @@ use Djot\Node\Inline\Symbol;
 use Djot\Renderer\MarkdownRenderer;
 use Djot\Util\StringUtil;
 use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\Attributes\RunInSeparateProcess;
 use PHPUnit\Framework\TestCase;
 
 class MarkdownRendererTest extends TestCase
@@ -1593,7 +1594,7 @@ DJOT;
         return [
             'deletion' => ["{-\n-}\n<b>", "<del></del>\n\\<b>\n"],
             'deletion with a hard break' => ["{-\\\n-}\n<b>", "<del><br></del>\n\\<b>\n"],
-            'no-break space between hard breaks' => ["\\\n\\ \\\na\n<b>", "<br>\u{A0} <br>a\n\\<b>\n"],
+            'no-break space between hard breaks' => ["\\\n\\ \\\na\n<b>", "<br>\u{A0}<br>a\n\\<b>\n"],
             'line break after an empty line' => ["\x07\n\\\n\x07\n`a`\n<b>", "<br>`a`\n\\<b>\n"],
         ];
     }
@@ -1607,16 +1608,16 @@ DJOT;
         $this->assertStringEndsWith("<br>\\<b>\n", $markdown);
     }
 
+    /**
+     * In its own process, since a pattern stays compiled with JIT once another test used it.
+     */
+    #[RunInSeparateProcess]
     public function testLongRunOfSpacesKeepsTheHardBreakWithoutJit(): void
     {
-        $jit = (string)ini_set('pcre.jit', '0');
-        try {
-            $document = (new DjotConverter())->parse('{% a %}' . str_repeat(' ', 400000) . "{% b %}\\\nx");
+        ini_set('pcre.jit', '0');
+        $document = (new DjotConverter())->parse('{% a %}' . str_repeat(' ', 400000) . "{% b %}\\\nx");
 
-            $this->assertSame("<br>x\n", (new MarkdownRenderer())->render($document));
-        } finally {
-            ini_set('pcre.jit', $jit);
-        }
+        $this->assertSame("<br>x\n", (new MarkdownRenderer())->render($document));
     }
 
     #[DataProvider('emptyLineProvider')]

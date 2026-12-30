@@ -506,7 +506,12 @@ class MarkdownRenderer implements RendererInterface
         $breaks = substr_count($content, self::HARD_BREAK, strlen($body));
 
         // Possessive and in runs, since a long line would exceed the PCRE limits.
-        $body = preg_replace('/^[\x00-\x05 \t]*+((?:' . StringUtil::NBSP_PLACEHOLDER . '|[\x00-\x05 \t]++)*+)(?<= )' . substr(self::HARD_BREAK, 1) . '/m', '$1<br>', $body) ?? $body;
+        $body = preg_replace_callback(
+            '/^[\x00-\x05 \t]*+((?:' . StringUtil::NBSP_PLACEHOLDER . '|[\x00-\x05 \t]++)*+)(?<= )' . substr(self::HARD_BREAK, 1) . '/m',
+            // The last space belongs to the break.
+            static fn (array $match): string => substr($match[1], 0, -1) . '<br>',
+            $body,
+        ) ?? $body;
         // Content that prints nothing can leave a line blank, and a closing tag after that would open an HTML block.
         $body = preg_replace('/(\A|\n)(?:[\x00-\x05\x0B \t]*+\n)++/', '$1', $body, -1, $count) ?? $body;
         if ($count > 0) {
