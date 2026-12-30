@@ -457,6 +457,7 @@ class InlineParser
         bool $endsLine = true,
         ?array $segmentBreaks = null,
     ): void {
+        $text = StringUtil::scrubPlaceholder($text);
         $this->textEndsLine = $endsLine;
         $this->abbreviationSegments = new WeakMap();
         $this->apostropheNodes = new WeakMap();

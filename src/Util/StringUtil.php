@@ -21,6 +21,18 @@ final class StringUtil
     public const NBSP_PLACEHOLDER = "\u{FDD0}";
 
     /**
+     * Replace NBSP_PLACEHOLDER in source text with U+FFFD (same byte length, so offsets hold).
+     *
+     * Every entry point that parses author text calls this first.
+     */
+    public static function scrubPlaceholder(string $text): string
+    {
+        return str_contains($text, self::NBSP_PLACEHOLDER)
+            ? str_replace(self::NBSP_PLACEHOLDER, "\u{FFFD}", $text)
+            : $text;
+    }
+
+    /**
      * Find a safe code fence marker that doesn't conflict with content
      *
      * Returns backticks (` or ```) that don't appear in the content,

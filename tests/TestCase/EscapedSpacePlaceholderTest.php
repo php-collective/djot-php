@@ -5,6 +5,12 @@ declare(strict_types=1);
 namespace Djot\Test\TestCase;
 
 use Djot\DjotConverter;
+use Djot\Extension\CitationsExtension;
+use Djot\Node\Block\Div;
+use Djot\Node\Block\Paragraph;
+use Djot\Node\Document;
+use Djot\Node\Inline\Span;
+use Djot\Renderer\HtmlRenderer;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 
@@ -45,5 +51,60 @@ class EscapedSpacePlaceholderTest extends TestCase
         $this->assertSame("a\u{E000}b\u{00A0}c\n", DjotConverter::markdown()->convert($djot));
         $this->assertSame("a\u{E000}b c\n", DjotConverter::plainText()->convert($djot));
         $this->assertSame("a\u{E000}b c\n", DjotConverter::ansi()->convert($djot));
+    }
+
+    public function testFragmentParsersScrubTheSourcePlaceholder(): void
+    {
+        $converter = new DjotConverter();
+        $renderer = new HtmlRenderer();
+
+        $paragraph = new Paragraph();
+        $converter->getParser()->getInlineParser()->parse($paragraph, "a\u{FDD0}b");
+        $document = new Document();
+        $document->appendChild($paragraph);
+        $this->assertSame("<p>a\u{FFFD}b</p>\n", $renderer->render($document));
+
+        $div = new Div();
+        $converter->getParser()->parseBlockContent($div, ["a\u{FDD0}b"]);
+        $document = new Document();
+        $document->appendChild($div);
+        $this->assertSame("<div>\n<p>a\u{FFFD}b</p>\n</div>\n", $renderer->render($document));
+    }
+
+    public function testCitationOutputScrubsTheSourcePlaceholder(): void
+    {
+        $converter = new DjotConverter();
+        $converter->addExtension(new CitationsExtension(
+            resolver: static function (array $groups): array {
+                $resolved = [];
+                foreach ($groups as $group) {
+                    $resolved[$group->id] = "a\u{FDD0}b\\ c";
+                }
+
+                return $resolved;
+            },
+        ));
+
+        $html = $converter->convert('See [@kuhn1962].');
+
+        $this->assertStringContainsString(">a\u{FFFD}b&nbsp;c</span>", $html);
+    }
+
+    public function testCitationTextWithoutAParserScrubsTheSourcePlaceholder(): void
+    {
+        $extension = new class extends CitationsExtension {
+            public function fill(Span $span, string $rendered): void
+            {
+                $this->replaceSpanContents($span, $rendered);
+            }
+        };
+        $span = new Span();
+        $extension->fill($span, "a\u{FDD0}b");
+        $document = new Document();
+        $paragraph = new Paragraph();
+        $paragraph->appendChild($span);
+        $document->appendChild($paragraph);
+
+        $this->assertSame("<p><span>a\u{FFFD}b</span></p>\n", (new HtmlRenderer())->render($document));
     }
 }
