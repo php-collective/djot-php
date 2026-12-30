@@ -36,6 +36,13 @@ Nothing changes in how lists nest if you use `nestedListsWithoutBlankLine`, `blo
 - `{-a=b-}` and `{_a=b_}` right after a span, link, code or other inline element, after a list marker, or as the last line of a list item are a deletion and emphasis too. Before, they became attributes and the text was lost.
 - A block attribute that spans lines ends the heading, quote or list item above it, also when its first line is only `{` or has an open quoted value. In `# h`, `{title="a`, ` b"}`, `text`, the last line is now its own paragraph and no longer part of the heading.
 
+### Behavior changes: extensions
+
+- `TabsExtension` and `CodeGroupExtension` keep content beside the tabs or code blocks: above the first one it comes before the labels, otherwise below the panels. Before, it was lost. If you use the CSS from the docs, add the new rules for this content.
+- `TabsExtension` keeps code, math, symbols and image alt text of a heading in the tab label.
+
+### Behavior changes: converters
+
 `MarkdownToDjot` follows Markdown for numbered lines: `2. item` directly below paragraph text stays text, because only a list that starts with 1 can interrupt a paragraph. Add a blank line above the list to keep it a list.
 
 ### Subclasses of `BlockParser`

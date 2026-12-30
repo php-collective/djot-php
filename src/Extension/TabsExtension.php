@@ -12,10 +12,16 @@ use Djot\Node\Block\DefinitionList;
 use Djot\Node\Block\DefinitionTerm;
 use Djot\Node\Block\Div;
 use Djot\Node\Block\Heading;
-use Djot\Node\Block\Paragraph;
 use Djot\Node\Block\Table;
 use Djot\Node\Block\TableCell;
 use Djot\Node\Block\TableRow;
+use Djot\Node\Inline\Code;
+use Djot\Node\Inline\EscapedText;
+use Djot\Node\Inline\HardBreak;
+use Djot\Node\Inline\Image;
+use Djot\Node\Inline\Math;
+use Djot\Node\Inline\SoftBreak;
+use Djot\Node\Inline\Symbol;
 use Djot\Node\Inline\Text;
 use Djot\Node\Node;
 use Djot\Renderer\HtmlRenderer;
@@ -203,6 +209,13 @@ class TabsExtension implements ResettableExtensionInterface
     protected int $labelCounter = 0;
 
     /**
+     * HTML of the wrapper's children that are no tabs: above the first tab, and below it.
+     *
+     * @var array{string, string}
+     */
+    private array $looseContent = ['', ''];
+
+    /**
      * @param string $mode Output mode: 'css' (default) or 'aria'
      * @param string $wrapperClass CSS class for the tabs container
      * @param string $tabClass CSS class for individual tab panels
@@ -268,9 +281,15 @@ class TabsExtension implements ResettableExtensionInterface
     protected function collectTabs(Div $wrapper, HtmlRenderer $renderer): array
     {
         $tabs = [];
+        if (array_filter($wrapper->getChildren(), $this->isTab(...)) === []) {
+            return [];
+        }
 
+        $loose = ['', ''];
         foreach ($wrapper->getChildren() as $child) {
-            if (!$child instanceof Div || !$child->hasClass('tab')) {
+            if (!$child instanceof Div || !$this->isTab($child)) {
+                $loose[$tabs === [] ? 0 : 1] .= $renderer->renderNodeFragment($child);
+
                 continue;
             }
 
@@ -295,7 +314,18 @@ class TabsExtension implements ResettableExtensionInterface
             $tabs[0]['selected'] = true;
         }
 
+        // The documented CSS counts the `div` elements to find a panel, so none may stand above the panels.
+        if (str_contains($loose[0], '<div')) {
+            $loose[0] = "<section>\n" . $loose[0] . "</section>\n";
+        }
+        $this->looseContent = $loose;
+
         return $tabs;
+    }
+
+    private function isTab(Node $node): bool
+    {
+        return $node instanceof Div && $node->hasClass('tab');
     }
 
     /**
@@ -353,8 +383,14 @@ class TabsExtension implements ResettableExtensionInterface
         $text = '';
 
         foreach ($node->getChildren() as $child) {
-            if ($child instanceof Text) {
+            if ($child instanceof Text || $child instanceof EscapedText || $child instanceof Code || $child instanceof Math) {
                 $text .= $child->getContent();
+            } elseif ($child instanceof Symbol) {
+                $text .= ':' . $child->getName() . ':';
+            } elseif ($child instanceof Image) {
+                $text .= $child->getAlt();
+            } elseif ($child instanceof SoftBreak || $child instanceof HardBreak) {
+                $text .= ' ';
             } else {
                 $text .= $this->getTextContent($child);
             }
@@ -385,7 +421,9 @@ class TabsExtension implements ResettableExtensionInterface
             $attrs .= ' data-djot-src="' . StringUtil::escapeHtml($djotSrc) . '"';
         }
 
-        $html = '<div' . $attrs . ">\n";
+        [$above, $below] = $this->looseContent;
+        $this->looseContent = ['', ''];
+        $html = '<div' . $attrs . ">\n" . $above;
 
         // Render all radio inputs and labels first
         foreach ($tabs as $index => $tab) {
@@ -410,7 +448,7 @@ class TabsExtension implements ResettableExtensionInterface
             $html .= "</div>\n";
         }
 
-        $html .= "</div>\n";
+        $html .= $below . "</div>\n";
 
         return $html;
     }
@@ -437,7 +475,9 @@ class TabsExtension implements ResettableExtensionInterface
             $attrs .= ' data-djot-src="' . StringUtil::escapeHtml($djotSrc) . '"';
         }
 
-        $html = '<div' . $attrs . ">\n";
+        [$above, $below] = $this->looseContent;
+        $this->looseContent = ['', ''];
+        $html = '<div' . $attrs . ">\n" . $above;
 
         $tabIds = [];
         foreach ($tabs as $index => $tab) {
@@ -476,7 +516,7 @@ class TabsExtension implements ResettableExtensionInterface
             $html .= "</div>\n";
         }
 
-        $html .= "</div>\n";
+        $html .= $below . "</div>\n";
 
         return $html;
     }
@@ -524,15 +564,24 @@ class TabsExtension implements ResettableExtensionInterface
         $djot = $this->renderDjotAttributeBlock($wrapper, skipClasses: ['tabs']);
         $djot .= ":::: tabs\n\n";
 
+        $labels = [];
         foreach ($tabs as $tab) {
-            $node = $tab['node'];
+            $labels[spl_object_id($tab['node'])] = $tab['label'];
+        }
+        foreach ($wrapper->getChildren() as $node) {
+            if (!$node instanceof Div || !isset($labels[spl_object_id($node)])) {
+                $loose = $this->reconstructChildToDjot($node, $renderer);
+                $djot .= $loose === '' ? '' : $loose . "\n\n";
+
+                continue;
+            }
             $hasHeadingLabel = $this->hasHeadingLabel($node);
             $skipAttrs = $hasHeadingLabel ? ['label'] : [];
 
             $djot .= $this->renderDjotAttributeBlock($node, skipAttrs: $skipAttrs, skipClasses: ['tab']);
             $djot .= "::: tab\n";
             if ($hasHeadingLabel) {
-                $djot .= '### ' . $tab['label'] . "\n\n";
+                $djot .= '### ' . $labels[spl_object_id($node)] . "\n\n";
             }
             $content = $this->reconstructTabContent($node, $renderer);
             if ($content !== '') {
@@ -575,10 +624,6 @@ class TabsExtension implements ResettableExtensionInterface
         foreach ($tab->getChildren() as $child) {
             if ($child instanceof Heading) {
                 return true;
-            }
-
-            if ($child instanceof Paragraph || $child instanceof Div || !$child instanceof Text) {
-                return false;
             }
         }
 

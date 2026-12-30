@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Djot\Test\TestCase\Extension;
 
+use Djot\Converter\HtmlToDjot;
 use Djot\DjotConverter;
 use Djot\Extension\TableOfContentsExtension;
 use Djot\Extension\TabsExtension;
@@ -655,11 +656,10 @@ DJOT;
 
         $html = $converter->convert($djot);
 
-        // Should only process tab divs, ignore other content
         $this->assertStringContainsString('>Tab 1</label>', $html);
         $this->assertStringContainsString('>Tab 2</label>', $html);
-        // Non-tab content should be ignored
-        $this->assertStringNotContainsString('intro text', $html);
+        $this->assertStringContainsString('intro text', $html);
+        $this->assertStringContainsString('A paragraph between tabs.', $html);
     }
 
     public function testClassMergingWithAttributes(): void
@@ -942,5 +942,55 @@ DJOT;
         $this->assertStringContainsString('data-djot-src="', $html);
         // The reconstructed djot should contain the table
         $this->assertStringContainsString('| Header 1 | Header 2 |', $html);
+    }
+
+    public function testContentBesideTheTabsIsKept(): void
+    {
+        $djot = ":::: tabs\nIntro\n\n::: tab\n### A\n\na\n:::\n\nBetween\n\n::: tab\n### B\n\nb\n:::\n\nAfter\n::::";
+
+        $converter = new DjotConverter();
+        $converter->addExtension(new TabsExtension());
+        $html = $converter->convert($djot);
+        $this->assertStringStartsWith("<div class=\"tabs\">\n<p>Intro</p>\n<input", $html);
+        $this->assertStringEndsWith("<p>b</p>\n</div>\n<p>Between</p>\n<p>After</p>\n</div>\n", $html);
+
+        $converter = new DjotConverter();
+        $converter->addExtension(new TabsExtension(mode: TabsExtension::MODE_ARIA));
+        $html = $converter->convert($djot);
+        $this->assertStringStartsWith("<div class=\"tabs\" role=\"tablist\">\n<p>Intro</p>\n<button", $html);
+        $this->assertStringEndsWith("<p>b</p>\n</div>\n<p>Between</p>\n<p>After</p>\n</div>\n", $html);
+    }
+
+    public function testRoundTripKeepsContentBesideTheTabs(): void
+    {
+        $converter = new DjotConverter();
+        $converter->getHtmlRenderer()->setRoundTripMode(true);
+        $converter->addExtension(new TabsExtension());
+
+        $html = $converter->convert(":::: tabs\nIntro\n\n::: tab\n### A\n\na\n:::\n\nAfter\n::::");
+        $djot = (new HtmlToDjot(trustedRoundTrip: true))->convert($html);
+
+        $this->assertSame(":::: tabs\n\nIntro\n\n::: tab\n### A\n\na\n:::\nAfter\n::::\n", $djot);
+    }
+
+    public function testRoundTripKeepsLabelHeadingBelowText(): void
+    {
+        $converter = new DjotConverter();
+        $converter->getHtmlRenderer()->setRoundTripMode(true);
+        $converter->addExtension(new TabsExtension());
+
+        $html = $converter->convert(":::: tabs\n::: tab\ntext\n\n### Title\n:::\n::::");
+
+        $this->assertStringContainsString('### Title', (new HtmlToDjot(trustedRoundTrip: true))->convert($html));
+    }
+
+    public function testLabelKeepsCodeAndMath(): void
+    {
+        $converter = new DjotConverter();
+        $converter->addExtension(new TabsExtension());
+
+        $html = $converter->convert(":::: tabs\n::: tab\n### Use `npm` $`x` :a: ![i](u) \\*now\n\ntext\n:::\n::::");
+
+        $this->assertStringContainsString('>Use npm x :a: i *now</label>', $html);
     }
 }

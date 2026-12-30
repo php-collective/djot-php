@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Djot\Test\TestCase\Extension;
 
+use Djot\Converter\HtmlToDjot;
 use Djot\DjotConverter;
 use Djot\Extension\CodeGroupExtension;
 use Djot\Renderer\HtmlRenderer;
@@ -665,5 +666,38 @@ DJOT;
             $html,
         );
         $this->assertStringNotContainsString('data-djot-src="::: code-group' . "\n" . '``` php', $html);
+    }
+
+    public function testContentBesideTheCodeBlocksIsKept(): void
+    {
+        $converter = new DjotConverter();
+        $converter->addExtension(new CodeGroupExtension());
+
+        $html = $converter->convert("::: code-group\nIntro\n\n```php #\nx\n```\n\nBetween\n\n```js\ny\n```\n\n- After\n:::");
+
+        $this->assertStringStartsWith("<div class=\"code-group\">\n<p>Intro</p>\n<input", $html);
+        $this->assertStringEndsWith("</code></pre>\n</div>\n<p>Between</p>\n<ul>\n<li>\nAfter\n</li>\n</ul>\n</div>\n", $html);
+    }
+
+    public function testDivAboveTheCodeBlocksDoesNotCountAsPanel(): void
+    {
+        $converter = new DjotConverter();
+        $converter->addExtension(new CodeGroupExtension());
+
+        $html = $converter->convert(":::: code-group\n::: note\nIntro\n:::\n\n```php\nx\n```\n::::");
+
+        $this->assertStringContainsString("<div class=\"code-group\">\n<section>\n<div class=\"note\">\n<p>Intro</p>\n</div>\n</section>\n<input", $html);
+    }
+
+    public function testRoundTripKeepsContentOfUnclosedGroup(): void
+    {
+        $converter = new DjotConverter();
+        $converter->getHtmlRenderer()->setRoundTripMode(true);
+        $converter->addExtension(new CodeGroupExtension());
+
+        $html = $converter->convert("::: code-group\nIntro\n\n```php\nx\n```\n\nAfter");
+        $djot = (new HtmlToDjot(trustedRoundTrip: true))->convert($html);
+
+        $this->assertSame("::: code-group\nIntro\n\n``` php\nx\n```\n\nAfter\n:::\n", $djot);
     }
 }

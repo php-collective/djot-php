@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Djot\Extension;
 
 use Closure;
+use Djot\Converter\HtmlToDjot;
 use Djot\DjotConverter;
 use Djot\Event\RenderEvent;
 use Djot\Node\Block\CodeBlock;
@@ -229,7 +230,21 @@ class CodeGroupExtension implements ResettableExtensionInterface
             $attrs .= ' data-djot-src="' . StringUtil::escapeHtml($djotSrc) . '"';
         }
 
-        $html = '<div' . $attrs . ">\n";
+        $loose = ['', ''];
+        $slot = 0;
+        foreach ($wrapper->getChildren() as $child) {
+            if ($child instanceof CodeBlock) {
+                $slot = 1;
+            } else {
+                $loose[$slot] .= $renderer->renderNodeFragment($child);
+            }
+        }
+        // The documented CSS counts the `div` elements to find a panel, so none may stand above the panels.
+        if (str_contains($loose[0], '<div')) {
+            $loose[0] = "<section>\n" . $loose[0] . "</section>\n";
+        }
+
+        $html = '<div' . $attrs . ">\n" . $loose[0];
 
         // Render all radio inputs and labels first
         foreach ($codeBlocks as $index => $item) {
@@ -254,7 +269,7 @@ class CodeGroupExtension implements ResettableExtensionInterface
             $html .= "</div>\n";
         }
 
-        $html .= "</div>\n";
+        $html .= $loose[1] . "</div>\n";
 
         return $html;
     }
@@ -295,9 +310,15 @@ class CodeGroupExtension implements ResettableExtensionInterface
         $djot = $this->renderDjotAttributeBlock($wrapper, skipClasses: ['code-group']);
         $djot .= "::: code-group\n";
 
-        foreach ($codeBlocks as $item) {
-            /** @var \Djot\Node\Block\CodeBlock $block */
-            $block = $item['block'];
+        $renderer = (new HtmlRenderer())->setRoundTripMode(true);
+        foreach ($wrapper->getChildren() as $block) {
+            if (!$block instanceof CodeBlock) {
+                $loose = rtrim((new HtmlToDjot(trustedRoundTrip: true))->convert($renderer->renderNodeFragment($block)), "\n");
+                $djot .= $loose === '' ? '' : $loose . "\n\n";
+
+                continue;
+            }
+
             $langHint = $block->getLanguage() ?? '';
 
             $content = $block->getContent();
