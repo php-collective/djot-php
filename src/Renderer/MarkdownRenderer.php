@@ -99,6 +99,13 @@ class MarkdownRenderer implements RendererInterface
     private const LINE_START = "\x00";
 
     /**
+     * A hard break, told apart from the same spaces in text or raw HTML by a marker that render() strips.
+     *
+     * @var string
+     */
+    private const HARD_BREAK = " \v \n";
+
+    /**
      * Marker of the list block rendered right before the current node, null if another block came between.
      */
     private ?string $precedingListMarker = null;
@@ -141,6 +148,8 @@ class MarkdownRenderer implements RendererInterface
 
     protected bool $inLinkText = false;
 
+    protected bool $inHeading = false;
+
     /**
      * @var \WeakMap<\Djot\Node\Inline\Text|\Djot\Node\Inline\Symbol, list<int>>|null
      */
@@ -176,7 +185,7 @@ class MarkdownRenderer implements RendererInterface
             $this->precedingListMarker, $this->renderedListMarker, $this->endsWithCode,
             $this->codeFollowsCode, $this->listDepth, $this->inBlockQuote,
             $this->attributeTitleBytes, $this->attributeTitleBudget, $this->inGfmTableCell,
-            $this->backtickOnLine, $this->inLinkText, $this->urlBreaks,
+            $this->backtickOnLine, $this->inLinkText, $this->urlBreaks, $this->inHeading,
         ];
         $this->siblingBoundaries = new WeakMap();
         $this->footnoteLabels = $this->mapFootnoteLabels($document);
@@ -191,6 +200,7 @@ class MarkdownRenderer implements RendererInterface
         $this->backtickOnLine = false;
         $this->inLinkText = false;
         $this->urlBreaks = null;
+        $this->inHeading = false;
         $this->attributeTitleBytes = 0;
         // The same bound as abbreviation expansion.
         $this->attributeTitleBudget = max(self::ABBREVIATION_BUDGET_BASE, self::ABBREVIATION_BUDGET_FACTOR * $document->getSourceLength());
@@ -203,7 +213,7 @@ class MarkdownRenderer implements RendererInterface
                 $this->precedingListMarker, $this->renderedListMarker, $this->endsWithCode,
                 $this->codeFollowsCode, $this->listDepth, $this->inBlockQuote,
                 $this->attributeTitleBytes, $this->attributeTitleBudget, $this->inGfmTableCell,
-                $this->backtickOnLine, $this->inLinkText, $this->urlBreaks,
+                $this->backtickOnLine, $this->inLinkText, $this->urlBreaks, $this->inHeading,
             ] = $outer;
         }
 
@@ -261,7 +271,7 @@ class MarkdownRenderer implements RendererInterface
             $node instanceof LineBlock => $this->renderLineBlock($node),
             $node instanceof Footnote => $this->renderFootnote($node),
             // renderParagraph() checks the line from the marker on, as a block marker can span several nodes.
-            $node instanceof Text => ($atLineStart ? self::LINE_START : '') . $this->escapeTextNode($node),
+            $node instanceof Text => ($atLineStart ? self::LINE_START : '') . str_replace("\v", '', $this->escapeTextNode($node)),
             // Keep the backslash so the literal stays literal when re-parsed as
             // Markdown: a bare `.` from `\.` would turn `1\. x` back into an
             // ordered list. EscapedText only ever holds escaped ASCII
@@ -275,11 +285,11 @@ class MarkdownRenderer implements RendererInterface
             $node instanceof Code => $this->renderCode($node),
             $node instanceof Link => $this->renderLink($node),
             $node instanceof Image => $this->renderImage($node),
-            $node instanceof HardBreak => $this->lineBreak("  \n"),
+            $node instanceof HardBreak => $this->lineBreak(self::HARD_BREAK),
             $node instanceof SoftBreak => $this->lineBreak(match ($this->softBreakMode) {
                 SoftBreakMode::Newline => "\n",
                 SoftBreakMode::Space => ' ',
-                SoftBreakMode::Break => "  \n", // Markdown hard break
+                SoftBreakMode::Break => self::HARD_BREAK,
             }),
             $node instanceof Superscript => $this->renderSuperscript($node),
             $node instanceof Subscript => $this->renderSubscript($node),
@@ -321,6 +331,9 @@ class MarkdownRenderer implements RendererInterface
         $lineBacktick = $outerBacktick;
         foreach ($node->getChildren() as $child) {
             $this->precedingListMarker = $listMarker;
+            // A nested list would take the next paragraph as its own text; these blocks end it by themselves.
+            $needsBlank = $listMarker !== null && !$child instanceof ListBlock && !$child instanceof BlockQuote
+                && !$child instanceof CodeBlock && !$child instanceof Heading && !$child instanceof ThematicBreak;
             $this->backtickOnLine = !$child instanceof BlockNode && $pending === 0 && $lineBacktick;
             try {
                 $piece = $this->renderNode($child);
@@ -346,7 +359,7 @@ class MarkdownRenderer implements RendererInterface
             }
             if ($child instanceof BlockNode) {
                 // A nested container keeps its first block's leading separator for the outer join; render() trims the document.
-                $separator = min(2, $pending + $leading);
+                $separator = $needsBlank ? 2 : min(2, $pending + $leading);
                 $trailing = min(2, strlen($piece) - $leading - strlen($body));
             } else {
                 $separator = $pending;
@@ -375,15 +388,31 @@ class MarkdownRenderer implements RendererInterface
         $this->atLineStart = false;
         $content = preg_replace_callback(
             '/' . self::LINE_START . '([^\n]*)/',
-            fn (array $match): string => $this->escapeLineStart(str_replace(self::LINE_START, '', $match[1])),
+            fn (array $match): string => str_ends_with($match[1], " \v ")
+                ? substr($this->escapeLineStart(str_replace([self::LINE_START, "\v"], '', $match[1])), 0, -2) . " \v "
+                : $this->escapeLineStart(str_replace(self::LINE_START, '', $match[1])),
             $content,
         ) ?? $content;
 
-        return $content . "\n\n";
+        return $this->keepOuterBreaks($content) . "\n\n";
+    }
+
+    /**
+     * Markdown ignores a hard break at the edge of a paragraph, and one on a line of its own ends the paragraph.
+     */
+    private function keepOuterBreaks(string $content): string
+    {
+        $body = rtrim($content, " \v\n");
+        $breaks = substr_count($content, self::HARD_BREAK, strlen($body));
+
+        return (preg_replace('/^' . self::HARD_BREAK . '/m', '<br>', $body) ?? $body) . str_repeat('<br>', $breaks);
     }
 
     protected function lineBreak(string $break): string
     {
+        if ($this->inHeading) {
+            return $break === self::HARD_BREAK ? '<br>' : ' ';
+        }
         $this->atLineStart = str_ends_with($break, "\n");
 
         return $break;
@@ -408,7 +437,16 @@ class MarkdownRenderer implements RendererInterface
     {
         $prefix = str_repeat('#', $node->getLevel()) . ' ';
 
-        return $prefix . $this->renderChildren($node) . "\n\n";
+        $outer = $this->inHeading;
+        $this->inHeading = true;
+        try {
+            $content = $this->renderChildren($node);
+        } finally {
+            $this->inHeading = $outer;
+        }
+
+        // An ATX heading is one line; code spans and titles can hold line breaks too.
+        return $prefix . str_replace("\n", ' ', $content) . "\n\n";
     }
 
     protected function renderCodeBlock(CodeBlock $node): string
@@ -485,6 +523,9 @@ class MarkdownRenderer implements RendererInterface
                 }
 
                 $content = trim($this->renderChildren($child));
+                if (!$node->isTight() && $output !== '') {
+                    $output .= "\n";
+                }
                 // Handle multi-line list items
                 $lines = explode("\n", $content);
                 $firstLine = array_shift($lines);
@@ -640,7 +681,8 @@ class MarkdownRenderer implements RendererInterface
 
                 $width = max($width, count($cells));
                 $rowAlignments[] = [$child->isHeader(), $alignmentsOfRow];
-                if ($child->isHeader()) {
+                // GFM has one header row; later ones stay as body rows.
+                if ($child->isHeader() && $headerRow === null) {
                     $headerRow = $cells;
                 } else {
                     $rows[] = '| ' . implode(' | ', $cells) . ' |';
@@ -1388,7 +1430,8 @@ class MarkdownRenderer implements RendererInterface
     protected function renderRawInline(RawInline $node): string
     {
         if ($node->getFormat() === 'html') {
-            return $node->getContent();
+            // Passed on as written, also where Markdown reads two spaces at a line end as a hard break.
+            return str_replace("\v", '', $node->getContent());
         }
 
         return '';

@@ -1460,4 +1460,45 @@ DJOT;
 
         $this->assertSame("a[^fn_2] b[^see [^fn]\n\n[^fn_2]: t\n", $result);
     }
+
+    /**
+     * @return array<string, array{string, string}>
+     */
+    public static function blockStructureCases(): array
+    {
+        return [
+            'loose list' => ["- a\n\n- b\n", "- a\n\n- b\n"],
+            'tight list' => ["- a\n- b\n", "- a\n- b\n"],
+            'loose ordered list' => ["1. a\n\n2. b\n", "1. a\n\n2. b\n"],
+            'loose task list' => ["- [x] a\n\n- [ ] b\n", "- [x] a\n\n- [ ] b\n"],
+            'loose nested list' => ["- a\n\n  - b\n\n  - c\n", "- a\n\n  - b\n\n  - c\n"],
+            'loose list in a quote' => ["> - a\n>\n> - b\n", "> - a\n> \n> - b\n"],
+            'paragraph after a nested list' => ["- a\n\n  - b\n\n  c\n", "- a\n\n  - b\n\n  c\n"],
+            'quote after a nested list' => ["- - a\n\n  > b\n- c\n", "- - a\n  > b\n- c\n"],
+            'heading over two lines' => ["# a\nb\n", "# a b\n"],
+            'heading with a hard break' => ["# a\\\nb\n", "# a<br>b\n"],
+            'heading with code over two lines' => ["# `a\nb`\n", "# `a b`\n"],
+            'final hard break' => ["a\\\n", "a<br>\n"],
+            'two hard breaks' => ["a\\\n\\\nb\n", "a  \n<br>b\n"],
+            'first hard break' => ["\\\na\n", "<br>a\n"],
+            'raw HTML that starts with a blank line' => ["`  \n<span>ok</span>`{=html}\n", "<span>ok</span>\n"],
+            'raw HTML with spaces before a line end' => ["a `<b>x  \ny</b>`{=html}\n", "a <b>x  \ny</b>\n"],
+            'vertical tab before a comment' => ["a \v \n{%c%}\n", "a\n"],
+            'spaces before raw HTML that is a line end' => ["a  `\n`{=html}\n", "a\n"],
+            'spaces in a raw HTML attribute' => ["`<span title=\"x  \ny\">z</span>`{=html}\n", "<span title=\"x  \ny\">z</span>\n"],
+            'backslash before a line end in raw HTML' => ["`<b>x\\ \ny</b>`{=html}\n", "<b>x\\ \ny</b>\n"],
+            'hard break after an underline' => ["a\n===\\\nb\n", "a\n\\===  \nb\n"],
+            'raw HTML line end in emphasis' => ["x _`\n<span>ok</span>`{=html}_ y\n", "x \n*<span>ok</span>* y\n"],
+            'raw HTML line end after an underline' => ["a\n===`\n<span>ok</span>`{=html}\n", "a\n\\===\n<span>ok</span>\n"],
+            'hard break before a raw HTML line end' => ["a\\\n`\n`{=html}\n", "a<br>\n"],
+            'raw HTML that ends with a line end' => ["a `<b>x</b>  \n`{=html}\n", "a <b>x</b>\n"],
+            'two header rows' => ["|a|\n|-|\n|b|\n|-|\n|c|\n", "| a |\n| --- |\n| b |\n| c |\n"],
+        ];
+    }
+
+    #[DataProvider('blockStructureCases')]
+    public function testBlockStructureSurvives(string $djot, string $markdown): void
+    {
+        $this->assertSame($markdown, $this->renderer->render($this->converter->parse($djot)));
+    }
 }

@@ -34,7 +34,6 @@ use Djot\Node\Inline\HardBreak;
 use Djot\Node\Inline\Image;
 use Djot\Node\Inline\Link;
 use Djot\Node\Inline\Math;
-use Djot\Node\Inline\Mention;
 use Djot\Node\Inline\RawInline;
 use Djot\Node\Inline\SoftBreak;
 use Djot\Node\Inline\Symbol;
@@ -70,6 +69,15 @@ class PlainTextRenderer implements RendererInterface
     protected SoftBreakMode $softBreakMode = SoftBreakMode::Space;
 
     /**
+     * Code by the token that stands for it until render() has normalized the whitespace; null outside render().
+     *
+     * @var array<string, string>|null
+     */
+    private ?array $heldCode = null;
+
+    private string $codeToken = '';
+
+    /**
      * Set how soft breaks are rendered
      *
      * @param \Djot\Renderer\SoftBreakMode $mode How to render soft breaks:
@@ -94,17 +102,34 @@ class PlainTextRenderer implements RendererInterface
 
     public function render(Document $document): string
     {
-        $text = StringUtil::stripControlCharacters($this->renderChildren($document));
+        // A render listener may render another document with this renderer.
+        $outer = [$this->heldCode, $this->codeToken];
+        $this->heldCode = [];
+        $this->codeToken = 'code' . bin2hex(random_bytes(8)) . 'x';
+        try {
+            $text = StringUtil::stripControlCharacters($this->renderChildren($document));
 
-        // Normalize multiple blank lines to single
-        $text = preg_replace("/\n{3,}/", "\n\n", $text) ?? $text;
+            // Normalize multiple blank lines to single
+            $text = preg_replace("/\n{3,}/", "\n\n", $text) ?? $text;
 
-        $text = trim($text) . "\n";
+            $text = $this->restoreCode(trim($text) . "\n");
+        } finally {
+            [$this->heldCode, $this->codeToken] = $outer;
+        }
 
         // The internal non-breaking-space placeholder collapses to an
         // ordinary space in plain text. Done as the final step, after trimming, so
         // placeholder-derived leading indentation (e.g. in a line block) survives.
         return str_replace(StringUtil::NBSP_PLACEHOLDER, ' ', $text);
+    }
+
+    private function restoreCode(string $text): string
+    {
+        return preg_replace_callback(
+            '/' . $this->codeToken . '\d+;/',
+            fn (array $match): string => $this->heldCode[$match[0]] ?? '',
+            $text,
+        ) ?? $text;
     }
 
     protected function renderNode(Node $node): string
@@ -192,7 +217,19 @@ class PlainTextRenderer implements RendererInterface
 
     protected function renderCodeBlock(CodeBlock $node): string
     {
-        return $node->getContent() . "\n\n";
+        $content = $node->getContent();
+        if ($this->heldCode === null) {
+            return $content . "\n\n";
+        }
+        // The last line ending is the block's, not a blank line of the code.
+        $content = StringUtil::stripControlCharacters(str_ends_with($content, "\n") ? substr($content, 0, -1) : $content);
+        if ($content === '') {
+            return "\n\n";
+        }
+        $token = $this->codeToken . count($this->heldCode) . ';';
+        $this->heldCode[$token] = $content;
+
+        return $token . "\n\n";
     }
 
     protected function renderFigure(Figure $node): string
@@ -328,11 +365,8 @@ class PlainTextRenderer implements RendererInterface
 
     protected function renderLink(Link $node): string
     {
-        if ($node instanceof Mention && ($node->getDestination() ?? '') === '') {
-            return $this->renderChildren($node);
-        }
-        $url = $node->getDestination();
-        if ($url === null || UrlSafety::hasDangerousScheme($url)) {
+        $url = $node->getDestination() ?? '';
+        if ($url === '' || UrlSafety::hasDangerousScheme($url)) {
             return $this->renderChildren($node);
         }
 
