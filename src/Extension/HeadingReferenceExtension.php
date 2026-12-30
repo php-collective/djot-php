@@ -224,64 +224,17 @@ class HeadingReferenceExtension implements ResettableExtensionInterface, BeforeR
 
     protected function resolveRenderedReferences(string $html): string
     {
-        foreach ($this->placeholders as $placeholder => $data) {
-            $target = $data['target'];
-            $displayText = $data['displayText'];
-            $normalizedTarget = $this->normalizeQuotes($target);
-            $count = $this->headingTargetCounts[$normalizedTarget] ?? 0;
-            // The random placeholder alone identifies the link: the renderer may
-            // blank a scheme-like data-heading-ref value.
-            $quotedPlaceholder = preg_quote($this->escapeAttribute($placeholder), '/');
-            $quotedDisplayText = preg_quote($this->escape($displayText), '/');
-
-            if ($count === 1 && isset($this->headingTargets[$normalizedTarget])) {
-                $html = (string)preg_replace_callback(
-                    '/<a\b(?P<before>[^>]*)\bhref="' . $quotedPlaceholder . '"(?P<after>[^>]*)>'
-                    . $quotedDisplayText
-                    . '<\/a>/u',
-                    function (array $matches) use ($target, $displayText, $normalizedTarget): string {
-                        $before = $this->stripInternalHeadingReferenceAttribute($matches['before']);
-                        $after = $this->stripInternalHeadingReferenceAttribute($matches['after']);
-
-                        if ($this->roundTripMode) {
-                            $after .= ' data-djot-heading-ref="' . $this->escapeAttribute($target) . '"';
-                            if ($displayText !== $target) {
-                                $after .= ' data-djot-heading-ref-display="'
-                                    . $this->escapeAttribute($displayText) . '"';
-                            }
-                        }
-
-                        return '<a'
-                            . $before
-                            . 'href="#' . $this->escapeAttribute($this->headingTargets[$normalizedTarget]) . '"'
-                            . $after
-                            . '>'
-                            . $this->escape($displayText)
-                            . '</a>';
-                    },
-                    $html,
-                    1,
-                );
-
-                continue;
-            }
-
-            // Fallback: replace link with literal [[target]] or [[target|text]] syntax
-            $fallback = $target === $displayText
-                ? '[[' . $target . ']]'
-                : '[[' . $target . '|' . $displayText . ']]';
-
-            $pattern = '/<a\b[^>]*href="'
-                . $quotedPlaceholder
-                . '"[^>]*>'
-                . $quotedDisplayText
-                . '<\/a>/u';
-            $html = (string)preg_replace_callback(
-                $pattern,
-                fn (): string => $this->escape($fallback),
-                $html,
-                1,
+        if ($this->placeholders !== []) {
+            $prefixes = array_map(
+                fn (string $prefix): string => preg_quote($this->escapeAttribute($prefix), '/'),
+                array_filter([self::PLACEHOLDER, $this->placeholderPrefix], static fn (string $prefix): bool => $prefix !== ''),
             );
+            // One pass for all references keeps the time linear.
+            $html = preg_replace_callback(
+                '/<a\b(?P<before>[^>]*)\bhref="(?P<placeholder>(?:' . implode('|', $prefixes) . ')[^"]*)"(?P<after>[^>]*)>(?P<text>[^<]*)<\/a>/',
+                $this->resolveRenderedReference(...),
+                $html,
+            ) ?? $html;
         }
 
         $this->placeholders = [];
@@ -289,6 +242,38 @@ class HeadingReferenceExtension implements ResettableExtensionInterface, BeforeR
         $this->placeholderPrefix = '';
 
         return $html;
+    }
+
+    /**
+     * @param array<array-key, string> $matches
+     */
+    private function resolveRenderedReference(array $matches): string
+    {
+        // The random placeholder alone identifies the link: the renderer may
+        // blank a scheme-like data-heading-ref value.
+        $data = $this->placeholders[html_entity_decode($matches['placeholder'], ENT_COMPAT | ENT_HTML5, 'UTF-8')] ?? null;
+        if ($data === null || $matches['text'] !== $this->escape($data['displayText'])) {
+            return $matches[0];
+        }
+
+        ['target' => $target, 'displayText' => $displayText] = $data;
+        $normalizedTarget = $this->normalizeQuotes($target);
+        if (($this->headingTargetCounts[$normalizedTarget] ?? 0) !== 1 || !isset($this->headingTargets[$normalizedTarget])) {
+            // Fallback: replace link with literal [[target]] or [[target|text]] syntax
+            return $this->escape($target === $displayText ? "[[$target]]" : "[[$target|$displayText]]");
+        }
+
+        $before = $this->stripInternalHeadingReferenceAttribute($matches['before']);
+        $after = $this->stripInternalHeadingReferenceAttribute($matches['after']);
+        if ($this->roundTripMode) {
+            $after .= ' data-djot-heading-ref="' . $this->escapeAttribute($target) . '"';
+            if ($displayText !== $target) {
+                $after .= ' data-djot-heading-ref-display="' . $this->escapeAttribute($displayText) . '"';
+            }
+        }
+
+        return '<a' . $before . 'href="#' . $this->escapeAttribute($this->headingTargets[$normalizedTarget]) . '"' . $after . '>'
+            . $matches['text'] . '</a>';
     }
 
     protected function rebuildPlaceholdersForDocument(Node $node): void
