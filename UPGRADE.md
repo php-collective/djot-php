@@ -110,7 +110,7 @@ Profiles and link policies:
 
 Markdown output:
 
-- Text that Markdown would read as a tag, autolink, link or footnote is escaped in more places. If a paragraph holds a tag as text or code, or a link as code, a space separates it from a bare URL directly before it.
+- Text that Markdown would read as a tag, autolink, link or footnote is escaped in more places. A space separates a bare URL from an escaped tag, code or a link directly after it, if the paragraph holds a tag as text or code, or a link as code.
 - A line break inside inline code becomes a space where the next line would start a block.
 
 `HtmlToDjot`:
