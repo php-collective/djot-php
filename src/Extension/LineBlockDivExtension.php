@@ -13,6 +13,7 @@ use Djot\Node\Node;
 use Djot\Parser\Block\FencedBlockParser;
 use Djot\Parser\BlockParser;
 use Djot\Parser\InlineParser;
+use Djot\Util\StringUtil;
 
 /**
  * Adds a fenced line-block div: `::: |`.
@@ -238,11 +239,11 @@ class LineBlockDivExtension implements ExtensionInterface
      *   line can still wrap between words.
      *
      * Each preserved column is emitted via the internal non-breaking-space
-     * placeholder (U+E000, the same sentinel the parser uses for an escaped
-     * space): the HTML renderer turns it into `&nbsp;`, Markdown keeps a real
-     * U+00A0 (so the gap survives a round-trip and is never read as indented
-     * code), and plain text / ANSI use an ordinary space. A private-use character
-     * is used so it never collides with a literal U+00A0 in the author's text.
+     * placeholder (StringUtil::NBSP_PLACEHOLDER, the same sentinel the parser
+     * uses for an escaped space): the HTML renderer turns it into `&nbsp;`,
+     * Markdown keeps a real U+00A0 (so the gap survives a round-trip and is never
+     * read as indented code), and plain text / ANSI use an ordinary space. The
+     * placeholder never collides with a literal U+00A0 in the author's text.
      * Tabs expand to four-column stops. Text segments between gaps are
      * inline-parsed, so emphasis, links, and the rest still work.
      *
@@ -288,7 +289,7 @@ class LineBlockDivExtension implements ExtensionInterface
                     $inlineParser->parse($paragraph, $text, $lineNo);
                     $text = '';
                 }
-                $paragraph->appendChild(new Text(str_repeat("\u{E000}", $width)));
+                $paragraph->appendChild(new Text(str_repeat(StringUtil::NBSP_PLACEHOLDER, $width)));
 
                 continue;
             }

@@ -11,6 +11,7 @@ use Djot\Node\Inline\Span;
 use Djot\Node\Inline\Text;
 use Djot\Node\Node;
 use Djot\Parser\InlineParser;
+use Djot\Util\StringUtil;
 use JsonException;
 
 /**
@@ -188,7 +189,7 @@ class CitationsExtension implements ExtensionInterface, BeforeRenderExtensionInt
         }
 
         if ($this->inlineParser === null) {
-            $span->appendChild(new Text($rendered));
+            $span->appendChild(new Text(StringUtil::scrubPlaceholder($rendered)));
 
             return;
         }

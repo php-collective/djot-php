@@ -10,6 +10,29 @@ namespace Djot\Util;
 final class StringUtil
 {
     /**
+     * Internal marker for an escaped space (`\ `), rendered as a no-break space.
+     *
+     * A Unicode noncharacter (reserved for process-internal use). The block
+     * parser replaces it with U+FFFD in the source, so the marker never collides
+     * with a character the author wrote.
+     *
+     * @var string
+     */
+    public const NBSP_PLACEHOLDER = "\u{FDD0}";
+
+    /**
+     * Replace NBSP_PLACEHOLDER in source text with U+FFFD (same byte length, so offsets hold).
+     *
+     * Every entry point that parses author text calls this first.
+     */
+    public static function scrubPlaceholder(string $text): string
+    {
+        return str_contains($text, self::NBSP_PLACEHOLDER)
+            ? str_replace(self::NBSP_PLACEHOLDER, "\u{FFFD}", $text)
+            : $text;
+    }
+
+    /**
      * Find a safe code fence marker that doesn't conflict with content
      *
      * Returns backticks (` or ```) that don't appear in the content,
@@ -35,13 +58,13 @@ final class StringUtil
      * Escape string for safe HTML output (attributes and text content)
      *
      * Escapes <, >, &, and quotes. Also converts the internal nbsp placeholder
-     * (U+E000) to &nbsp; entity.
+     * (NBSP_PLACEHOLDER) to &nbsp; entity.
      */
     public static function escapeHtml(string $value): string
     {
         $escaped = htmlspecialchars($value, ENT_COMPAT | ENT_HTML5, 'UTF-8');
 
-        return str_replace("\u{E000}", '&nbsp;', $escaped);
+        return str_replace(self::NBSP_PLACEHOLDER, '&nbsp;', $escaped);
     }
 
     /**

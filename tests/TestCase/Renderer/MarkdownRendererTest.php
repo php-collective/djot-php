@@ -7,8 +7,10 @@ namespace Djot\Test\TestCase\Renderer;
 use Djot\Converter\MarkdownToDjot;
 use Djot\DjotConverter;
 use Djot\Event\RenderEvent;
+use Djot\Node\Inline\FootnoteRef;
 use Djot\Node\Inline\Symbol;
 use Djot\Renderer\MarkdownRenderer;
+use Djot\Util\StringUtil;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 
@@ -1272,7 +1274,10 @@ DJOT;
 
     public function testPlaceholderInAnUnresolvedLabelIsReservedAsANoBreakSpace(): void
     {
-        $result = $this->renderer->render($this->converter->parse("x[^fn\u{E000}] y[^ä]\n\n[^ä]: test"));
+        $document = $this->converter->parse("x[^q] y[^ä]\n\n[^ä]: test");
+        $paragraph = $document->getChildren()[0];
+        $paragraph->replaceChild(1, new FootnoteRef('fn' . StringUtil::NBSP_PLACEHOLDER));
+        $result = $this->renderer->render($document);
 
         $this->assertSame("x[^fn\u{00A0}] y[^fn_2]\n\n[^fn_2]: test\n", $result);
     }
