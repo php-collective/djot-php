@@ -1,5 +1,31 @@
 # Upgrade Guide
 
+## Upgrading to 0.2.0
+
+### Breaking change: a tab in indentation counts as one column
+
+A tab counted as two columns before. It now counts as one, as in djot.js.
+
+Documents indented with one tab per level keep their structure. These can change:
+
+- Lists that mix tabs and spaces. In the list below, `b` was a sibling of `a` and is now nested in it:
+
+  ```djot
+  - c
+
+  	- a
+
+    - b
+  ```
+
+- Lines that start with a tab and a block marker. A tab-indented heading, block quote, table row, definition or attribute line was often read as text, and now opens its block.
+
+To keep the old structure, replace each tab in the indentation of lists with two spaces before you upgrade.
+
+Nothing changes in how lists nest if you use `nestedListsWithoutBlankLine`, `blocksInterruptParagraphs`, `nestedBlocksInLists` or `significantNewlines`: there a tab still counts as two columns.
+
+`IndentationHelper::TAB_WIDTH` is now `1`. `getLeadingSpaces()` and `stripLeadingIndent()` take the tab width as an optional last parameter.
+
 ## Upgrading to 0.1.38
 
 ### Behavior changes: output now matches djot.js

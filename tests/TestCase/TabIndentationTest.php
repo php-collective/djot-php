@@ -12,8 +12,7 @@ use PHPUnit\Framework\TestCase;
  * Tests for tab character handling in djot parsing.
  *
  * Related to upstream issue: https://github.com/jgm/djot/issues/255
- * The djot spec doesn't explicitly define tab handling, so these tests
- * document current behavior for reference.
+ * The djot spec doesn't define tab handling; djot.js is the reference here.
  */
 class TabIndentationTest extends TestCase
 {
@@ -251,16 +250,84 @@ class TabIndentationTest extends TestCase
     }
 
     /**
-     * Heading with leading tab - should NOT be a heading.
+     * Expected output is that of djot.js, where a tab counts as one column.
+     *
+     * @return array<string, array{string, string}>
      */
-    public function testHeadingWithLeadingTab(): void
+    public static function tabColumnProvider(): array
     {
-        $input = "\t# Not a heading";
-        $result = $this->converter->convert($input);
+        return [
+            'list item left by a tab' => [
+                " - a\n\n\tb\n",
+                "<ul>\n<li>\na\n</li>\n</ul>\n<p>b</p>\n",
+            ],
+            'tab and spaces for one list' => [
+                "- c\n\n\t- a\n\n  - b\n",
+                "<ul>\n<li>\nc\n<ul>\n<li>\na\n<ul>\n<li>\nb\n</li>\n</ul>\n</li>\n</ul>\n</li>\n</ul>\n",
+            ],
+            'sublist on the marker line' => [
+                "-\t-\ta\n\n\t\t-\tb\n",
+                "<ul>\n<li>\n<ul>\n<li>\n<p>a</p>\n</li>\n<li>\n<p>b</p>\n</li>\n</ul>\n</li>\n</ul>\n",
+            ],
+            'less indented later item' => [
+                "\t\t-\tt\n- a\n  ```\n",
+                "<ul>\n<li>\nt\n</li>\n<li>\na\n</li>\n</ul>\n<pre><code></code></pre>\n",
+            ],
+            'definition body' => [
+                ": a\n\n\t : term\n   * * *\n",
+                "<dl>\n<dt>a</dt>\n<dd>\n<dl>\n<dt>term\n* * *</dt>\n<dd>\n</dd>\n</dl>\n</dd>\n</dl>\n",
+            ],
+            'attributes before a definition' => [
+                "{.foo}\n\t: term\n",
+                "<dl class=\"foo\">\n<dt>term</dt>\n<dd>\n</dd>\n</dl>\n",
+            ],
+            'attribute line before a list' => [
+                "\t{.c}\n- a\n",
+                "<ul class=\"c\">\n<li>\na\n</li>\n</ul>\n",
+            ],
+            'attribute line before a paragraph' => [
+                "\t{.c}\npara\n",
+                "<p class=\"c\">para</p>\n",
+            ],
+            'table row in a definition' => [
+                ": t\n\n  ---\n  \t| x |\n  ~~~\nlazy\n",
+                "<dl>\n<dt>t</dt>\n<dd>\n<hr>\n<table>\n<tr>\n<td>x</td>\n</tr>\n</table>\n<pre><code></code></pre>\n</dd>\n</dl>\n<p>lazy</p>\n",
+            ],
+            'text after a reference definition in a quote' => [
+                ">  [a]: foo\n> \tbar\ntail\n",
+                "<blockquote>\n<p>bar\ntail</p>\n</blockquote>\n",
+            ],
+            'heading' => [
+                "\t# h\n\t# more\n",
+                "<section id=\"h-more\">\n<h1>h\nmore</h1>\n</section>\n",
+            ],
+            'block quote' => [
+                "\t> q\n\t> r\n",
+                "<blockquote>\n<p>q\nr</p>\n</blockquote>\n",
+            ],
+            'caption' => [
+                "| a |\n\t^ cap\n",
+                "<table>\n<caption>cap</caption>\n<tr>\n<td>a</td>\n</tr>\n</table>\n",
+            ],
+            'footnote definition' => [
+                "a[^n]\n\n\t[^n]: note\n",
+                "<p>a<a id=\"fnref1\" href=\"#fn1\" role=\"doc-noteref\"><sup>1</sup></a></p>\n<section role=\"doc-endnotes\">\n<hr>\n<ol>\n<li id=\"fn1\">\n<p>note<a href=\"#fnref1\" role=\"doc-backlink\">↩︎</a></p>\n</li>\n</ol>\n</section>\n",
+            ],
+        ];
+    }
 
-        // Tab-indented # should not be a heading
-        $this->assertStringNotContainsString('<h1>', $result);
-        $this->assertStringContainsString('<p>', $result);
+    #[DataProvider('tabColumnProvider')]
+    public function testTabCountsAsOneColumn(string $input, string $expected): void
+    {
+        $this->assertSame($expected, $this->converter->convert($input));
+    }
+
+    public function testTabReachesTheContentOfAnItemWithoutBlankLines(): void
+    {
+        $this->assertSame(
+            "<ul>\n<li>\na\n<ul>\n<li>\nb\n<ul>\n<li>\nc\n</li>\n</ul>\n</li>\n</ul>\n</li>\n</ul>\n",
+            (new DjotConverter(nestedListsWithoutBlankLine: true))->convert("- a\n\t- b\n\t\t- c\n"),
+        );
     }
 
     /**
@@ -298,9 +365,9 @@ class TabIndentationTest extends TestCase
             'heading continuation' => ["# a\n#\tb\n", "<section id=\"a-b\">\n<h1>a\nb</h1>\n</section>\n"],
             'heading ends a list' => ["- a\n#\th\n", "<ul>\n<li>\na\n</li>\n</ul>\n<section id=\"h\">\n<h1>h</h1>\n</section>\n"],
             'heading in a definition' => [": t\n\n  #\th\n", "<dl>\n<dt>t</dt>\n<dd>\n<h1 id=\"h\">h</h1>\n</dd>\n</dl>\n"],
-            'tab-indented definition marker keeps the attributes' => [
+            'tab-indented definition marker takes the attributes' => [
                 "{#anchor}\n\t:\tterm\n",
-                "<p id=\"anchor\">:\tterm</p>\n",
+                "<dl id=\"anchor\">\n<dt>term</dt>\n<dd>\n</dd>\n</dl>\n",
             ],
             'definition term after a table' => [
                 "| a |\n:\tterm\n\n  def\n",

@@ -226,9 +226,9 @@ class DefinitionBodyIndentTest extends TestCase
                 ": t\n\n - ~~~\n   x\n   ~~~\n",
                 "<dl>\n<dt>t</dt>\n<dd>\n<ul>\n<li>\n<pre><code>x\n</code></pre>\n</li>\n</ul>\n</dd>\n</dl>\n",
             ],
-            'tab before a heading leaves fence-shaped text' => [
+            'tab before a heading in front of a fence' => [
                 ": t\n\n  \t# h\n  ~~~\n  {#d}\n",
-                "<dl>\n<dt>t</dt>\n<dd id=\"d\">\n<p># h\n~~~</p>\n</dd>\n</dl>\n",
+                "<dl>\n<dt>t</dt>\n<dd>\n<h1 id=\"h\">h</h1>\n<pre><code>{#d}\n</code></pre>\n</dd>\n</dl>\n",
             ],
             'fence after a blank quote line closes with the quote' => [
                 ": t\n\n  > a\n  >\n  > ~~~\n  {#d}\n",

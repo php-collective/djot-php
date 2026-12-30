@@ -151,6 +151,8 @@ final class OpenTextScanner
      */
     private int $paragraph = 0;
 
+    private int $tabWidth = IndentationHelper::TAB_WIDTH;
+
     /**
      * @param \Djot\Parser\Block\FencedBlockParser $fences
      * @param \Djot\Parser\Block\ListParser $lists
@@ -175,11 +177,18 @@ final class OpenTextScanner
      * @param \Closure(string, int): int|array{array<int, int>, int} $lostColumns How many columns the containers
      *     around a line took off it: a function, or the numbers by line and the one for the other lines.
      * @param int|null $termColumn
+     * @param int $tabWidth
      */
-    public function startingAt(int $start, int $maxContainers, Closure|array $lostColumns = [[], 0], ?int $termColumn = null): self
-    {
+    public function startingAt(
+        int $start,
+        int $maxContainers,
+        Closure|array $lostColumns = [[], 0],
+        ?int $termColumn = null,
+        int $tabWidth = IndentationHelper::TAB_WIDTH,
+    ): self {
         $scanner = clone $this;
         $scanner->scanned = $start;
+        $scanner->tabWidth = $tabWidth;
         $scanner->maxContainers = $maxContainers;
         $scanner->lostColumns = $lostColumns;
         if ($termColumn !== null) {
@@ -358,7 +367,7 @@ final class OpenTextScanner
         $this->lazyColumn = null;
         if (in_array('footnote', array_column($this->containers, 'type'), true)) {
             // A note reads any indentation as its own, so the quote's does not count.
-            return substr($line, strspn($line, ' ', 0, $lead));
+            return substr($line, strspn($line, " \t", 0, $lead));
         }
         if ($this->fences->parseFencedCommentOpener($line) === null) {
             return $line;
@@ -613,10 +622,6 @@ final class OpenTextScanner
 
                 continue;
             }
-            if ($char === '#' && strcspn($line, "\t", $base, $pos - $base) < $pos - $base) {
-                // The heading parser takes only spaces before the marker.
-                break;
-            }
             $rest = substr($line, $pos);
             // `%%%` and `^ ` are text as a definition term and as an indented lazy line.
             $isText = $startedBy === 'term'
@@ -667,11 +672,7 @@ final class OpenTextScanner
             }
             [$type, $markerLength, $width, $length, $marker] = $container;
             $markerColumn = $column;
-            if ($type === 'footnote') {
-                // Only spaces before a note's marker count against the lines below it.
-                $markerColumn -= $indent - strspn($line, ' ', $base);
-            }
-            $list = $markerColumn - substr_count($line, "\t", $base, $pos - $base);
+            $list = $markerColumn - substr_count($line, "\t", $base, $pos - $base) * ($this->tabWidth - 1);
             $previous = $this->containers[$matched] ?? null;
             if ($marker !== null && ($previous['marker'] ?? null) !== null && $this->lists->itemMatchesList($previous['marker'], $marker)) {
                 $list = $previous['list'];
@@ -829,7 +830,7 @@ final class OpenTextScanner
      */
     private function columns(string $line, int $from, int $to): int
     {
-        return $from < $to ? $to - $from + substr_count($line, "\t", $from, $to - $from) * (IndentationHelper::TAB_WIDTH - 1) : 0;
+        return $from < $to ? $to - $from + substr_count($line, "\t", $from, $to - $from) * ($this->tabWidth - 1) : 0;
     }
 
     /**
@@ -841,7 +842,7 @@ final class OpenTextScanner
             return min($from + $columns, $to);
         }
 
-        return strlen($line) - strlen(IndentationHelper::stripLeadingIndent(substr($line, $from), $columns));
+        return strlen($line) - strlen(IndentationHelper::stripLeadingIndent(substr($line, $from), $columns, $this->tabWidth));
     }
 
     private function closesFence(string $rest): bool
@@ -1000,7 +1001,7 @@ final class OpenTextScanner
         }
         $width = min($width, $pos);
 
-        return $lost + $pos > $this->flatColumn && strspn($line, ' ', 0, $width) === $width ? $width : null;
+        return $lost + $pos > $this->flatColumn && strspn($line, " \t", 0, $width) === $width ? $width : null;
     }
 
     private function isQuoteMarker(string $line, int $pos): bool
