@@ -99,6 +99,13 @@ class MarkdownRenderer implements RendererInterface
     private const LINE_START = "\x00";
 
     /**
+     * A hard break, told apart from the same spaces in text or raw HTML by a marker that render() strips.
+     *
+     * @var string
+     */
+    private const HARD_BREAK = " \v \n";
+
+    /**
      * Marker of the list block rendered right before the current node, null if another block came between.
      */
     private ?string $precedingListMarker = null;
@@ -278,11 +285,11 @@ class MarkdownRenderer implements RendererInterface
             $node instanceof Code => $this->renderCode($node),
             $node instanceof Link => $this->renderLink($node),
             $node instanceof Image => $this->renderImage($node),
-            $node instanceof HardBreak => $this->lineBreak("  \n"),
+            $node instanceof HardBreak => $this->lineBreak(self::HARD_BREAK),
             $node instanceof SoftBreak => $this->lineBreak(match ($this->softBreakMode) {
                 SoftBreakMode::Newline => "\n",
                 SoftBreakMode::Space => ' ',
-                SoftBreakMode::Break => "  \n", // Markdown hard break
+                SoftBreakMode::Break => self::HARD_BREAK,
             }),
             $node instanceof Superscript => $this->renderSuperscript($node),
             $node instanceof Subscript => $this->renderSubscript($node),
@@ -381,7 +388,9 @@ class MarkdownRenderer implements RendererInterface
         $this->atLineStart = false;
         $content = preg_replace_callback(
             '/' . self::LINE_START . '([^\n]*)/',
-            fn (array $match): string => $this->escapeLineStart(str_replace(self::LINE_START, '', $match[1])),
+            fn (array $match): string => str_ends_with($match[1], " \v ")
+                ? substr($this->escapeLineStart(str_replace([self::LINE_START, "\v"], '', $match[1])), 0, -2) . " \v "
+                : $this->escapeLineStart(str_replace(self::LINE_START, '', $match[1])),
             $content,
         ) ?? $content;
 
@@ -393,16 +402,16 @@ class MarkdownRenderer implements RendererInterface
      */
     private function keepOuterBreaks(string $content): string
     {
-        $body = rtrim($content, " \n");
-        $breaks = substr_count($content, "  \n", strlen($body));
+        $body = rtrim($content, " \v\n");
+        $breaks = substr_count($content, self::HARD_BREAK, strlen($body));
 
-        return (preg_replace('/^  \n/m', '<br>', $body) ?? $body) . str_repeat('<br>', $breaks);
+        return (preg_replace('/^' . self::HARD_BREAK . '/m', '<br>', $body) ?? $body) . str_repeat('<br>', $breaks);
     }
 
     protected function lineBreak(string $break): string
     {
         if ($this->inHeading) {
-            return $break === "  \n" ? '<br>' : ' ';
+            return $break === self::HARD_BREAK ? '<br>' : ' ';
         }
         $this->atLineStart = str_ends_with($break, "\n");
 
@@ -1421,8 +1430,7 @@ class MarkdownRenderer implements RendererInterface
     protected function renderRawInline(RawInline $node): string
     {
         if ($node->getFormat() === 'html') {
-            // Spaces before a line end would be a Markdown hard break.
-            return preg_replace('/(?<! ) +\n/', "\n", $node->getContent()) ?? $node->getContent();
+            return $node->getContent();
         }
 
         return '';
