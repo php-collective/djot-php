@@ -61,22 +61,21 @@ This applies to:
 - Footnote continuation
 - Definition list content
 
+djot.js counts a tab as one column, so nesting can differ from djot.js when a document mixes tabs and spaces, or when a sublist starts on its parent's marker line.
+
 ### Syntax Delimiters (Space After Markers)
 
-The space after block markers (`#`, `-`, `>`, `:`, etc.) must be a space, not a tab:
+A tab after a block marker (`#`, `-`, `1.`, `>`, `:`) separates the marker from its content like a space, as in djot.js:
 
 ```djot
-# Heading       ✓ (space after #)
-#	Heading      ✗ (tab after # - not a heading)
+#	Heading
 
-- List item     ✓ (space after -)
--	Item         ✗ (tab after - - not a list)
+-	List item
 
-> Quote         ✓ (space after >)
->	Quote        ✗ (tab after > - not a blockquote)
+>	Quote
 ```
 
-**Rationale:** The space after markers is a syntax delimiter (alignment), not indentation. Tabs are only meaningful for nesting depth at line start.
+The tab between a list marker and a task box is the exception: `-<TAB>[x] a` is a plain item with the text `[x] a`.
 
 ---
 
