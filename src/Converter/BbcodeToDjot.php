@@ -4,6 +4,9 @@ declare(strict_types=1);
 
 namespace Djot\Converter;
 
+use Closure;
+use Djot\Util\StringUtil;
+
 /**
  * Converts BBCode markup to Djot
  *
@@ -106,59 +109,46 @@ class BbcodeToDjot
 
     protected function convertBasicFormatting(string $text): string
     {
-        // Bold [b]...[/b] -> *...*
-        $text = preg_replace_callback('/\[b\](.*?)\[\/b\]/is', fn (array $match): string => $this->wrapInline($match[1], '*'), $text) ?? $text;
+        $text = $this->replaceTags($text, 'b', fn (string $content): string => $this->wrapInline($content, '*'));
+        $text = $this->replaceTags($text, 'i', fn (string $content): string => $this->wrapInline($content, '_'));
+        // An insertion is the closest to an underline.
+        $text = $this->replaceTags($text, 'u', static fn (string $content): string => '{+' . $content . '+}');
+        $text = $this->replaceTags($text, 's', static fn (string $content): string => '{-' . $content . '-}');
 
-        // Italic [i]...[/i] -> _..._
-        $text = preg_replace_callback('/\[i\](.*?)\[\/i\]/is', fn (array $match): string => $this->wrapInline($match[1], '_'), $text) ?? $text;
+        // No equivalent in Djot
+        return $this->stripTags($text, ['size', 'color', 'font']);
+    }
 
-        // Underline [u]...[/u] -> {+...+} (using insert as closest equivalent)
-        $text = preg_replace('/\[u\](.*?)\[\/u\]/is', '{+$1+}', $text) ?? $text;
-
-        // Strikethrough [s]...[/s] -> {-...-}
-        $text = preg_replace('/\[s\](.*?)\[\/s\]/is', '{-$1-}', $text) ?? $text;
-
-        // Size [size=X]...[/size] - no direct equivalent, strip tags
-        $text = preg_replace('/\[size=[^\]]*\](.*?)\[\/size\]/is', '$1', $text) ?? $text;
-
-        // Color [color=X]...[/color] - no direct equivalent, strip tags
-        $text = preg_replace('/\[color=[^\]]*\](.*?)\[\/color\]/is', '$1', $text) ?? $text;
-
-        // Font [font=X]...[/font] - no direct equivalent, strip tags
-        $text = preg_replace('/\[font=[^\]]*\](.*?)\[\/font\]/is', '$1', $text) ?? $text;
+    /**
+     * @param string $text
+     * @param array<string> $names
+     */
+    protected function stripTags(string $text, array $names): string
+    {
+        foreach ($names as $name) {
+            $text = $this->replaceTags($text, $name, static fn (string $content): string => $content);
+        }
 
         return $text;
     }
 
     protected function convertLinks(string $text): string
     {
-        // [url=http://...]text[/url] -> [text](url)
-        $text = preg_replace_callback(
-            '/\[url=([^\]]+)\](.*?)\[\/url\]/is',
-            fn (array $match): string => $this->link($match[2], $match[1]),
+        // [url=http://...]text[/url] -> [text](url), [url]http://...[/url] -> <url>
+        $text = $this->replaceTags(
             $text,
-        ) ?? $text;
+            'url',
+            fn (string $content, string $url): string => $url === '' ? $this->holdLiteral('<' . $content . '>') : $this->link($content, $url),
+        );
 
-        // [url]http://...[/url] -> <url> (autolink)
-        $text = preg_replace_callback(
-            '/\[url\](.*?)\[\/url\]/is',
-            fn (array $match): string => $this->holdLiteral('<' . $match[1] . '>'),
+        // [email=address]text[/email] -> [text](mailto:...), [email]...[/email] -> <mailto:...>
+        $text = $this->replaceTags(
             $text,
-        ) ?? $text;
-
-        // [email=address]text[/email] -> [text](mailto:...)
-        $text = preg_replace_callback(
-            '/\[email=([^\]]+)\](.*?)\[\/email\]/is',
-            fn (array $match): string => $this->link($match[2], 'mailto:' . trim($match[1], " \"'")),
-            $text,
-        ) ?? $text;
-
-        // [email]...[/email] -> <mailto:...>
-        $text = preg_replace_callback(
-            '/\[email\](.*?)\[\/email\]/is',
-            fn (array $match): string => $this->holdLiteral('<mailto:' . $match[1] . '>'),
-            $text,
-        ) ?? $text;
+            'email',
+            fn (string $content, string $address): string => $address === ''
+                ? $this->holdLiteral('<mailto:' . $content . '>')
+                : $this->link($content, 'mailto:' . trim($address, " \"'")),
+        );
 
         // Only the ID, the tag itself is converted later
         $text = preg_replace_callback(
@@ -194,36 +184,45 @@ class BbcodeToDjot
 
     protected function convertImages(string $text): string
     {
-        // [img]url[/img] -> ![](url)
-        $text = preg_replace_callback(
-            '/\[img\](.*?)\[\/img\]/is',
-            fn (array $match): string => '![](' . $this->holdLiteral($match[1]) . ')',
-            $text,
-        ) ?? $text;
-
-        // [img=WxH]url[/img] -> ![](url)
-        $text = preg_replace_callback(
-            '/\[img=[^\]]*\](.*?)\[\/img\]/is',
-            fn (array $match): string => '![](' . $this->holdLiteral($match[1]) . ')',
-            $text,
-        ) ?? $text;
-
-        return $text;
+        // [img]url[/img] and [img=WxH]url[/img] -> ![](url)
+        return $this->replaceTags($text, 'img', fn (string $url): string => '![](' . $this->holdLiteral($url) . ')');
     }
 
     protected function convertCode(string $text): string
     {
         // [code=lang]...[/code] and [code]...[/code] -> ```lang\n...\n```
         // [c]...[/c] and [icode]...[/icode] -> `...`
-        // Search a lowercase copy, once per tag without an end, so that open tags cost no rescan.
+        return $this->replaceTags(
+            $text,
+            'code|c|icode',
+            fn (string $code, string $language, string $tag): string => $tag === 'code'
+                ? $this->codeBlock($code, strtolower($language))
+                : $this->holdLiteral($this->codeSpan($code)),
+        );
+    }
+
+    /**
+     * Replace each `[tag]...[/tag]` and `[tag=argument]...[/tag]` with what $replace makes of the content, the
+     * argument and the tag. The first end tag counts, and a tag without one stays.
+     *
+     * Not a regex: `.*?` searches the rest of the text again for every open tag.
+     *
+     * @param string $text
+     * @param string $names Tag names, separated by `|`
+     * @param \Closure(string, string, string): string $replace
+     */
+    protected function replaceTags(string $text, string $names, Closure $replace): string
+    {
+        if (preg_match_all('/\[(' . $names . ')(?:=([^\]]++))?\]/i', $text, $tags, PREG_SET_ORDER | PREG_OFFSET_CAPTURE) < 1) {
+            return $text;
+        }
         $lower = strtolower($text);
         $unclosed = [];
         $result = '';
         $offset = 0;
-        preg_match_all('/\[(code|c|icode)(?:(?<=code)=([^\]]+))?\]/', $lower, $tags, PREG_SET_ORDER | PREG_OFFSET_CAPTURE);
         foreach ($tags as $tag) {
             [$open, $at] = $tag[0];
-            $name = $tag[1][0];
+            $name = strtolower($tag[1][0]);
             if ($at < $offset || isset($unclosed[$name])) {
                 continue;
             }
@@ -234,9 +233,7 @@ class BbcodeToDjot
 
                 continue;
             }
-            $code = substr($text, $start, $end - $start);
-            $result .= substr($text, $offset, $at - $offset)
-                . ($name === 'code' ? $this->codeBlock($code, $tag[2][0] ?? '') : $this->holdLiteral($this->codeSpan($code)));
+            $result .= substr($text, $offset, $at - $offset) . $replace(substr($text, $start, $end - $start), $tag[2][0] ?? '', $name);
             $offset = $end + strlen($name) + 3;
         }
 
@@ -248,7 +245,7 @@ class BbcodeToDjot
         $code = trim((string)preg_replace('/^(?:[ \t]*\n)+/', '', $code, 1), "\n");
         // A leading `=` would make the fence a raw HTML block.
         $language = ltrim(ltrim(trim($language), '='));
-        $fence = str_repeat('`', max(3, $this->longestBacktickRun($code) + 1));
+        $fence = StringUtil::findSafeCodeFence($code, 3);
 
         return "\n\n" . $this->holdLiteral($fence . $language . "\n" . rtrim($code) . "\n" . $fence) . "\n\n";
     }
@@ -258,18 +255,11 @@ class BbcodeToDjot
         if (trim($code) === '') {
             return $code;
         }
-        $mark = str_repeat('`', $this->longestBacktickRun($code) + 1);
+        $mark = StringUtil::findSafeCodeFence($code);
         $before = str_starts_with($code, '`') ? ' ' : '';
         $after = str_ends_with($code, '`') ? ' ' : '';
 
         return $mark . $before . $code . $after . $mark;
-    }
-
-    protected function longestBacktickRun(string $code): int
-    {
-        preg_match_all('/`+/', $code, $runs);
-
-        return $runs[0] === [] ? 0 : max(array_map('strlen', $runs[0]));
     }
 
     /**
@@ -456,26 +446,15 @@ class BbcodeToDjot
         // [hr] -> ---
         $text = preg_replace('/\[hr\]/i', "\n---\n", $text) ?? $text;
 
-        // [center]...[/center] - no equivalent, strip tags
-        $text = preg_replace('/\[center\](.*?)\[\/center\]/is', '$1', $text) ?? $text;
-
-        // [left]...[/left] - no equivalent, strip tags
-        $text = preg_replace('/\[left\](.*?)\[\/left\]/is', '$1', $text) ?? $text;
-
-        // [right]...[/right] - no equivalent, strip tags
-        $text = preg_replace('/\[right\](.*?)\[\/right\]/is', '$1', $text) ?? $text;
+        // No equivalent in Djot
+        $text = $this->stripTags($text, ['center', 'left', 'right']);
 
         // [spoiler]...[/spoiler] -> ::: spoiler\n...\n:::
-        $text = preg_replace_callback(
-            '/\[spoiler(?:=([^\]]+))?\](.*?)\[\/spoiler\]/is',
-            function ($m) {
-                $titleAttr = !empty($m[1]) ? '{title="' . trim($m[1]) . "\"}\n" : '';
-                $content = trim($m[2]);
+        $text = $this->replaceTags($text, 'spoiler', static function (string $content, string $title): string {
+            $attribute = $title === '' || $title === '0' ? '' : '{title="' . trim($title) . "\"}\n";
 
-                return "{$titleAttr}::: spoiler\n{$content}\n:::\n";
-            },
-            $text,
-        ) ?? $text;
+            return $attribute . "::: spoiler\n" . trim($content) . "\n:::\n";
+        });
 
         // [table]...[/table] - basic table conversion
         $text = $this->convertTables($text);
@@ -487,54 +466,39 @@ class BbcodeToDjot
             $text,
         ) ?? $text;
 
-        // [sup]...[/sup] -> ^...^
-        $text = preg_replace_callback('/\[sup\](.*?)\[\/sup\]/is', fn (array $match): string => $this->wrapInline($match[1], '^'), $text) ?? $text;
-
-        // [sub]...[/sub] -> ~...~
-        $text = preg_replace_callback('/\[sub\](.*?)\[\/sub\]/is', fn (array $match): string => $this->wrapInline($match[1], '~'), $text) ?? $text;
+        $text = $this->replaceTags($text, 'sup', fn (string $content): string => $this->wrapInline($content, '^'));
+        $text = $this->replaceTags($text, 'sub', fn (string $content): string => $this->wrapInline($content, '~'));
 
         return $text;
     }
 
     protected function convertTables(string $text): string
     {
-        return preg_replace_callback(
-            '/\[table\](.*?)\[\/table\]/is',
-            function ($m) {
-                $content = $m[1];
-                $rows = [];
-                $isFirst = true;
+        return $this->replaceTags($text, 'table', function (string $content): string {
+            $rows = [];
+            $this->replaceTags($content, 'tr', function (string $row) use (&$rows): string {
+                $cells = [];
+                // The end tag of a cell is not always that of its start tag.
+                $row = (string)preg_replace('/\[(\/?)th\]/i', '[$1td]', $row);
+                $this->replaceTags($row, 'td', static function (string $cell) use (&$cells): string {
+                    $cells[] = str_replace('|', '\\|', trim($cell));
 
-                // Extract rows
-                preg_match_all('/\[tr\](.*?)\[\/tr\]/is', $content, $rowMatches);
-
-                foreach ($rowMatches[1] as $row) {
-                    $cells = [];
-
-                    // Extract cells (th or td)
-                    preg_match_all('/\[t[hd]\](.*?)\[\/t[hd]\]/is', $row, $cellMatches);
-
-                    foreach ($cellMatches[1] as $cell) {
-                        $cells[] = str_replace('|', '\\|', trim($cell));
-                    }
-
-                    if ($cells) {
-                        $rows[] = '| ' . implode(' | ', $cells) . ' |';
-
-                        // Add separator after first row (header)
-                        if ($isFirst) {
-                            $separator = array_fill(0, count($cells), '---');
-                            $rows[] = '| ' . implode(' | ', $separator) . ' |';
-                            $isFirst = false;
-                        }
+                    return '';
+                });
+                if ($cells !== []) {
+                    $rows[] = '| ' . implode(' | ', $cells) . ' |';
+                    // The first row is the header.
+                    if (count($rows) === 1) {
+                        $rows[] = '|' . str_repeat('---|', count($cells));
                     }
                 }
 
-                // Ensure blank line before table for proper Djot block separation
-                return "\n\n" . implode("\n", $rows) . "\n\n";
-            },
-            $text,
-        ) ?? $text;
+                return '';
+            });
+
+            // Djot needs a blank line before a table.
+            return "\n\n" . implode("\n", $rows) . "\n\n";
+        });
     }
 
     protected function cleanup(string $text): string

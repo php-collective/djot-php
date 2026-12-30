@@ -274,7 +274,7 @@ BBCODE;
         $result = $this->converter->convert($bbcode);
 
         $this->assertStringContainsString('| Name | Age |', $result);
-        $this->assertStringContainsString('| --- | --- |', $result);
+        $this->assertStringContainsString('|---|---|', $result);
         $this->assertStringContainsString('| Alice | 30 |', $result);
     }
 
@@ -426,19 +426,48 @@ BBCODE;
             'backtick in inline code' => ['[icode]a`b[/icode]', '``a`b``'],
             'link text that is a tag name' => ['[url=/u]i[/url] and [i]x[/i]', '[i](/u) and _x_'],
             'open code tag before a closed one' => ['[code]a [c]b[/c]', '[code]a `b`'],
+            'table header' => ['[table][tr][th]a[/th][td]b[/td][/tr][tr][td]1[/td][td]2[/td][/tr][/table]', "| a | b |\n|---|---|\n| 1 | 2 |"],
             'address with text' => ['[email=a@b.c]m[/email]', '[m](mailto:a@b.c)'],
             'underscores and stars' => ['snake_case_name 2*3*4', 'snake\_case\_name 2\*3\*4'],
             'backticks' => ['`a_b`', '\`a\_b\`'],
             'underscores in URLs' => ['[url=http://a_b_c]x_y[/url] http://a_b_c', '[x\_y](http://a_b_c) <http://a_b_c>'],
             'assignment as link text' => ['[url=/u]a=b[/url]', '[a=b](/u)'],
             'space inside a tag' => ['[b] a [/b]x', '{* a *}x'],
-            'pipe in a cell' => ['[table][tr][td]B|C[/td][/tr][/table]', "| B\\|C |\n| --- |"],
+            'pipe in a cell' => ['[table][tr][td]B|C[/td][/tr][/table]', "| B\\|C |\n|---|"],
             'nested list' => ['[list][*]a[list=1][*]b[*]c[/list][*]d[/list]', "- a\n\n  1. b\n  2. c\n- d"],
             'letters' => ['[list=a][*]x[*]y[/list]', "a. x\nb. y"],
             'roman numbers' => ['[list=I][*]x[*]y[/list]', "I. x\nII. y"],
             'list in a quote' => ['[quote][list][*]a[*]b[/list][/quote]', "> - a\n> - b"],
             'quote in a list' => ["[list][*]a[*][quote]q\nr[/quote][/list]", "- a\n- > q\n  > r"],
             'code in a list in a quote' => ["[quote][list][*]a[code]x\ny[/code][/list][/quote]", "> - a\n> \n>   ```\n>   x\n>   y\n>   ```"],
+        ];
+    }
+
+    #[DataProvider('longProvider')]
+    public function testLongInputStaysFast(string $tag): void
+    {
+        $seconds = function (int $times) use ($tag): float {
+            $start = hrtime(true);
+            $this->converter->convert(str_repeat($tag, $times));
+
+            return (hrtime(true) - $start) / 1e9;
+        };
+
+        // Eight times the input: linear work takes about eight times as long, quadratic 64.
+        $this->assertLessThan(32, $seconds(16000) / max(0.005, $seconds(2000)));
+    }
+
+    /**
+     * @return array<string, array{string}>
+     */
+    public static function longProvider(): array
+    {
+        return [
+            'open quotes' => ["[quote]a\n"],
+            'open spoilers' => ['[spoiler]'],
+            'open code' => ['[code=x]'],
+            'addresses' => ['[email]a'],
+            'URLs' => ['http://a_b'],
         ];
     }
 }
