@@ -98,9 +98,31 @@ final class OpenTextScanner
     private bool $atLeftoverCloser = false;
 
     /**
-     * Total width of the open containers while they are all list items and terms, else null.
+     * How many list items and terms are open before the first other container, and their total width.
      */
-    private ?int $flatWidth = 0;
+    private int $flatCount = 0;
+
+    private int $flatWidth = 0;
+
+    /**
+     * Markers and indentation of the last line inside all open containers, '' if they changed since,
+     * and where its content started. Most lines repeat them.
+     */
+    private string $prefix = '';
+
+    private int $prefixBase = 0;
+
+    /**
+     * Index of the outermost open div.
+     */
+    private ?int $firstDiv = null;
+
+    private bool $inQuote = false;
+
+    /**
+     * Number of the last paragraph started.
+     */
+    private int $paragraph = 0;
 
     /**
      * @param \Djot\Parser\Block\FencedBlockParser $fences
@@ -156,11 +178,42 @@ final class OpenTextScanner
     }
 
     /**
-     * Whether a paragraph is open that an indented line without a quote marker belongs to.
+     * The number of the open paragraph, or 0 if none is open or it is in a quote.
      */
-    public function hasUnquotedParagraph(): bool
+    public function openParagraph(): int
     {
-        return $this->leaf === 'text' && !in_array('quote', array_column($this->containers, 'type'), true);
+        return $this->leaf === 'text' && !$this->inQuote ? $this->paragraph : 0;
+    }
+
+    /**
+     * Whether $line, the line after the ones read, stays inside the first $count open containers, or all of them.
+     */
+    public function staysInside(string $line, ?int $count = null): bool
+    {
+        if ($this->repeatsPrefix($line)) {
+            return true;
+        }
+        $count ??= count($this->containers);
+        $end = strlen($line);
+        $pos = strspn($line, " \t");
+        $base = $this->skipFlat($line, $pos);
+        for ($index = $base === null ? 0 : $this->flatCount, $base ??= 0; $index < $count; $index++) {
+            $container = $this->containers[$index];
+            if ($container['type'] === 'quote') {
+                if (!$this->isQuoteMarker($line, $pos)) {
+                    return false;
+                }
+                $base = min($pos + 2, $end);
+                $pos = $base + strspn($line, " \t", $base);
+            } elseif ($container['type'] !== 'div' && $pos < $end) {
+                if ($this->columns($line, $base, $pos) <= $container['indent']) {
+                    return false;
+                }
+                $base = $this->skipColumns($line, $base, $pos, $container['width']);
+            }
+        }
+
+        return true;
     }
 
     public function isInHeading(): bool
@@ -188,28 +241,7 @@ final class OpenTextScanner
      */
     public function holdsLine(string $line): bool
     {
-        $end = strlen($line);
-        $base = 0;
-        $pos = strspn($line, " \t");
-        foreach ($this->containers as $container) {
-            if ($container['type'] === 'div') {
-                return true;
-            }
-            if ($container['type'] === 'quote') {
-                if (!$this->isQuoteMarker($line, $pos)) {
-                    return false;
-                }
-                $base = min($pos + 2, $end);
-                $pos = $base + strspn($line, " \t", $base);
-            } elseif ($pos < $end) {
-                if ($this->columns($line, $base, $pos) <= $container['indent']) {
-                    return false;
-                }
-                $base = $this->skipColumns($line, $base, $pos, $container['width']);
-            }
-        }
-
-        return $this->isVerbatim();
+        return ($this->firstDiv !== null || $this->isVerbatim()) && $this->staysInside($line, $this->firstDiv);
     }
 
     /**
@@ -315,18 +347,23 @@ final class OpenTextScanner
             $this->leftoverClosers -= (int)$this->atLeftoverCloser;
         }
         $end = strlen($line);
-        $base = 0;
-        $pos = strspn($line, " \t");
-        $matched = 0;
         $reachesContent = true;
+        $reachesAll = true;
         $containers = $this->containers;
-        if ($this->flatWidth !== null && ($pos === $end || strspn($line, ' ', 0, $this->flatWidth + 1) > $this->flatWidth - 1) && $containers !== []) {
-            // Indented past every marker, so there is no need to look at each container.
-            $matched = count($containers);
-            $base = min($this->flatWidth, $pos);
-            $containers = [];
+        $count = count($containers);
+        $repeats = $this->repeatsPrefix($line);
+        if ($repeats) {
+            $pos = strlen($this->prefix);
+            $base = $this->prefixBase;
+            $matched = $count;
+        } else {
+            $pos = strspn($line, " \t");
+            $base = $this->skipFlat($line, $pos);
+            $matched = $base === null ? 0 : $this->flatCount;
+            $base ??= 0;
         }
-        foreach ($containers as $index => $container) {
+        for (; $matched < $count; $matched++) {
+            $container = $containers[$matched];
             if ($container['type'] === 'quote') {
                 if (!$this->isQuoteMarker($line, $pos)) {
                     break;
@@ -352,16 +389,20 @@ final class OpenTextScanner
                 if ($pos < $end && $indent < $container['width'] && $container['type'] === 'item' && $container['line'] < $this->lastBlank) {
                     // The least indented line below a blank line sets how much the item takes off.
                     $container['width'] = $indent;
-                    array_splice($this->containers, $index, 1, [$container]);
+                    array_splice($this->containers, $matched, 1, [$container]);
                     $this->measure();
                 }
                 $reachesContent = $indent >= $container['width'];
+                $reachesAll = $reachesAll && $reachesContent;
                 $base = $this->skipColumns($line, $base, $pos, $container['width']);
             }
-            $matched++;
         }
 
-        $inside = $matched === count($this->containers);
+        $inside = $matched === $count;
+        if ($inside && !$repeats && $reachesAll && $pos < $end) {
+            $this->prefix = substr($line, 0, $pos);
+            $this->prefixBase = $base;
+        }
         if ($inside && ($this->leaf === 'code' || $this->leaf === 'comment')) {
             if ($pos === $end) {
                 $this->lastBlank = $this->scanned;
@@ -595,6 +636,7 @@ final class OpenTextScanner
     private function startText(int $offset, string $textStart = ''): void
     {
         $this->leaf = 'text';
+        $this->paragraph++;
         $this->inTextFence = false;
         $this->textStart = $textStart;
         $this->captionDepth = null;
@@ -764,21 +806,62 @@ final class OpenTextScanner
 
     private function open(string $type, int $indent, int $width, int $length = 0): void
     {
-        $this->containers[] = ['type' => $type, 'indent' => $indent, 'width' => $width, 'length' => $length, 'line' => $this->scanned];
-        $this->flatWidth = $this->flatWidth !== null && ($type === 'item' || $type === 'term') ? $this->flatWidth + $width : null;
+        $container = ['type' => $type, 'indent' => $indent, 'width' => $width, 'length' => $length, 'line' => $this->scanned];
+        $this->prefix = '';
+        $this->measureContainer(count($this->containers), $container);
+        $this->containers[] = $container;
     }
 
     private function measure(): void
     {
+        $this->prefix = '';
+        $this->flatCount = 0;
         $this->flatWidth = 0;
-        foreach ($this->containers as $container) {
-            if ($container['type'] !== 'item' && $container['type'] !== 'term') {
-                $this->flatWidth = null;
+        $this->firstDiv = null;
+        $this->inQuote = false;
+        foreach ($this->containers as $index => $container) {
+            $this->measureContainer($index, $container);
+        }
+    }
 
-                return;
-            }
+    /**
+     * @param int $index
+     * @param array{type: string, indent: int, width: int, length: int, line: int} $container
+     */
+    private function measureContainer(int $index, array $container): void
+    {
+        if ($container['type'] === 'div') {
+            $this->firstDiv ??= $index;
+        } elseif ($container['type'] === 'quote') {
+            $this->inQuote = true;
+        } elseif ($this->flatCount === $index && $container['type'] !== 'footnote') {
+            $this->flatCount++;
             $this->flatWidth += $container['width'];
         }
+    }
+
+    private function repeatsPrefix(string $line): bool
+    {
+        if ($this->prefix === '' || !str_starts_with($line, $this->prefix)) {
+            return false;
+        }
+        $next = $line[strlen($this->prefix)] ?? '';
+
+        // A colon could close a div.
+        return $next !== '' && $next !== ' ' && $next !== "\t" && $next !== ':';
+    }
+
+    /**
+     * Where the content of the leading list items and terms starts in a line indented past all of
+     * their markers, which saves looking at each of them. Null for any other line.
+     */
+    private function skipFlat(string $line, int $pos): ?int
+    {
+        if ($pos === strlen($line)) {
+            return min($this->flatWidth, $pos);
+        }
+
+        return strspn($line, ' ', 0, $this->flatWidth) === $this->flatWidth ? $this->flatWidth : null;
     }
 
     private function isQuoteMarker(string $line, int $pos): bool

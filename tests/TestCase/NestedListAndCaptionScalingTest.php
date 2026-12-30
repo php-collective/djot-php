@@ -37,6 +37,22 @@ class NestedListAndCaptionScalingTest extends TestCase
         $this->assertLessThan(3.5, $indent / max($text, 0.0005));
     }
 
+    #[RunInSeparateProcess]
+    public function testStackedMarkersDoNotMultiplyTheCostOfTextLines(): void
+    {
+        // Same nesting and lines; the blank line only makes the text a body instead of marker-line content.
+        $document = static fn (string $separator): string => str_repeat('- ', 80) . "a\n" . $separator
+            . str_repeat(str_repeat('  ', 80) . "text\n", 300);
+        $converter = new DjotConverter();
+        $converter->convert($document("\n"));
+
+        $body = $this->bestCpuTime(static fn () => $converter->convert($document("\n")));
+        $text = $this->bestCpuTime(static fn () => $converter->convert($document('')));
+
+        // Every nesting level reads each line once; it must not look at every open item for it.
+        $this->assertLessThan(8, $text / max($body, 0.0005));
+    }
+
     public function testNestedListOutputIsUnchanged(): void
     {
         $html = (new DjotConverter())->convert("- a\n\n  - b\n\n\t- c\n\n    - d\nlazy\n");

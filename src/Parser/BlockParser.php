@@ -2402,9 +2402,7 @@ class BlockParser
                 // Content after blank line with indentation belongs to previous item
                 if ($bodyItem !== null) {
                     $bodyBlankLine = $leftSublist ? -1 : $this->sourceLineFor($lineMap, $i - 1);
-                    $scanner->scanTo($lines, $i);
-                    // A separator would become content of a fence the sublist leaves open.
-                    $needsBlankLine = !$leftSublist || !$scanner->isVerbatim();
+                    $needsBlankLine = !$leftSublist || $this->needsSeparator($bodyLines, $scanner, $lines, $i);
                     $leftSublist = false;
                     // Collect all indented content at this new level
                     $subLines = [];
@@ -2577,7 +2575,7 @@ class BlockParser
             $paragraphCodeWidth = $this->codeSpanDelimiterAfterListLine($itemContent);
             if ($paragraphCodeWidth > 0) {
                 $scanner->scanTo($lines, $i);
-                $paragraphCodeWidth = $scanner->hasUnquotedParagraph() ? $paragraphCodeWidth : 0;
+                $paragraphCodeWidth = $scanner->openParagraph() > 0 ? $paragraphCodeWidth : 0;
             }
             while ($i < $count) {
                 $nextLine = $lines[$i];
@@ -2626,10 +2624,10 @@ class BlockParser
                     }
                 }
 
-                $attributeInsideCode = $scanner->hasOpenText()
-                    && $paragraphCodeWidth > 0
+                $attributeInsideCode = $paragraphCodeWidth > 0
                     && $nextIndent >= $contentIndent
-                    && preg_match('/^\{([^{}]+)\}\s*$/', $nextTrimmed);
+                    && preg_match('/^\{([^{}]+)\}\s*$/', $nextTrimmed)
+                    && $scanner->staysInside($nextLine);
                 // Check for list item attributes (must be at content indent, be a standalone attribute block)
                 if (
                     !$scanner->isVerbatim()
@@ -2670,14 +2668,16 @@ class BlockParser
                     $itemLineMap[] = $this->sourceLineFor($lineMap, $i);
                 }
                 $tracked = $itemLines[count($itemLines) - 1];
-                $wasOpen = $scanner->hasOpenText();
+                $paragraph = $scanner->openParagraph();
                 if ($lazy) {
                     $scanner->skipLine();
                 } else {
                     $scanner->scanTo($lines, $i + 1);
                 }
-                $paragraphCodeWidth = $scanner->hasUnquotedParagraph()
-                    ? $this->codeSpanDelimiterAfterListLine($tracked, $wasOpen ? $paragraphCodeWidth : 0)
+                // A code span ends with its paragraph.
+                $paragraphCodeWidth = $scanner->openParagraph() === $paragraph ? $paragraphCodeWidth : 0;
+                $paragraphCodeWidth = $scanner->openParagraph() > 0
+                    ? $this->codeSpanDelimiterAfterListLine($tracked, $paragraphCodeWidth)
                     : 0;
                 $hasNonMarkerContinuation = true;
                 $i++;
@@ -2700,6 +2700,7 @@ class BlockParser
                 $gathered = [];
                 $gatheredLineMap = [];
                 $consumedThrough = $i;
+                $needsSeparator = $this->needsSeparator($itemLines, $scanner, $lines, $i);
                 while ($j < $count) {
                     $subLine = $lines[$j];
                     if (IndentationHelper::isBlankLine($subLine)) {
@@ -2754,7 +2755,7 @@ class BlockParser
                     array_pop($gatheredLineMap);
                 }
                 if ($gathered !== []) {
-                    if ($itemLines !== [] && $itemLines[array_key_last($itemLines)] !== '') {
+                    if ($needsSeparator) {
                         $itemLines[] = '';
                         $itemLineMap[] = -1;
                     }
@@ -2793,6 +2794,7 @@ class BlockParser
             }
             $parseItemLinesAsBlocks = $markerLineSublistParsed;
             if (!$markerLineSublistParsed && $i < $count) {
+                $attributeLine = $i;
                 $potentialAttrLine = $lines[$i];
                 $trimmedAttrLine = ltrim($potentialAttrLine);
                 if (
@@ -2844,7 +2846,7 @@ class BlockParser
                         if ($i < $count && !IndentationHelper::isBlankLine($lines[$i])) {
                             $contIndent = IndentationHelper::getLeadingSpaces($lines[$i]);
                             if ($contIndent >= $contentIndent) {
-                                if ($itemLines !== [] && $itemLines[array_key_last($itemLines)] !== '') {
+                                if ($this->needsSeparator($itemLines, $scanner, $lines, $attributeLine)) {
                                     $itemLines[] = '';
                                     $itemLineMap[] = -1;
                                 }
@@ -2877,7 +2879,7 @@ class BlockParser
                         // following block, instead of folding everything into
                         // one paragraph (standard djot: paragraphs cannot be
                         // interrupted without a blank line).
-                        if ($itemLines !== [] && $itemLines[array_key_last($itemLines)] !== '') {
+                        if ($this->needsSeparator($itemLines, $scanner, $lines, $attributeLine)) {
                             $itemLines[] = '';
                             $itemLineMap[] = -1;
                         }
@@ -3134,6 +3136,22 @@ class BlockParser
         }
 
         return $openWidth;
+    }
+
+    /**
+     * Whether a blank line has to separate the collected lines of a list item from line $next.
+     * It would become content of a fence or comment that is still open.
+     *
+     * @param array<string> $collected
+     * @param \Djot\Parser\Block\OpenTextScanner $scanner
+     * @param array<string> $lines
+     * @param int $next
+     */
+    private function needsSeparator(array $collected, OpenTextScanner $scanner, array $lines, int $next): bool
+    {
+        $scanner->scanTo($lines, $next);
+
+        return $collected !== [] && $collected[array_key_last($collected)] !== '' && !$scanner->isVerbatim();
     }
 
     /**

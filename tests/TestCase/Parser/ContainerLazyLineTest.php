@@ -126,6 +126,10 @@ class ContainerLazyLineTest extends TestCase
                 "- - a\n    ```\n    {.c}\n    ```",
                 "<ul>\n<li>\n<ul>\n<li>\na\n<code>\n{.c}\n</code>\n</li>\n</ul>\n</li>\n</ul>\n",
             ],
+            'attribute line below the code span of a marker-line sublist' => [
+                "- - `foo\n  {.outer}\n- next",
+                "<ul>\n<li class=\"outer\">\n<ul>\n<li>\n<code>foo</code>\n</li>\n</ul>\n</li>\n<li>\nnext\n</li>\n</ul>\n",
+            ],
             'link that starts like an abbreviation below a marker-line sublist' => [
                 "- - a\n\n  - # h\n    ---\n *[link](url)*",
                 "<ul>\n<li>\n<ul>\n<li>\n<p>a</p>\n</li>\n<li>\n<h1 id=\"h\">h</h1>\n<hr>\n</li>\n</ul>\n<strong><a href=\"url\">link</a></strong>\n</li>\n</ul>\n",
@@ -161,6 +165,10 @@ class ContainerLazyLineTest extends TestCase
             'text after a div in a quote' => [
                 "- > ::: note\n  > a\n  > :::\n  >\n  > b",
                 "<ul>\n<li>\n<blockquote>\n<div class=\"note\">\n<p>a</p>\n</div>\n<p>b</p>\n</blockquote>\n</li>\n</ul>\n",
+            ],
+            'open fence of a marker-line sublist before its next item' => [
+                "- - ~~~\n    a\n  - b",
+                "<ul>\n<li>\n<ul>\n<li>\n<pre><code>a\n</code></pre>\n</li>\n<li>\nb\n</li>\n</ul>\n</li>\n</ul>\n",
             ],
             'nested divs with equal fences' => [
                 "- ::: a\n  ::: b\n  x\n  :::\n  :::\n\n- y",
