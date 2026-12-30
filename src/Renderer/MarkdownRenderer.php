@@ -142,9 +142,9 @@ class MarkdownRenderer implements RendererInterface
     protected bool $inLinkText = false;
 
     /**
-     * @var \WeakMap<\Djot\Node\Inline\Text, list<int>>|null
+     * @var \WeakMap<\Djot\Node\Inline\Text|\Djot\Node\Inline\Symbol, list<int>>|null
      */
-    protected ?WeakMap $urlBreaks = null;
+    private ?WeakMap $urlBreaks = null;
 
     /**
      * Set how soft breaks are rendered
@@ -261,7 +261,7 @@ class MarkdownRenderer implements RendererInterface
             $node instanceof LineBlock => $this->renderLineBlock($node),
             $node instanceof Footnote => $this->renderFootnote($node),
             // renderParagraph() checks the line from the marker on, as a block marker can span several nodes.
-            $node instanceof Text => ($atLineStart ? self::LINE_START : '') . $this->escapeText($node->getContent(), $this->urlBreaks[$node] ?? []),
+            $node instanceof Text => ($atLineStart ? self::LINE_START : '') . $this->escapeTextNode($node),
             // Keep the backslash so the literal stays literal when re-parsed as
             // Markdown: a bare `.` from `\.` would turn `1\. x` back into an
             // ordered list. EscapedText only ever holds escaped ASCII
@@ -288,7 +288,8 @@ class MarkdownRenderer implements RendererInterface
             $node instanceof Delete => $this->renderDelete($node),
             $node instanceof Span => $this->renderSpan($node),
             $node instanceof Math => $this->renderMath($node),
-            $node instanceof Symbol => ':' . $node->getName() . ':',
+            // `x:https://e.x` holds the symbol `:https:`, which can only break before its last colon.
+            $node instanceof Symbol => ':' . $node->getName() . (isset($this->urlBreaks[$node]) ? '\\:' : ':'),
             // A reference without a note is escaped, so no note label can capture it.
             $node instanceof FootnoteRef => '[^' . $this->footnoteLabel($node->getLabel()) . ']',
             $node instanceof RawInline => $this->renderRawInline($node),
@@ -1024,13 +1025,13 @@ class MarkdownRenderer implements RendererInterface
     /**
      * Where to break the bare URLs in link text so GFM readers do not autolink them, by text
      * node and byte offset; null when the text is written as it is. Pandoc autolinks a URL in
-     * link text that starts the text or follows a space, `(`, `*`, `_` or `~`, and takes its
-     * source up to a space or `<`, so a backslash or markup in that run shows.
+     * link text unless a letter or digit precedes it, and takes its source up to a space or
+     * `<`, so a backslash or markup in that run shows.
      * Plain text counts a backslash anywhere in it.
      *
-     * @return \WeakMap<\Djot\Node\Inline\Text, list<int>>|null
+     * @return \WeakMap<\Djot\Node\Inline\Text|\Djot\Node\Inline\Symbol, list<int>>|null
      */
-    protected function urlBreaks(Node $node): ?WeakMap
+    private function urlBreaks(Node $node): ?WeakMap
     {
         $plain = true;
         foreach ($node->getChildren() as $child) {
@@ -1040,8 +1041,21 @@ class MarkdownRenderer implements RendererInterface
                 break;
             }
         }
+        $parts = [];
+        $this->linkTextOutline($node, $parts);
+        $outline = '';
+        /** @var list<array{int, int, \Djot\Node\Inline\Text|\Djot\Node\Inline\Symbol}> $texts */
         $texts = [];
-        $outline = $this->linkTextOutline($node, $texts);
+        foreach ($parts as $part) {
+            if (is_string($part)) {
+                $outline .= $part;
+
+                continue;
+            }
+            $start = strlen($outline);
+            $outline .= $part instanceof Symbol ? ':' . $part->getName() . ':' : $part->getContent();
+            $texts[] = [$start, strlen($outline), $part];
+        }
         $lower = strtolower($outline);
         if (!str_contains($lower, 'http://') && !str_contains($lower, 'https://') && !str_contains($lower, 'ftp://') && !str_contains($lower, 'www.')) {
             return null;
@@ -1052,17 +1066,24 @@ class MarkdownRenderer implements RendererInterface
             return null;
         }
 
-        /** @var \WeakMap<\Djot\Node\Inline\Text, list<int>> $breaks */
+        /** @var \WeakMap<\Djot\Node\Inline\Text|\Djot\Node\Inline\Symbol, list<int>> $breaks */
         $breaks = new WeakMap();
-        foreach ($starts as [$offset, $length]) {
-            // Before the `:` of the scheme or the `.` after `www`.
-            $at = $offset + $length - ($outline[$offset + $length - 1] === '/' ? 3 : 1);
-            foreach ($texts as [$start, $text]) {
-                if ($at >= $start && $at < $start + strlen($text->getContent())) {
-                    $breaks[$text] = [...($breaks[$text] ?? []), $at - $start];
-
+        $next = 0;
+        foreach ($texts as [$start, $end, $text]) {
+            $offsets = [];
+            for (; isset($starts[$next]); $next++) {
+                [$offset, $length] = $starts[$next];
+                // Before the `:` of the scheme or the `.` after `www`.
+                $at = $offset + $length - ($outline[$offset + $length - 1] === '/' ? 3 : 1);
+                if ($at >= $end) {
                     break;
                 }
+                if ($at >= $start) {
+                    $offsets[] = $at - $start;
+                }
+            }
+            if ($offsets !== []) {
+                $breaks[$text] = $offsets;
             }
         }
 
@@ -1075,7 +1096,7 @@ class MarkdownRenderer implements RendererInterface
      *
      * @return list<array{int, int}>
      */
-    protected function urlStarts(string $outline): array
+    private function urlStarts(string $outline): array
     {
         $starts = [];
         $lower = strtolower($outline);
@@ -1108,10 +1129,12 @@ class MarkdownRenderer implements RendererInterface
      * @param string $outline
      * @param list<array{int, int}> $starts
      */
-    protected function hasEscapedUrlRun(string $outline, array $starts): bool
+    private function hasEscapedUrlRun(string $outline, array $starts): bool
     {
+        $end = 0;
         foreach ($starts as [$offset, $length]) {
-            if (!$this->startsAutolink($outline, $offset)) {
+            // A run that passed holds for every URL inside it.
+            if ($offset < $end) {
                 continue;
             }
             $from = $offset + $length;
@@ -1136,48 +1159,29 @@ class MarkdownRenderer implements RendererInterface
     }
 
     /**
-     * Whether pandoc starts an autolink at this offset of a link-text outline.
-     */
-    protected function startsAutolink(string $outline, int $offset): bool
-    {
-        if ($offset === 0 || strpbrk($outline[$offset - 1], " \t\n\r\f\v(*_~\x02") !== false) {
-            return true;
-        }
-        // A Unicode space or the placeholder of an escaped space, which is written as U+00A0.
-        foreach ([2, 3] as $length) {
-            $before = substr($outline, max(0, $offset - $length), min($offset, $length));
-            if ($before === StringUtil::NBSP_PLACEHOLDER || preg_match('/^\p{Z}$/u', $before) === 1) {
-                return true;
-            }
-        }
-
-        return false;
-    }
-
-    /**
      * Link text as the characters it is written with: a backslash for an escape, \x01 for a node
      * written as an HTML tag, \x02 for emphasis, strong and delete, and \x00 for other markup.
      * Nodes that write nothing are left out.
      *
      * @param \Djot\Node\Node $node
-     * @param list<array{int, \Djot\Node\Inline\Text}> $texts Offset of each text node, filled in
-     * @param string $outline
+     * @param list<\Djot\Node\Inline\Text|\Djot\Node\Inline\Symbol|string> $parts Filled in; a node stands for its text
      */
-    protected function linkTextOutline(Node $node, array &$texts, string $outline = ''): string
+    private function linkTextOutline(Node $node, array &$parts): void
     {
         foreach ($node->getChildren() as $child) {
-            if ($child instanceof Text) {
-                $texts[] = [strlen($outline), $child];
-                $outline .= $child->getContent();
+            if ($child instanceof Text || $child instanceof Symbol) {
+                $parts[] = $child;
             } elseif ($child instanceof EscapedText) {
-                $outline .= '\\' . $child->getContent();
+                $parts[] = '\\' . $child->getContent();
             } elseif ($child instanceof SoftBreak || $child instanceof HardBreak) {
-                $outline .= "\n";
+                $parts[] = "\n";
             } elseif ($child instanceof Span) {
-                $outline = $this->linkTextOutline($child, $texts, $outline);
+                $this->linkTextOutline($child, $parts);
             } elseif ($child instanceof RawInline) {
                 $content = $this->renderRawInline($child);
-                $outline .= $content === '' ? '' : (str_starts_with($content, '<') ? "\x01" : "\x00");
+                if ($content !== '') {
+                    $parts[] = str_starts_with($content, '<') ? "\x01" : "\x00";
+                }
             } else {
                 $marker = match (true) {
                     $child instanceof Highlight, $child instanceof Superscript, $child instanceof Subscript,
@@ -1185,13 +1189,17 @@ class MarkdownRenderer implements RendererInterface
                     $child instanceof Emphasis, $child instanceof Strong, $child instanceof Delete => "\x02",
                     default => "\x00",
                 };
-                $inner = $this->linkTextOutline($child, $texts, $outline . $marker);
-                // An empty emphasis, strong or delete writes nothing.
-                $outline = $marker === "\x02" && $inner === $outline . $marker ? $outline : $inner . $marker;
+                $parts[] = $marker;
+                $count = count($parts);
+                $this->linkTextOutline($child, $parts);
+                if ($marker === "\x02" && count($parts) === $count) {
+                    // An empty emphasis, strong or delete writes nothing.
+                    array_pop($parts);
+                } else {
+                    $parts[] = $marker;
+                }
             }
         }
-
-        return $outline;
     }
 
     protected function renderLink(Link $node): string
@@ -1438,20 +1446,26 @@ class MarkdownRenderer implements RendererInterface
     }
 
     /**
-     * @param string $text
-     * @param list<int> $urlBreaks Offsets before which a backslash keeps a URL from being autolinked
+     * Escaped text with a backslash in each bare URL a GFM reader must not autolink.
      */
-    protected function escapeText(string $text, array $urlBreaks = []): string
+    private function escapeTextNode(Text $node): string
+    {
+        $text = $node->getContent();
+        $escaped = '';
+        $from = 0;
+        foreach ($this->urlBreaks[$node] ?? [] as $at) {
+            $escaped .= $this->escapeText(substr($text, $from, $at - $from)) . '\\';
+            $from = $at;
+        }
+
+        return $escaped . $this->escapeText($from === 0 ? $text : substr($text, $from));
+    }
+
+    protected function escapeText(string $text): string
     {
         // Escape special Markdown characters in text
         // But be careful not to over-escape
-        $escaped = '';
-        $from = 0;
-        foreach ([...$urlBreaks, strlen($text)] as $i => $at) {
-            $segment = substr($text, $from, $at - $from);
-            $escaped .= ($i === 0 ? '' : '\\') . (preg_replace('/([\\\\`*_\[\]#~])/', '\\\\$1', $segment) ?? $segment);
-            $from = $at;
-        }
+        $escaped = preg_replace('/([\\\\`*_\[\]#~])/', '\\\\$1', $text) ?? $text;
 
         if ($this->inLinkText) {
             // Without the autolink, GFM readers decode a character reference in link text.
