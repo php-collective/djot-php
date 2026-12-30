@@ -1,8 +1,10 @@
 (function () {
     var label = '[djot-watch]';
+    // The server compares this with its own version, so changes made while disconnected are not lost.
+    var url = '/__sse?since=' + document.currentScript.getAttribute('data-version');
     function connect() {
-        console.log(label, 'opening EventSource /__sse');
-        var es = new EventSource('/__sse');
+        console.log(label, 'opening EventSource ' + url);
+        var es = new EventSource(url);
         es.addEventListener('open', function () {
             console.log(label, 'connected, readyState=' + es.readyState);
         });

@@ -20,7 +20,7 @@ class Renderer
         return $this->converter->convert($djot);
     }
 
-    public function renderDocument(string $djot, ?string $cssPath): string
+    public function renderDocument(string $djot, ?string $cssPath, int $version = 0): string
     {
         $body = $this->render($djot);
 
@@ -34,7 +34,7 @@ class Renderer
 </head>
 <body>
 {$body}
-<script src="/__assets/livereload.js"></script>
+<script src="/__assets/livereload.js" data-version="{$version}"></script>
 </body>
 </html>
 HTML;
