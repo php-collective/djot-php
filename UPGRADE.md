@@ -1,5 +1,27 @@
 # Upgrade Guide
 
+## Upgrading to 0.1.38
+
+### Behavior changes: output now matches djot.js
+
+These inputs render differently from 0.1.37:
+
+- A tab after a list, heading or definition marker counts as the separating space. `-<TAB>item` is a list item, not a paragraph.
+- A task box needs exactly one space after the list marker. `-  [x] a` (two spaces) is a plain item with the text `[x] a`.
+- An escaped character in a heading counts for the generated id: `# a\*b c` gets `a-b-c` instead of `ab-c`. Update links to such ids.
+- A block attribute that spans lines continues only on lines indented past its `{`. `{.a` followed by an unindented `.b}` is paragraph text.
+
+### Subclasses of the parsers and `HtmlToDjot`
+
+These methods have new optional parameters. PHP stops with a fatal error if a subclass overrides one of them with the old signature, so add the parameters there:
+
+- `InlineParser::parse()`: `?array $segmentBreaks = null`
+- `BlockParser::tryParseBlockAttributes()`: `?array $rawLines = null, ?array $lineMap = null`
+- `BlockParser::tryParseParagraph()`: `int $takeLines = 1, ?string $braceLine = null`
+- `HtmlToDjot::flushListItemInlineBuffer()`: `?bool &$firstIsInline = null` (by reference)
+
+The protected method `HtmlToDjot::quoteLinkTitle()` is gone.
+
 ## Upgrading to 0.1.29
 
 ### Behavior change: tabs in code are preserved by default
