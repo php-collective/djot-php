@@ -519,7 +519,7 @@ final class OpenTextScanner
         if ($this->leaf === 'text') {
             if ($this->textStart === 'caption') {
                 $written = substr($line, $base);
-                if (str_starts_with($written, '^ ') || ($written[0] !== '|' && !($this->interruptsText)($written, false))) {
+                if (str_starts_with($written, '^ ') || !($this->interruptsText)($written, false)) {
                     return true;
                 }
                 $this->leaf = null;
@@ -636,7 +636,10 @@ final class OpenTextScanner
                 break;
             }
             if ($char === '^') {
-                if (!$opened && $indent === 0 && str_starts_with($rest, '^ ')) {
+                if (
+                    !$opened && $indent === 0
+                    && (str_starts_with($rest, '^ ') || ($this->captionDepth === $matched && str_starts_with($rest, "^\t")))
+                ) {
                     $this->closeTo($matched);
                     $this->startText($pos, $this->captionDepth === $matched ? 'caption' : '');
 

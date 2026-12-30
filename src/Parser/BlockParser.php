@@ -2353,7 +2353,7 @@ class BlockParser
                 !$this->endsLazyContinuation($currentLine)
                 // A caption indented no more than the quote belongs to it.
                 && (
-                    !str_starts_with(ltrim($currentLine, " \t"), '^ ')
+                    preg_match('/^[ \t]*\^[ \t]/', $currentLine) !== 1
                     || $this->leadingColumns($currentLine) > $this->leadingColumns($lines[$start])
                 )
                 && ($scanner ??= $this->openTextScanner(0, $lostColumns))->takesLazyLine($innerLines, $currentLine)
@@ -5254,10 +5254,8 @@ class BlockParser
             return $end - $start;
         }
 
-        // Attributes before the note belong to it, and the ones its body leaves open end with it.
-        $this->pendingAttributes = [];
-        $this->pendingAttributeSourceLines = [];
         $footnote = new Footnote(StringUtil::normalizeLabel($matches[1]));
+        $this->applyPendingAttributes($footnote);
         if ($contentLines) {
             $map = $lineMap === null ? $contentLineMap : array_map(
                 static fn (int $k): int => $lineMap[$k] ?? -1,
@@ -5265,6 +5263,7 @@ class BlockParser
             );
             $this->parseBlocks($footnote, $contentLines, 0, $map);
         }
+        // Attributes the body leaves open end with it.
         $this->pendingAttributes = [];
         $this->pendingAttributeSourceLines = [];
         $this->footnotes[$footnote->getLabel()] = $footnote;

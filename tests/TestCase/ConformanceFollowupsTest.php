@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Djot\Test\TestCase;
 
 use Djot\DjotConverter;
+use Djot\Node\Block\Footnote;
 use Djot\Node\Block\Table;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
@@ -76,6 +77,10 @@ class ConformanceFollowupsTest extends TestCase
             'indented caption line' => [
                 "| a |\n^ cap\n  more\n\tend\n",
                 "<table>\n<caption>cap\nmore\nend</caption>\n<tr>\n<td>a</td>\n</tr>\n</table>\n",
+            ],
+            'lazy line after a table row in a quoted caption' => [
+                "> | a |\n> ^ cap\n> | b |\ntail\n",
+                "<blockquote>\n<table>\n<caption>cap\n| b |\ntail</caption>\n<tr>\n<td>a</td>\n</tr>\n</table>\n</blockquote>\n",
             ],
             'code over an indented caption line' => [
                 "| a |\n^ `a\n b`\n",
@@ -176,5 +181,21 @@ class ConformanceFollowupsTest extends TestCase
 
         self::assertSame(['id' => 'c', 'class' => 'd'], $table->getCaption()?->getAttributes());
         self::assertSame([], $document->getChildren()[1]->getAttributes());
+    }
+
+    public function testFootnoteTakesTheAttributesBeforeIt(): void
+    {
+        $document = (new DjotConverter())->parse("{.x}\n[^a]: note\n---\n");
+        $footnotes = array_values(array_filter($document->getChildren(), static fn ($node): bool => $node instanceof Footnote));
+
+        self::assertCount(1, $footnotes);
+        self::assertSame(['class' => 'x'], $footnotes[0]->getAttributes());
+    }
+
+    public function testQuoteCaptionAfterACaretAndATab(): void
+    {
+        $converter = new DjotConverter();
+
+        self::assertSame($converter->convert("> q\n^ cap\n"), $converter->convert("> q\n^\tcap\n"));
     }
 }
