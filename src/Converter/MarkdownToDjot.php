@@ -547,7 +547,9 @@ class MarkdownToDjot
         [$prefix, $quotes, $indent, $markers] = $match;
         $column = strlen($indent);
         if ($quotes === '') {
-            while ($itemColumns !== [] && end($itemColumns) > $column && ($afterBlank || $markers !== '')) {
+            // A tab may still reach an item's content column.
+            $width = $this->column(substr($line, 0, strspn($line, " \t")), 0);
+            while ($itemColumns !== [] && end($itemColumns) > $width && ($afterBlank || $markers !== '')) {
                 array_pop($itemColumns);
             }
         } elseif ($afterBlank) {
