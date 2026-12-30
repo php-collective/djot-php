@@ -393,22 +393,43 @@ class HtmlToDjot
             }
         }
         $wrapper = $node->cloneNode(false);
-        if ($wrapper instanceof DOMElement) {
-            $this->wrapInlineRuns($node, $wrapper);
-        }
+        $isWrapped = $wrapper instanceof DOMElement && $this->wrapInlineRuns($node, $wrapper);
+        // Code cannot be a link, so the link follows it with its URL as the text.
+        $link = !$isWrapped && $tag === 'a' && $wrapper instanceof DOMElement && trim($wrapper->getAttribute('href')) !== ''
+            && $this->holdsPreformattedText($node) ? $wrapper : null;
         while ($node->firstChild !== null) {
             $parent->insertBefore($node->firstChild, $node);
+        }
+        $paragraph = $link === null ? null : $node->ownerDocument?->createElement('p');
+        if ($link !== null && $paragraph instanceof DOMElement) {
+            $link->appendChild(new DOMText(trim($link->getAttribute('href'))));
+            $paragraph->appendChild($link);
+            $parent->insertBefore($paragraph, $node);
         }
         $parent->removeChild($node);
 
         return true;
     }
 
+    protected function holdsPreformattedText(DOMElement $node): bool
+    {
+        foreach ($node->getElementsByTagName('pre') as $pre) {
+            if (trim($pre->textContent) !== '') {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     /**
      * Put a copy of $wrapper around each run of inline content in $node, inside its blocks.
+     *
+     * @return bool Whether there was any
      */
-    protected function wrapInlineRuns(DOMElement $node, DOMElement $wrapper): void
+    protected function wrapInlineRuns(DOMElement $node, DOMElement $wrapper): bool
     {
+        $isWrapped = false;
         $run = [];
         foreach (iterator_to_array($node->childNodes) as $child) {
             $tag = $child instanceof DOMElement ? strtolower($child->tagName) : '';
@@ -417,20 +438,21 @@ class HtmlToDjot
 
                 continue;
             }
-            $this->wrapRun($run, $wrapper);
+            $isWrapped = $this->wrapRun($run, $wrapper) || $isWrapped;
             $run = [];
             if ($child instanceof DOMElement && !in_array($tag, self::OPAQUE_ELEMENTS, true)) {
-                $this->wrapInlineRuns($child, $wrapper);
+                $isWrapped = $this->wrapInlineRuns($child, $wrapper) || $isWrapped;
             }
         }
-        $this->wrapRun($run, $wrapper);
+
+        return $this->wrapRun($run, $wrapper) || $isWrapped;
     }
 
     /**
      * @param array<\DOMNode> $run
      * @param \DOMElement $wrapper
      */
-    protected function wrapRun(array $run, DOMElement $wrapper): void
+    protected function wrapRun(array $run, DOMElement $wrapper): bool
     {
         // An empty link would show its URL.
         $hasContent = false;
@@ -441,7 +463,7 @@ class HtmlToDjot
         }
         $copy = $wrapper->cloneNode(false);
         if (!$hasContent || !$copy instanceof DOMElement) {
-            return;
+            return false;
         }
         $run[0]->parentNode?->insertBefore($copy, $run[0]);
         foreach ($run as $child) {
@@ -449,6 +471,8 @@ class HtmlToDjot
         }
         // An ID names one element.
         $wrapper->removeAttribute('id');
+
+        return true;
     }
 
     protected function isBlockTag(string $tag): bool
@@ -1954,6 +1978,9 @@ class HtmlToDjot
     {
         $delimiter = $isDisplay ? '$$' : '$';
         $backticks = StringUtil::findSafeCodeFence($content, 1);
+        // TeX ignores the space.
+        $left = str_starts_with($content, '`') ? ' ' : '';
+        $right = str_ends_with($content, '`') ? ' ' : '';
 
         return $delimiter . $backticks . $left . $content . $right . $backticks;
     }
@@ -1978,9 +2005,6 @@ class HtmlToDjot
 
         return $text;
     }
-        // TeX ignores the space.
-        $left = str_starts_with($content, '`') ? ' ' : '';
-        $right = str_ends_with($content, '`') ? ' ' : '';
 
     protected function processList(DOMElement $node): string
     {
@@ -2027,6 +2051,7 @@ class HtmlToDjot
                 $itemCount++;
             }
         }
+        $counter = min($counter, PHP_INT_MAX - $itemCount);
         // Attributes above a nested list make the outer one loose, so its numbers show the style if they can.
         $type = ListNumber::supports($type, $counter, $itemCount) ? $type : '';
         if ($this->listDepth > 1) {
@@ -2239,7 +2264,15 @@ class HtmlToDjot
 
                 continue;
             }
-            if (in_array($tag, ['script', 'style', 'noscript', 'template'], true) || ($tag === '' && (!$child instanceof DOMText || trim($child->textContent) === ''))) {
+            if (in_array($tag, ['script', 'style', 'noscript', 'template'], true) || ($tag === '' && !$child instanceof DOMText)) {
+                continue;
+            }
+            if ($tag === '' && trim($child->textContent) === '') {
+                // It may stand between two words.
+                if ($item?->hasAttribute('data-djot-stray') === true) {
+                    $item->appendChild($child);
+                }
+
                 continue;
             }
             if ($item === null || ($tag !== 'ul' && $tag !== 'ol')) {
@@ -2827,6 +2860,11 @@ class HtmlToDjot
             return $this->processRawInline($node);
         }
 
+        $math = $this->processMathSpan($node);
+        if ($math !== null) {
+            return $math;
+        }
+
         $content = $this->processChildren($node);
 
         if ($node->hasAttribute('data-tag')) {
@@ -2846,44 +2884,6 @@ class HtmlToDjot
 
         return $content;
     }
-
-    /**
-     * Process raw inline span (with data-djot-raw) for round-trip
-     */
-    protected function processRawInline(DOMElement $node): string
-    {
-        $format = $node->getAttribute('data-djot-raw');
-
-        // For HTML format, get the innerHTML (raw HTML content)
-        // For other formats, get the text content (was HTML-escaped)
-        if ($format === 'html') {
-            $content = $this->getInnerHtml($node);
-        } else {
-            $content = $node->textContent;
-        $math = $this->processMathSpan($node);
-        if ($math !== null) {
-            return $math;
-        }
-
-        }
-
-        // Find the appropriate backtick fence
-        $backticks = StringUtil::findSafeCodeFence($content, 1);
-
-        return $backticks . $content . $backticks . '{=' . $format . '}';
-    }
-
-    protected function processRawHtmlInlineElement(DOMElement $node): string
-    {
-        $clone = $node->cloneNode(true);
-        if ($clone instanceof DOMElement) {
-            $this->stripDjotDataAttributes($clone);
-        }
-
-        $html = $clone instanceof DOMElement ? $clone->ownerDocument?->saveHTML($clone) : null;
-        if (!is_string($html)) {
-            $html = '';
-        }
 
     /**
      * The math that HtmlRenderer writes as `<span class="math inline">\(x\)</span>`, null for any other span.
@@ -2909,6 +2909,39 @@ class HtmlToDjot
 
         return $this->renderMath((string)preg_replace('/\R/', ' ', $match[1]), $classes[1] === 'display') . $this->formatInlineAttributes($attributes);
     }
+
+    /**
+     * Process raw inline span (with data-djot-raw) for round-trip
+     */
+    protected function processRawInline(DOMElement $node): string
+    {
+        $format = $node->getAttribute('data-djot-raw');
+
+        // For HTML format, get the innerHTML (raw HTML content)
+        // For other formats, get the text content (was HTML-escaped)
+        if ($format === 'html') {
+            $content = $this->getInnerHtml($node);
+        } else {
+            $content = $node->textContent;
+        }
+
+        // Find the appropriate backtick fence
+        $backticks = StringUtil::findSafeCodeFence($content, 1);
+
+        return $backticks . $content . $backticks . '{=' . $format . '}';
+    }
+
+    protected function processRawHtmlInlineElement(DOMElement $node): string
+    {
+        $clone = $node->cloneNode(true);
+        if ($clone instanceof DOMElement) {
+            $this->stripDjotDataAttributes($clone);
+        }
+
+        $html = $clone instanceof DOMElement ? $clone->ownerDocument?->saveHTML($clone) : null;
+        if (!is_string($html)) {
+            $html = '';
+        }
 
         $backticks = StringUtil::findSafeCodeFence($html, 1);
 

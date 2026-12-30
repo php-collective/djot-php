@@ -150,6 +150,29 @@ class HtmlToDjotStructureTest extends TestCase
         $this->assertStringEndsWith("b\n\nc\n", $djot);
     }
 
+    public function testLinkAroundCodeKeepsItsDestination(): void
+    {
+        $converter = new HtmlToDjot();
+
+        $this->assertSame("```\nabc\n```\n\n[/docs](/docs)\n", $converter->convert('<a href="/docs"><pre>abc</pre></a>'));
+        $this->assertSame("[x ](/docs)\n\n```\nabc\n```\n", $converter->convert('<a href="/docs">x <pre>abc</pre></a>'));
+    }
+
+    public function testSpacesBetweenStrayInlineElementsOfAList(): void
+    {
+        $converter = new HtmlToDjot();
+
+        $this->assertSame("- first last\n", $converter->convert('<ul><span>first</span> <span>last</span></ul>'));
+        $this->assertSame("- a\n- _b_ *c*\n- d\n", $converter->convert('<ul><li>a</li> <i>b</i> <b>c</b> <li>d</li></ul>'));
+    }
+
+    public function testListStartAtTheIntegerLimit(): void
+    {
+        $djot = (new HtmlToDjot())->convert('<ol start="' . PHP_INT_MAX . '"><li>a</li><li>b</li></ol>');
+
+        $this->assertSame((PHP_INT_MAX - 2) . ". a\n" . (PHP_INT_MAX - 1) . ". b\n", $djot);
+    }
+
     /**
      * @return array<string, array{string}>
      */
