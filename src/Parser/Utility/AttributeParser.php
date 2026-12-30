@@ -92,8 +92,8 @@ class AttributeParser
         // Strip quoted values and unquoted key=value pairs before matching .class and #id
         // to avoid matching dots/hashes inside attribute values like key="file.txt"
         // or partial matches from invalid unquoted values like key=foo.bar
-        $strippedForShorthand = preg_replace('/"[^"\\\\]*+(?:\\\\.[^"\\\\]*+)*+"/', '', $attrStr) ?? $attrStr;
-        $strippedForShorthand = preg_replace("/'[^'\\\\]*+(?:\\\\.[^'\\\\]*+)*+'/", '', $strippedForShorthand) ?? $strippedForShorthand;
+        $strippedForShorthand = preg_replace('/(?:(?<=[\s=])|^)"[^"\\\\]*+(?:\\\\.[^"\\\\]*+)*+"/', '', $attrStr) ?? $attrStr;
+        $strippedForShorthand = preg_replace("/(?:(?<=[\s=])|^)'[^'\\\\]*+(?:\\\\.[^'\\\\]*+)*+'/", '', $strippedForShorthand) ?? $strippedForShorthand;
         // Strip unquoted key=value tokens entirely (up to whitespace) to prevent
         // invalid chars like dots from being misinterpreted as .class shorthand
         $strippedForShorthand = preg_replace('/[a-zA-Z][a-zA-Z0-9_:-]*=[^\s}]+/', '', $strippedForShorthand) ?? $strippedForShorthand;
@@ -475,11 +475,11 @@ class AttributeParser
         if (($line[0] ?? '') !== '{' || ($line[1] ?? '') === '%') {
             return false;
         }
-        // Neither does a bare `{` or an open quoted value count: later lines of text or other
-        // blocks could complete it as attributes and vanish from the output.
+        // Neither does a bare `{`, an open quoted value or an open comment count: later lines
+        // of text or other blocks could complete it as attributes and vanish from the output.
         $state = 'scan';
 
-        return trim($line) !== '{' && self::scanLine($line, 1, $state) === null && $state !== 'quoted';
+        return trim($line) !== '{' && self::scanLine($line, 1, $state) === null && !in_array($state, ['quoted', 'comment'], true);
     }
 
     /**

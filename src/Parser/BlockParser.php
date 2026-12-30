@@ -3078,7 +3078,8 @@ class BlockParser
                         // A lazy line continues the inner item's open paragraph.
                         if (
                             !$gatherState['paragraphOpen'] || $gathered === [] || $gathered[array_key_last($gathered)] === ''
-                            || $this->endsLazyContinuation($subLine) || preg_match('/^:(?: |$)/', ltrim($subLine)) === 1
+                            || ($lineIndent <= $baseIndent ? $this->endsLazyContinuation($subLine) : $this->opensBlock($subLine))
+                            || preg_match('/^:(?: |$)/', ltrim($subLine)) === 1
                         ) {
                             break;
                         }

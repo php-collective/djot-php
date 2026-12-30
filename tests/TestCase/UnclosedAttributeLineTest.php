@@ -33,6 +33,10 @@ class UnclosedAttributeLineTest extends TestCase
                 "> q\n{.c\nx\n",
                 "<blockquote>\n<p>q</p>\n</blockquote>\n<p>{.c\nx</p>\n",
             ],
+            'unclosed class inside the outer item of a marker-line sublist' => [
+                "- - a\n\n  - b\n {.c\n- c\n",
+                "<ul>\n<li>\n<ul>\n<li>\n<p>a</p>\n</li>\n<li>\n<p>b</p>\n</li>\n</ul>\n{.c\n</li>\n<li>\nc\n</li>\n</ul>\n",
+            ],
             'unclosed class after plain paragraph stays lazy' => [
                 "p\n{.c\nx\n",
                 "<p>p\n{.c\nx</p>\n",
@@ -107,7 +111,7 @@ class UnclosedAttributeLineTest extends TestCase
             'not a brace' => ['x {.c', false],
             'empty' => ['', false],
             'bare brace' => ['{', false],
-            'space then comment' => ['{ %x', true],
+            'space then comment' => ['{ %x', false],
             'open class' => ['{.c', true],
             'open id' => ['{#a', true],
             'id then space' => ['{#a ', true],
@@ -149,6 +153,13 @@ class UnclosedAttributeLineTest extends TestCase
     public function testQuotedValueDoesNotSwallowLaterBlocks(): void
     {
         $html = (new DjotConverter())->convert("# h\n{k=\"v\n- item\n- v\"}\n");
+
+        $this->assertStringContainsString("<li>\nitem\n</li>", $html);
+    }
+
+    public function testOpenCommentDoesNotSwallowLaterItems(): void
+    {
+        $html = (new DjotConverter())->convert("- a\n\n  - b\n{.c % note\n- item\n- %}\n");
 
         $this->assertStringContainsString("<li>\nitem\n</li>", $html);
     }

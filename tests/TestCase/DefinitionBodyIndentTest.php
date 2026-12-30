@@ -546,6 +546,10 @@ class DefinitionBodyIndentTest extends TestCase
                 ": t\n\n  intro\n  {#O'Brien % 2024}\n",
                 "<dl>\n<dt>t</dt>\n<dd id=\"O'Brien\">\n<p>intro</p>\n</dd>\n</dl>\n",
             ],
+            'apostrophe in a name before a comment and a quoted value' => [
+                ": t\n\n  intro\n  {#O'Brien % note % title='x'}\n",
+                "<dl>\n<dt>t</dt>\n<dd id=\"O'Brien\" title=\"x\">\n<p>intro</p>\n</dd>\n</dl>\n",
+            ],
             'percent sign inside a quoted value is no comment' => [
                 ": t\n\n  intro\n  {k='a % b' .c}\n",
                 "<dl>\n<dt>t</dt>\n<dd class=\"c\" k=\"a % b\">\n<p>intro</p>\n</dd>\n</dl>\n",
