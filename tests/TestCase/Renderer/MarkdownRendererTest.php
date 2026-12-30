@@ -1522,7 +1522,7 @@ DJOT;
     {
         $render = static fn (string $djot): string => trim((new MarkdownRenderer())->render((new DjotConverter())->parse($djot)));
 
-        $this->assertSame('https://\<host>/docs and www.\<name>.org', $render('https://<host>/docs and www.<name>.org'));
+        $this->assertSame('https://&lt;host>/docs and www.&lt;name>.org', $render('https://<host>/docs and www.<name>.org'));
         $this->assertSame('https://a.org \<b>', $render('https://a.org<b>'));
     }
 
