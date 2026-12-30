@@ -814,7 +814,7 @@ class BlockParser
     }
 
     /**
-     * Whether a line could open a fence or a comment that swallows a later line.
+     * Whether a line could open a fence, comment or code span that swallows a later line.
      *
      * Conservative: at the nesting limit nothing is parsed, so any candidate keeps master's output.
      *
@@ -824,7 +824,7 @@ class BlockParser
     {
         foreach ($lines as $line) {
             $trimmed = ltrim($line);
-            if (preg_match('/^(?:```|~~~|:::|%%%|\{)/', $trimmed) === 1) {
+            if (preg_match('/^(?:~~~|:::|%%%)/', $trimmed) === 1 || strpbrk($trimmed, '{`') !== false) {
                 return true;
             }
         }

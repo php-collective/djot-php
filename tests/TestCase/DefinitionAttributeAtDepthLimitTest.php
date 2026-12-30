@@ -56,6 +56,8 @@ class DefinitionAttributeAtDepthLimitTest extends TestCase
         return [
             'comment fence' => ['  %%%'],
             'div fence' => ['  ::: foo'],
+            'inline comment' => ['  body {% note'],
+            'inline code' => ['  body `x'],
         ];
     }
 
