@@ -31,10 +31,12 @@ use Djot\Node\Document;
 use Djot\Node\Inline\HardBreak;
 use Djot\Node\Inline\Image;
 use Djot\Node\Inline\Link;
+use Djot\Node\Inline\SoftBreak;
 use Djot\Node\Inline\Text;
 use Djot\Node\Node;
 use Djot\Parser\Block\FencedBlockParser;
 use Djot\Parser\Block\ListParser;
+use Djot\Parser\Block\OpenTextScanner;
 use Djot\Parser\Block\TableParser;
 use Djot\Parser\Utility\AttributeParser;
 use Djot\Parser\Utility\IndentationHelper;
@@ -974,11 +976,11 @@ class BlockParser
             // "Indentation is only significant for list item or footnote
             // nesting"), so parse these openers on the lines shifted left.
             if ($lead > 0 && str_contains('#>|:^[', $marker)) {
-                // A heading reads its own indentation, so it needs no shifted copy of the lines.
-                $view = $marker === '#' ? $lines : $this->dedentedLines($lines, $lead, $dedented);
+                // Headings and quotes read their own indentation, so they need no shifted copy of the lines.
+                $view = $marker === '#' || $marker === '>' ? $lines : $this->dedentedLines($lines, $lead, $dedented);
                 $consumed = match ($marker) {
                     '#' => $this->tryParseHeading($parent, $lines, $i),
-                    '>' => $this->tryParseBlockQuote($parent, $view, $i, $lineMap),
+                    '>' => $this->tryParseBlockQuote($parent, $lines, $i, $lineMap),
                     '|' => $this->tryParseTable($parent, $view, $i),
                     ':' => $this->tryParseList($parent, $view, $i, $lineMap),
                     '[' => $this->tryParseFootnoteDefinition($view, $i, $parent, $lineMap),
@@ -1394,20 +1396,44 @@ class BlockParser
             return null;
         }
 
-        if (!str_contains($line, '}')) {
-            $closed = false;
+        // The first `}` ends the block, inside the comment too, as in djot.js.
+        $openPos = (int)strpos($line, '{%');
+        $closer = AttributeParser::blockEnd($lines, $start, $openPos, $state);
+        // A `}` in a quoted value after the comment does not end the block.
+        $oneLine = $closer !== null ? $closer[0] === $start : $state === 'fail' && str_contains($line, '}');
+        if ($closer !== null && !$oneLine) {
+            // Attributes after the comment go to the next block, as on one line.
+            $raw = substr($line, $openPos + 1);
+            // A line break and the indentation after it read as one space, as in djot.js.
+            $raw = rtrim($raw, " \t");
+            for ($at = $start + 1; $at < $closer[0]; $at++) {
+                $raw .= ' ' . trim($lines[$at], " \t");
+            }
+            $raw .= ' ' . ltrim(substr($lines[$closer[0]], 0, $closer[1]), " \t");
+            if (trim(AttributeParser::removeComments($raw)) !== '') {
+                if (!AttributeParser::isValid($raw) || AttributeParser::parse($raw) === []) {
+                    // Attributes this parser cannot read stay text rather than vanish.
+                    return $this->tryParseParagraph($parent, $lines, $start, $lineMap, substr_replace($line, '\\', $openPos, 0));
+                }
+                $this->parseAttributeString(trim($raw));
+                array_push($this->pendingAttributeSourceLines, ...array_slice($lines, $start, $closer[0] - $start + 1));
+
+                return $closer[0] - $start + 1;
+            }
+        }
+        if (!$oneLine && $closer === null && ($state === 'fail' || $state === 'outdented')) {
+            // Text the attribute grammar rejects is a paragraph, as in djot.js; no comment is open.
+            return $this->tryParseParagraph($parent, $lines, $start, $lineMap, substr_replace($line, '\\', $openPos, 0));
+        }
+        if (!$oneLine) {
+            $closed = $closer !== null;
             $invalidContinuation = false;
-            for ($next = $start + 1, $total = count($lines); $next < $total; $next++) {
+            for ($next = $start + 1, $total = count($lines); !$closed && $next < $total; $next++) {
                 if (IndentationHelper::isBlankLine($lines[$next])) {
                     break;
                 }
                 if (preg_match('/^[ \t]+\S/', $lines[$next]) !== 1) {
                     $invalidContinuation = true;
-
-                    break;
-                }
-                if (str_contains($lines[$next], '%}')) {
-                    $closed = true;
 
                     break;
                 }
@@ -1484,10 +1510,8 @@ class BlockParser
                     $content .= $afterOpen . "\n";
                 }
             } else {
-                // Look for closing %}
-                $closePos = strpos($currentLine, '%}');
-                if ($closePos !== false) {
-                    $content .= substr($currentLine, 0, $closePos);
+                if ($closer !== null && $closer[0] === $i) {
+                    $content .= rtrim(substr($currentLine, 0, $closer[1]), '%');
                     $i++;
                     $closed = true;
 
@@ -1812,6 +1836,12 @@ class BlockParser
             $inlineLineMap = array_map(fn (int $line): int => $line + $this->lineOffset, $contentLines);
         }
         $this->inlineParser->parse($heading, trim($content), $inlineLineMap[0] ?? $start, $inlineLineMap);
+        // A comment on the last continuation lines leaves only the line break before it.
+        $children = $heading->getChildren();
+        while ($children !== [] && end($children) instanceof SoftBreak) {
+            array_pop($children);
+            $heading->removeChildAt(count($children));
+        }
         $this->applyPendingAttributes($heading);
         $parent->appendChild($heading);
 
@@ -1895,7 +1925,9 @@ class BlockParser
      */
     protected function tryParseBlockQuote(Node $parent, array $lines, int $start, ?array $lineMap = null): ?int
     {
-        $line = $lines[$start];
+        // Space indentation before a quote is insignificant.
+        $line = ltrim($lines[$start], ' ');
+        $lead = strlen($lines[$start]) - strlen($line);
 
         // Fast early exit: block quotes start with >
         if (!isset($line[0]) || $line[0] !== '>') {
@@ -1917,19 +1949,7 @@ class BlockParser
 
         $innerLines = [];
         $innerLineMap = [];
-        $lazyState = [
-            'inFence' => false,
-            'fenceChar' => '',
-            'fenceLength' => 0,
-            'inComment' => false,
-            'commentLength' => 0,
-            'paragraphOpen' => false,
-            'headingOpen' => false,
-        ];
-
-        $nestedState = $lazyState;
-        $containers = [];
-        $trackedLines = 0;
+        $scanner = null;
 
         if (preg_match('/^>[ \t](.*)$/', $line, $matches)) {
             $innerLines[] = $matches[1];
@@ -1960,15 +1980,13 @@ class BlockParser
                 $innerLineMap[] = $this->sourceLineFor($lineMap, $i);
                 $i++;
             } elseif (
-                $this->blockQuoteParagraphOpen($innerLines, $trackedLines, $lazyState, $nestedState, $containers)
-                && !$this->endsLazyContinuation($currentLine)
+                !$this->endsLazyContinuation($currentLine)
+                // A caption indented no more than the quote belongs to it.
+                && preg_match('/^ {0,' . min($lead, 1000) . '}\^ /', $currentLine) !== 1
+                && ($scanner ??= $this->openTextScanner())->takesLazyLine($innerLines, $currentLine)
             ) {
-                // Lazy continuation only extends an OPEN paragraph (djot rule), and
-                // only with a line that opens no block of its own. A non-">" line
-                // inside an open code fence/comment, or after a block that left no
-                // open paragraph (a just-opened div, a closed fence), terminates the
-                // quote instead of being swallowed.
-                $innerLines[] = $currentLine;
+                // The line keeps its own indentation, so an indented `%%%` stays text.
+                $innerLines[] = $scanner->addLazyLine($currentLine, $lead);
                 $innerLineMap[] = $this->sourceLineFor($lineMap, $i);
                 $i++;
             } else {
@@ -1976,6 +1994,7 @@ class BlockParser
             }
         }
 
+        $scanner = null;
         $this->parseBlocks($blockQuote, $innerLines, 0, $innerLineMap);
 
         // Apply the saved attributes to the blockquote
@@ -1988,34 +2007,20 @@ class BlockParser
     }
 
     /**
-     * Whether the quote's inner lines leave a paragraph an unquoted line may continue.
-     *
-     * Runs on demand: most quotes never meet an unquoted line. The container
-     * tracker answers while every line stays inside the containers it opened;
-     * after the first line that does not, the flat tracker's answer stands.
-     *
-     * @param array<string> $innerLines
-     * @param int $trackedLines Count of inner lines already tracked, advanced in place.
-     * @param array{inFence:bool,fenceChar:string,fenceLength:int,inComment:bool,commentLength:int,paragraphOpen:bool,headingOpen:bool} $flatState
-     * @param array{inFence:bool,fenceChar:string,fenceLength:int,inComment:bool,commentLength:int,paragraphOpen:bool,headingOpen:bool} $state
-     * @param array<array{type: string, indent: int, length: int}>|null $containers Null once the container tracker gave up.
+     * A scanner for the inner lines of a block quote in the container being parsed.
      */
-    private function blockQuoteParagraphOpen(
-        array $innerLines,
-        int &$trackedLines,
-        array &$flatState,
-        array &$state,
-        ?array &$containers,
-    ): bool {
-        for ($count = count($innerLines); $trackedLines < $count; $trackedLines++) {
-            $line = $innerLines[$trackedLines];
-            $this->trackBlockQuoteLazyState($line, $flatState);
-            if ($containers !== null && !$this->trackBlockQuoteLine($line, $state, $containers)) {
-                $containers = null;
-            }
-        }
-
-        return $containers !== null ? $state['paragraphOpen'] : $flatState['paragraphOpen'];
+    private function openTextScanner(): OpenTextScanner
+    {
+        return new OpenTextScanner(
+            $this->fencedBlockParser,
+            $this->listParser,
+            $this->leavesNoParagraph(...),
+            fn (string $line, bool $leadsItem): bool => $leadsItem
+                ? $this->allowsImmediateNestedBlock(ltrim($line, " \t"), [$line], 0)
+                : $this->startsNewBlock($line, [$line], 0),
+            $this->scanBraceState(...),
+            self::MAX_NESTING_DEPTH - $this->nestingDepth,
+        );
     }
 
     /**
@@ -2893,26 +2898,9 @@ class BlockParser
             $lastItemHadBlankAfter = false;
             $hasNonMarkerContinuation = false;
 
-            // Calculate content indent based on list type and marker width
-            // For bullet lists (including task lists): use 2 (for "- ")
-            // For ordered lists: use actual marker width (varies with number length)
-            // Task list checkbox is considered part of content, not marker
-            if ($listType === ListBlock::TYPE_ORDERED) {
-                // Ordered list marker width = length of trimmed line - length of content
-                // Examples: "1. " = 3, "10. " = 4, "(1) " = 4, "(10) " = 5
-                $markerWidth = strlen($trimmedLine) - strlen($itemContent);
-                // Marker-adjacent attributes (`1.{.x} item`) sit between the marker
-                // and the content but are not part of the content-indent column, so
-                // exclude them from the marker width.
-                if (isset($itemInfo['attrs'])) {
-                    /** @var string $markerAttrsRaw */
-                    $markerAttrsRaw = $itemInfo['attrs'];
-                    $markerWidth -= strlen('{' . $markerAttrsRaw . '}');
-                }
-            } else {
-                // Bullet and task lists use 2-char base marker ("- " or "* " or "+ ")
-                $markerWidth = 2;
-            }
+            /** @var string $markerAttrs */
+            $markerAttrs = $itemInfo['attrs'] ?? '';
+            $markerWidth = $this->listParser->contentWidth($listType, $trimmedLine, $itemContent, $markerAttrs);
             $contentIndent = $baseIndent + $markerWidth;
             $bodyContentIndent = $contentIndent;
             // A sublist opened on the marker line keeps its source column (past a

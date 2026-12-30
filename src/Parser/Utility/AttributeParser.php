@@ -482,15 +482,52 @@ class AttributeParser
     }
 
     /**
+     * Where the attribute block that `{` at $open on $lines[$start] opens ends, as djot.js reads it:
+     * [line index, offset of the closing `}`], or null when it fails ($state 'fail'), meets an
+     * indented line not past the `{` ($state 'outdented'), or a blank or unindented line comes first.
+     * Inside a `%` comment any `}` ends it.
+     *
+     * @param array<string> $lines
+     * @param int $start
+     * @param int $open
+     * @param string|null $state
+     *
+     * @return array{int, int}|null
+     */
+    public static function blockEnd(array $lines, int $start, int $open, ?string &$state = null): ?array
+    {
+        $state = 'scan';
+        for ($i = $start, $count = count($lines); $i < $count; $i++) {
+            $line = $lines[$i];
+            if ($i > $start && trim($line) === '') {
+                return null;
+            }
+            // An indented line not past the brace rejects the block; an unindented one leaves it open.
+            $indent = strspn($line, " \t");
+            if ($i > $start && $indent <= $open) {
+                $state = $indent > 0 ? 'outdented' : $state;
+
+                return null;
+            }
+            $end = self::scanLine($line, $i === $start ? $open + 1 : 0, $state);
+            if ($end !== null) {
+                return $state === 'done' ? [$i, $end] : null;
+            }
+        }
+
+        return null;
+    }
+
+    /**
      * Feed one line to djot.js's attribute state machine, the line end included.
      *
      * @param string $line
      * @param int $from
-     * @param string $state Updated in place; 'done' or 'fail' once it stops.
+     * @param string $state 'scan' at first, updated in place; 'done' or 'fail' once it stops.
      *
      * @return int|null Where it stopped, or null if the attributes run on past the line.
      */
-    private static function scanLine(string $line, int $from, string &$state): ?int
+    public static function scanLine(string $line, int $from, string &$state): ?int
     {
         $length = strlen($line);
         for ($i = $from; $i <= $length; $i++) {
