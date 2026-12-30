@@ -312,6 +312,42 @@ class BlockParser
     private ?array $definitionBody = null;
 
     /**
+     * The lines of the block being parsed.
+     *
+     * @var array<string>
+     */
+    private array $blockLines = [];
+
+    /**
+     * How many columns the containers around them took off most of these lines.
+     */
+    private int $commonLoss = 0;
+
+    /**
+     * The same for each line that differs.
+     *
+     * @var array<int, int>
+     */
+    private array $lostColumns = [];
+
+    /**
+     * Source column to which the lines being parsed were stripped, if one is known.
+     */
+    private ?int $bodyColumn = null;
+
+    /**
+     * Its value for the next call of parseBlocks().
+     */
+    private ?int $nextBodyColumn = null;
+
+    /**
+     * Columns of the lazy lines a quote had to indent, by source line.
+     *
+     * @var array<int, int>
+     */
+    private array $lazyColumns = [];
+
+    /**
      * The attribute block opener continuesAttributeBlock() last measured: a key for it, its
      * source column (null if unknown) and its leading whitespace.
      *
@@ -646,6 +682,9 @@ class BlockParser
         $this->sourceLines = $lines;
         $this->warningColumnCursors = [];
         $this->tableCellFrame = null;
+        $this->lazyColumns = [];
+        $this->bodyColumn = null;
+        $this->nextBodyColumn = null;
 
         // Gate document-wide collectors by syntax family. The predicates only
         // skip impossible families; false positives merely retain the existing
@@ -858,6 +897,7 @@ class BlockParser
     protected function parseBlocks(Node $parent, array $lines, int $indent, ?array $lineMap = null): void
     {
         if ($this->nestingDepth >= self::MAX_NESTING_DEPTH) {
+            $this->nextBodyColumn = null;
             // A definition body still gives its trailing attribute line to the dd; no fence opens here.
             $body = $this->definitionBody;
             if (
@@ -901,10 +941,17 @@ class BlockParser
     {
         $outerLineMap = $this->blockLineMap;
         $this->blockLineMap = $lineMap;
+        $outerColumn = $this->bodyColumn;
+        $this->bodyColumn = $this->nextBodyColumn;
+        $this->nextBodyColumn = null;
+        $outerLoss = [$this->blockLines, $this->lostColumns, $this->commonLoss];
+        $this->measureLostColumns($lines, $lineMap);
         try {
             $this->parseBlockLines($parent, $lines, $indent, $lineMap);
         } finally {
             $this->blockLineMap = $outerLineMap;
+            $this->bodyColumn = $outerColumn;
+            [$this->blockLines, $this->lostColumns, $this->commonLoss] = $outerLoss;
         }
     }
 
@@ -1153,6 +1200,137 @@ class BlockParser
     private function sourceLineFor(?array $lineMap, int $index): int
     {
         return $lineMap === null ? $index : ($lineMap[$index] ?? -1);
+    }
+
+    /**
+     * The column the text of line $index of the block being parsed has in the source, where the
+     * containers around it have not taken off their markers and indentation. djot.js compares
+     * these columns to decide which container holds a line.
+     */
+    private function textColumn(int $index): int
+    {
+        return ($this->lostColumns[$index] ?? $this->commonLoss) + IndentationHelper::getLeadingSpaces($this->blockLines[$index] ?? '');
+    }
+
+    /**
+     * Measure what the containers took off the lines of a block.
+     *
+     * @param array<string> $lines
+     * @param array<int>|null $lineMap
+     */
+    private function measureLostColumns(array $lines, ?array $lineMap): void
+    {
+        $this->blockLines = $lines;
+        $this->lostColumns = [];
+        $this->commonLoss = 0;
+        if ($lineMap === null) {
+            return;
+        }
+        $common = null;
+        $lost = 0;
+        $last = '';
+        $lastCut = null;
+        foreach ($lines as $index => $line) {
+            if ($line === '') {
+                continue;
+            }
+            $source = $this->sourceLines[$lineMap[$index] ?? -1] ?? '';
+            $cut = strlen($source) - strlen($line);
+            // Most lines lost the same text as the one before.
+            if ($cut !== $lastCut || $line[0] <= ' ' || $source[$cut] !== $line[0] || strncmp($source, $last, $cut) !== 0) {
+                $lost = $this->columnsLostBy($line, $lineMap[$index] ?? -1);
+                $lastCut = $cut >= 0 && $line[0] > ' ' && $this->lazyColumns === [] ? $cut : null;
+                $last = $source;
+            }
+            $common ??= $lost;
+            if ($lost !== $common) {
+                $this->lostColumns[$index] = $lost;
+            }
+        }
+        $this->commonLoss = $common ?? 0;
+    }
+
+    /**
+     * How many columns the containers around a line took off it. 0 for a line without document
+     * coordinates, which keeps its own indentation as its column.
+     */
+    private function columnsLostBy(string $line, int $sourceIndex): int
+    {
+        $source = $this->sourceLines[$sourceIndex] ?? '';
+        $width = strspn($line, " \t");
+        // The text is the end of its source line.
+        $at = strlen($source) - strlen($line) + $width;
+        if ($this->lazyColumns !== [] && isset($this->lazyColumns[$sourceIndex])) {
+            return $this->lazyColumns[$sourceIndex] - IndentationHelper::getLeadingSpaces($line);
+        }
+        if ($at === $width || $at < 0 || ($source[$at] ?? '') !== ($line[$width] ?? '')) {
+            return 0;
+        }
+        if (strcspn($source, "\t{^", 0, $at) === $at) {
+            return $at - $width - substr_count($line, "\t", 0, $width) * (IndentationHelper::TAB_WIDTH - 1);
+        }
+        // Attributes on a marker do not count, as in the marker's own width.
+        $prefix = preg_replace('/\[\^[^\]]+\]:(*SKIP)(*FAIL)|(?<=[-*+.)\]])\{[^{}]+\}/', '', substr($source, 0, $at)) ?? '';
+        // A tab next to a marker counts as one column, as the marker's own width does.
+        preg_match_all('/(?:^|>[ \t])\K[ \t]+/', $prefix, $matches);
+        $lost = StringUtil::utf16Length($prefix) + substr_count(implode('', $matches[0]), "\t") * (IndentationHelper::TAB_WIDTH - 1)
+            - IndentationHelper::getLeadingSpaces($line);
+
+        // A tab across the body's first column was stripped whole.
+        return $this->bodyColumn === null || !str_contains($prefix, "\t") ? $lost : min($lost, $this->bodyColumn);
+    }
+
+    /**
+     * What the containers took off the lines of the block being parsed, for a scanner of $lines:
+     * those lines, or a copy that is shifted left if line $start is.
+     *
+     * @param array<string> $lines
+     * @param int $start
+     *
+     * @return \Closure(string, int): int|array{array<int, int>, int}
+     */
+    private function lostColumnsFor(array $lines, int $start): Closure|array
+    {
+        return $lines[$start] === ($this->blockLines[$start] ?? null)
+            ? [$this->lostColumns, $this->commonLoss]
+            : fn (string $line, int $index): int => $this->textColumn($index) - IndentationHelper::getLeadingSpaces($line);
+    }
+
+    /**
+     * How many more columns than line $start line $index lost to the containers around them.
+     *
+     * @param array<string> $lines
+     * @param int $start
+     * @param int $index
+     */
+    private function lostColumnsSince(array $lines, int $start, int $index): int
+    {
+        return $this->isUneven($lines, $start)
+            ? $this->textColumn($index) - IndentationHelper::getLeadingSpaces($lines[$index])
+                - $this->textColumn($start) + IndentationHelper::getLeadingSpaces($lines[$start])
+            : 0;
+    }
+
+    /**
+     * Whether some of $lines may have lost more columns than line $start, by the containers around
+     * them or by being shifted left.
+     *
+     * @param array<string> $lines
+     * @param int $start
+     */
+    private function isUneven(array $lines, int $start): bool
+    {
+        return $this->lostColumns !== [] || $lines[$start] !== ($this->blockLines[$start] ?? null);
+    }
+
+    /**
+     * Remove a fence's indentation from a content line that lost $lost more columns than the fence.
+     */
+    private function removeFenceIndent(string $line, int $indent, int $lost): string
+    {
+        return $lost > $indent && !IndentationHelper::isBlankLine($line)
+            ? str_repeat(' ', $lost - $indent) . $line
+            : $this->fencedBlockParser->removeIndent($line, max(0, $indent - $lost));
     }
 
     /**
@@ -1464,6 +1642,7 @@ class BlockParser
             return null;
         }
         $raw = $this->definitionFenceRaw($lines, $start);
+        $isUneven = $raw === null && $this->isUneven($lines, $start);
 
         $fenceChar = $fenceInfo['char'];
         $fenceLength = $fenceInfo['length'];
@@ -1494,7 +1673,9 @@ class BlockParser
             }
 
             // Remove indent from content lines (up to the same amount as opening fence)
-            $currentLine = $this->fencedBlockParser->removeIndent($currentLine, $indentLen);
+            $currentLine = $isUneven
+                ? $this->removeFenceIndent($currentLine, $indentLen, $this->lostColumnsSince($lines, $start, $i))
+                : $this->fencedBlockParser->removeIndent($currentLine, $indentLen);
 
             $content .= $currentLine . "\n";
             $i++;
@@ -1752,6 +1933,7 @@ class BlockParser
             return null;
         }
         $raw = $this->definitionFenceRaw($lines, $start);
+        $isUneven = $raw === null && $this->isUneven($lines, $start);
 
         $fenceLength = $rawInfo['length'];
         $format = $rawInfo['format'];
@@ -1773,7 +1955,8 @@ class BlockParser
             }
 
             // Content loses up to the fence's own indent, as in a code block.
-            $content .= $this->fencedBlockParser->removeIndent($currentLine, strlen($rawInfo['indent'])) . "\n";
+            $lost = $isUneven ? $this->lostColumnsSince($lines, $start, $i) : 0;
+            $content .= $this->removeFenceIndent($currentLine, strlen($rawInfo['indent']), $lost) . "\n";
             $i++;
         }
 
@@ -1882,6 +2065,7 @@ class BlockParser
         // Parse inner content as blocks (track line offset for nested content)
         $previousOffset = $this->lineOffset;
         $this->lineOffset = $previousOffset + $start + 1;
+        $this->nextBodyColumn = $this->bodyColumn;
         $this->parseBlocks($div, $innerLines, 0, $innerLineMap);
         // The closing fence ends the div; attributes left inside apply to nothing.
         $this->pendingAttributes = [];
@@ -2092,8 +2276,12 @@ class BlockParser
         $this->pendingAttributeSourceLines = [];
 
         $innerLines = [];
+        /** @var array<int> $innerLineMap */
         $innerLineMap = [];
         $scanner = null;
+        $lostColumns = function (string $line, int $index) use (&$innerLineMap): int {
+            return $this->columnsLostBy($line, $innerLineMap[$index] ?? -1);
+        };
 
         if (preg_match('/^>[ \t](.*)$/', $line, $matches)) {
             $innerLines[] = $matches[1];
@@ -2127,11 +2315,17 @@ class BlockParser
                 !$this->endsLazyContinuation($currentLine)
                 // A caption indented no more than the quote belongs to it.
                 && preg_match('/^ {0,' . min($lead, 1000) . '}\^ /', $currentLine) !== 1
-                && ($scanner ??= $this->openTextScanner())->takesLazyLine($innerLines, $currentLine)
+                && ($scanner ??= $this->openTextScanner(0, $lostColumns))->takesLazyLine($innerLines, $currentLine)
             ) {
                 // The line keeps its own indentation, so an indented `%%%` stays text.
-                $innerLines[] = $scanner->addLazyLine($currentLine, $lead);
-                $innerLineMap[] = $this->sourceLineFor($lineMap, $i);
+                $lazyLine = $scanner->addLazyLine($currentLine, $lead);
+                $innerLines[] = $lazyLine;
+                $sourceLine = $this->sourceLineFor($lineMap, $i);
+                $innerLineMap[] = $sourceLine;
+                $lazyColumn = $scanner->lazyColumn();
+                if ($lazyColumn !== null && $sourceLine >= 0) {
+                    $this->lazyColumns[$sourceLine] = $lazyColumn;
+                }
                 $i++;
             } else {
                 break;
@@ -2152,8 +2346,12 @@ class BlockParser
 
     /**
      * A scanner for the lines of a container that starts in the block being parsed.
+     *
+     * @param int $start
+     * @param \Closure(string, int): int|array{array<int, int>, int} $lost See lostColumnsFor().
+     * @param int|null $termColumn Column of the marker whose definition body the lines are, if they are one.
      */
-    private function openTextScanner(int $start = 0, bool $inDefinition = false): OpenTextScanner
+    private function openTextScanner(int $start, Closure|array $lost, ?int $termColumn = null): OpenTextScanner
     {
         $this->scanner ??= new OpenTextScanner(
             $this->fencedBlockParser,
@@ -2165,7 +2363,7 @@ class BlockParser
             $this->scanBraceState(...),
         );
 
-        return $this->scanner->startingAt($start, self::MAX_NESTING_DEPTH - $this->nestingDepth, $inDefinition);
+        return $this->scanner->startingAt($start, self::MAX_NESTING_DEPTH - $this->nestingDepth, $lost, $termColumn);
     }
 
     /**
@@ -2473,7 +2671,21 @@ class BlockParser
         }
 
         // Get the base indentation of this list
-        $baseIndent = IndentationHelper::getLeadingSpaces($line);
+        $baseIndent = $this->textColumn($start);
+        // The first item's column, with a tab as one: a line up to there ends the list, even if a later item is less indented.
+        $listColumn = $baseIndent - substr_count($line, "\t", 0, strspn($line, " \t"));
+        $lost = $this->lostColumns;
+        $commonLoss = $this->commonLoss;
+        $lineColumn = function (int $index) use ($lines, $lost, $commonLoss, $listInfo, $listColumn, &$baseIndent): int {
+            if ($lines[$index] === '') {
+                return 0;
+            }
+            $column = IndentationHelper::getLeadingSpaces($lines[$index]) + ($lost[$index] ?? $commonLoss);
+
+            return $column <= $baseIndent || $column > $listColumn || $this->listParser->continuesList($listInfo, $lines[$index])
+                ? $column
+                : $baseIndent;
+        };
 
         /** @var string $listType */
         $listType = $listInfo['type'];
@@ -2509,10 +2721,12 @@ class BlockParser
         $bodyItem = null;
         $bodyLines = [];
         $bodyLineMap = [];
-        // Per body line: true when it still carries its source indentation.
-        $bodyRaw = [];
+        // Per body line that still has its indentation: the columns the outer containers took off it.
+        $bodyLost = [];
         $bodyContentIndent = 0;
-        $scanner = $this->openTextScanner();
+        // The column the lines without such an entry are known to reach.
+        $bodyColumn = 0;
+        $scanner = $this->openTextScanner(0, [$lost, $commonLoss]);
 
         while ($i < $count) {
             $currentLine = $lines[$i];
@@ -2526,7 +2740,7 @@ class BlockParser
             }
 
             // Get indentation of current line
-            $currentIndent = IndentationHelper::getLeadingSpaces($currentLine);
+            $currentIndent = $lineColumn($i);
 
             // A less indented line ends the list, unless it is the list's next item.
             if ($currentIndent < $baseIndent) {
@@ -2547,28 +2761,27 @@ class BlockParser
                     // Collect all indented content at this new level
                     $subLines = [];
                     $subLineMap = [];
-                    $subRaw = [];
-                    $subIndent = $currentIndent;
+                    $subLost = [];
                     $sawBlankLine = false;
                     $brokeForParentContent = false;
                     while ($i < $count) {
                         $subLine = $lines[$i];
                         if (IndentationHelper::isBlankLine($subLine)) {
-                            $subLines[] = '';
+                            $subLines[] = $subLine;
                             $subLineMap[] = $this->sourceLineFor($lineMap, $i);
-                            $subRaw[] = $subLine;
+                            $subLost[] = $lost[$i] ?? $commonLoss;
                             $sawBlankLine = true;
                             $i++;
 
                             continue;
                         }
-                        $lineIndent = IndentationHelper::getLeadingSpaces($subLine);
+                        $lineIndent = $lineColumn($i);
 
                         // Any line indented past the marker belongs to the item.
                         if ($lineIndent > $baseIndent) {
-                            $subLines[] = IndentationHelper::stripLeadingIndent($subLine, $subIndent);
+                            $subLines[] = $subLine;
                             $subLineMap[] = $this->sourceLineFor($lineMap, $i);
-                            $subRaw[] = $subLine;
+                            $subLost[] = $lost[$i] ?? $commonLoss;
                             $sawBlankLine = false;
                             $i++;
                         } else {
@@ -2601,29 +2814,29 @@ class BlockParser
                             // Otherwise it's lazy continuation at base level - include in nested content
                             $subLines[] = $trimmedLine;
                             $subLineMap[] = $this->sourceLineFor($lineMap, $i);
-                            $subRaw[] = null;
+                            $subLost[] = null;
                             $sawBlankLine = false;
                             $i++;
                         }
                     }
                     // Remove trailing blank lines from subLines
                     $subLineCount = count($subLines);
-                    while ($subLineCount > 0 && $subLines[$subLineCount - 1] === '') {
+                    while ($subLineCount > 0 && IndentationHelper::isBlankLine($subLines[$subLineCount - 1])) {
                         array_pop($subLines);
                         array_pop($subLineMap);
-                        array_pop($subRaw);
+                        array_pop($subLost);
                         $subLineCount--;
                     }
                     if ($subLines !== []) {
                         if ($needsBlankLine) {
                             $bodyLines[] = '';
                             $bodyLineMap[] = $bodyBlankLine;
-                            $bodyRaw[] = false;
+                            $bodyLost[] = null;
                         }
                         foreach ($subLines as $subIndex => $subContent) {
-                            $bodyLines[] = $subRaw[$subIndex] ?? $subContent;
+                            $bodyLines[] = $subContent;
                             $bodyLineMap[] = $subLineMap[$subIndex];
-                            $bodyRaw[] = $subRaw[$subIndex] !== null;
+                            $bodyLost[] = $subLost[$subIndex];
                         }
                     }
                     // In djot, blank lines within nested content don't make the parent list loose
@@ -2658,7 +2871,7 @@ class BlockParser
             }
 
             $heldBlank = false;
-            if ($this->parseListItemBody($bodyItem, $bodyLines, $bodyLineMap, $bodyRaw, $bodyContentIndent, $heldBlank)) {
+            if ($this->parseListItemBody($bodyItem, $bodyLines, $bodyLineMap, $bodyLost, $bodyContentIndent, $bodyColumn, $heldBlank)) {
                 $list->setTight(false);
             }
             // A blank line before this item makes the list loose, unless the
@@ -2701,7 +2914,12 @@ class BlockParser
             $markerAttrs = $itemInfo['attrs'] ?? '';
             $markerWidth = $this->listParser->contentWidth($listType, $trimmedLine, $itemContent, $markerAttrs);
             $contentIndent = $baseIndent + $markerWidth;
+            $baseLead = IndentationHelper::getLeadingSpaces($currentLine);
             $bodyContentIndent = $contentIndent;
+            $bodyColumn = $contentIndent;
+            $firstHeld = $i;
+            // A bare marker holds every line past it.
+            $heldFrom = $itemContent === '' ? $baseIndent + 1 : $contentIndent;
             // A sublist opened on the marker line keeps its source column (past a
             // task box or extra spaces), which decides what the lines below continue.
             $contentColumn = $baseIndent + strlen($trimmedLine) - strlen($itemContent);
@@ -2709,7 +2927,7 @@ class BlockParser
                 $itemLines[0] = str_repeat(' ', $contentColumn - $contentIndent) . $itemContent;
             }
             // It reads the source lines from the marker on.
-            $scanner = $this->openTextScanner($i - 1);
+            $scanner = $this->openTextScanner($i - 1, [$lost, $commonLoss]);
             // Whether the item's block, or the quote that held it, still takes marked lines.
             $inOpenBlock = false;
             $paragraphCodeWidth = $this->codeSpanDelimiterAfterListLine($itemContent);
@@ -2726,7 +2944,7 @@ class BlockParser
                         break;
                     }
                     // Keep the spaces past the content column: a raw or code block shows them.
-                    $itemLines[] = IndentationHelper::stripLeadingIndent($nextLine, $contentIndent);
+                    $itemLines[] = IndentationHelper::stripLeadingIndent($nextLine, $contentIndent - ($lost[$i] ?? $commonLoss));
                     $itemLineMap[] = $this->sourceLineFor($lineMap, $i);
                     $paragraphCodeWidth = 0;
                     $hasNonMarkerContinuation = true;
@@ -2736,7 +2954,7 @@ class BlockParser
                     continue;
                 }
 
-                $nextIndent = IndentationHelper::getLeadingSpaces($nextLine);
+                $nextIndent = $lineColumn($i);
                 $nextTrimmed = ltrim($nextLine);
                 // An unindented line is lazy text only when it opens no block.
                 $lazy = $nextIndent <= $baseIndent;
@@ -2752,8 +2970,10 @@ class BlockParser
                     if ($nextInfo !== null) {
                         break;
                     }
-                    // Non-list content at base indent - check if it starts another block
-                    if ($this->startsNewBlock($nextTrimmed)) {
+                    // Non-list content at base indent - check if it starts another block.
+                    // A line that kept more indentation than the marker's is read with it.
+                    $isDeeper = IndentationHelper::getLeadingSpaces($nextLine) > $baseLead;
+                    if ($this->startsNewBlock($isDeeper ? $nextLine : $nextTrimmed)) {
                         break;
                     }
                     // An empty item (bare marker, no content yet) has no open
@@ -2800,7 +3020,7 @@ class BlockParser
                     // breaks out above): strip all leading whitespace. Indentation
                     // beyond the content column is not significant for plain text,
                     // matching the reference implementation.
-                    $itemLines[] = IndentationHelper::stripLeadingIndent($nextLine, $contentIndent);
+                    $itemLines[] = IndentationHelper::stripLeadingIndent($nextLine, $contentIndent - ($lost[$i] ?? $commonLoss));
                     $itemLineMap[] = $this->sourceLineFor($lineMap, $i);
                 } else {
                     // Lazy continuation (not properly indented but not at base level either)
@@ -2850,7 +3070,7 @@ class BlockParser
 
                         continue;
                     }
-                    $lineIndent = IndentationHelper::getLeadingSpaces($subLine);
+                    $lineIndent = $lineColumn($j);
                     if ($lineIndent < $contentIndent) {
                         // A lazy line continues the inner item's open paragraph.
                         if (
@@ -2884,7 +3104,7 @@ class BlockParser
                             break;
                         }
                     }
-                    $gathered[] = IndentationHelper::stripLeadingIndent($subLine, $contentIndent);
+                    $gathered[] = IndentationHelper::stripLeadingIndent($subLine, $contentIndent - ($lost[$j] ?? $commonLoss));
                     $gatheredLineMap[] = $this->sourceLineFor($lineMap, $j);
                     $j++;
                     $consumedThrough = $j;
@@ -2940,7 +3160,7 @@ class BlockParser
                 if (
                     $this->termAttributeLine($trimmedAttrLine) !== null
                     && preg_match('/^\{([^{}]+)\}\s*$/', $trimmedAttrLine, $attrMatch)
-                    && IndentationHelper::getLeadingSpaces($potentialAttrLine) >= $contentIndent
+                    && $lineColumn($i) >= $heldFrom
                 ) {
                     // Peek ahead: is there more item content at content indent
                     // (non-blank, non-sibling-marker)?
@@ -2948,8 +3168,8 @@ class BlockParser
                     if ($i + 1 < $count) {
                         $peekLine = $lines[$i + 1];
                         if (!IndentationHelper::isBlankLine($peekLine)) {
-                            $peekIndent = IndentationHelper::getLeadingSpaces($peekLine);
-                            if ($peekIndent >= $contentIndent) {
+                            $peekIndent = $lineColumn($i + 1);
+                            if ($peekIndent >= $heldFrom) {
                                 $hasMoreItemContent = true;
                             }
                         }
@@ -2971,8 +3191,8 @@ class BlockParser
                             if (IndentationHelper::isBlankLine($contLine)) {
                                 break;
                             }
-                            $contIndent = IndentationHelper::getLeadingSpaces($contLine);
-                            if ($contIndent < $contentIndent) {
+                            $contIndent = $lineColumn($i);
+                            if ($contIndent < $heldFrom) {
                                 break;
                             }
                             $contTrimmed = ltrim($contLine);
@@ -2984,8 +3204,8 @@ class BlockParser
                         }
 
                         if ($i < $count && !IndentationHelper::isBlankLine($lines[$i])) {
-                            $contIndent = IndentationHelper::getLeadingSpaces($lines[$i]);
-                            if ($contIndent >= $contentIndent) {
+                            $contIndent = $lineColumn($i);
+                            if ($contIndent >= $heldFrom) {
                                 if ($this->needsSeparator($itemLines, $scanner, $lines, $attributeLine)) {
                                     $itemLines[] = '';
                                     $itemLineMap[] = -1;
@@ -2997,9 +3217,9 @@ class BlockParser
                                     if (IndentationHelper::isBlankLine($contLine)) {
                                         break;
                                     }
-                                    $contIndent = IndentationHelper::getLeadingSpaces($contLine);
-                                    if ($contIndent >= $contentIndent) {
-                                        $itemLines[] = IndentationHelper::stripLeadingIndent($contLine, $contentIndent);
+                                    $contIndent = $lineColumn($i);
+                                    if ($contIndent >= $heldFrom) {
+                                        $itemLines[] = IndentationHelper::stripLeadingIndent($contLine, $contentIndent - ($lost[$i] ?? $commonLoss));
                                         $itemLineMap[] = $this->sourceLineFor($lineMap, $i);
                                         $i++;
                                     } else {
@@ -3023,7 +3243,7 @@ class BlockParser
                             $itemLines[] = '';
                             $itemLineMap[] = -1;
                         }
-                        $itemLines[] = IndentationHelper::stripLeadingIndent($potentialAttrLine, $contentIndent);
+                        $itemLines[] = IndentationHelper::stripLeadingIndent($potentialAttrLine, $contentIndent - ($lost[$i] ?? $commonLoss));
                         $itemLineMap[] = $this->sourceLineFor($lineMap, $i);
                         $hasNonMarkerContinuation = true;
                         $parseItemLinesAsBlocks = true;
@@ -3036,9 +3256,9 @@ class BlockParser
                                 // by the existing loose-list path below.
                                 break;
                             }
-                            $contIndent = IndentationHelper::getLeadingSpaces($contLine);
-                            if ($contIndent >= $contentIndent) {
-                                $itemLines[] = IndentationHelper::stripLeadingIndent($contLine, $contentIndent);
+                            $contIndent = $lineColumn($i);
+                            if ($contIndent >= $heldFrom) {
+                                $itemLines[] = IndentationHelper::stripLeadingIndent($contLine, $contentIndent - ($lost[$i] ?? $commonLoss));
                                 $itemLineMap[] = $this->sourceLineFor($lineMap, $i);
                                 $i++;
                             } else {
@@ -3070,7 +3290,7 @@ class BlockParser
                 $firstLine = ltrim($itemLines[0], ' ');
                 if (
                     $parseItemLinesAsBlocks || $this->isBlockElementStart($firstLine)
-                    || preg_match('/^\[[^\]]*\]:(?:[ \t]+\S*)?[ \t]*$/', $firstLine)
+                    || preg_match('/^\[(?:\^[^\]]+\]:(?:[ \t]|$)|[^\]]*\]:(?:[ \t]+\S*)?[ \t]*$)/', $firstLine)
                     // A marker-line `{...}` may be a block attribute for the lines below.
                     || preg_match('/^\{.*\}[ \t]*$/', $firstLine)
                 ) {
@@ -3079,7 +3299,14 @@ class BlockParser
                     // recognized as a block attribute for the next block.
                     $bodyLines = $itemLines;
                     $bodyLineMap = $itemLineMap;
-                    $bodyRaw = array_fill(0, count($itemLines), false);
+                    $bodyLost = array_fill(0, count($itemLines), null);
+                    // Lines below a bare marker need not reach the content column.
+                    for ($held = $firstHeld; $itemContent === '' && $held < $i; $held++) {
+                        $heldColumn = $lineColumn($held);
+                        if ($heldColumn > $baseIndent && !IndentationHelper::isBlankLine($lines[$held])) {
+                            $bodyColumn = min($bodyColumn, $heldColumn);
+                        }
+                    }
                 } else {
                     $paragraph = new Paragraph();
                     // Plain-paragraph item: continuation lines strip ALL leading
@@ -3101,7 +3328,7 @@ class BlockParser
                 // so it renders as `<li>\n</li>` rather than wrapping a blank line.
                 $bodyLines = $itemLines;
                 $bodyLineMap = $itemLineMap;
-                $bodyRaw = array_fill(0, count($itemLines), false);
+                $bodyLost = array_fill(0, count($itemLines), null);
             }
 
             // When a list-nesting mode is active, check for immediate nested
@@ -3111,7 +3338,7 @@ class BlockParser
                 || $this->blocksInterruptParagraphs;
             if ($nestingModeActive && $i < $count) {
                 $nextLine = $lines[$i];
-                $nextIndent = IndentationHelper::getLeadingSpaces($nextLine);
+                $nextIndent = $lineColumn($i);
 
                 // Broad nestedBlocksInLists collects any indented content (its
                 // original behavior). The granular levers only enter nesting
@@ -3123,7 +3350,7 @@ class BlockParser
 
                 // If there's indented content that could be a nested block
                 if ($enterNesting) {
-                    if ($this->parseListItemBody($bodyItem, $bodyLines, $bodyLineMap, $bodyRaw, $bodyContentIndent)) {
+                    if ($this->parseListItemBody($bodyItem, $bodyLines, $bodyLineMap, $bodyLost, $bodyContentIndent, $bodyColumn)) {
                         $list->setTight(false);
                     }
                     $subLines = [];
@@ -3139,7 +3366,7 @@ class BlockParser
 
                             continue;
                         }
-                        $lineIndent = IndentationHelper::getLeadingSpaces($subLine);
+                        $lineIndent = $lineColumn($i);
                         // Membership is the item's content indent, not the first
                         // nested line's (possibly deeper) indent: a line that drops
                         // back to the content indent is still item content and must
@@ -3156,7 +3383,7 @@ class BlockParser
                         // content indent are stripped by that instead, keeping them
                         // in the item rather than letting them escape.
                         $strip = $lineIndent >= $nestedIndent ? $nestedIndent : $contentIndent;
-                        $subLines[] = IndentationHelper::stripLeadingIndent($subLine, $strip);
+                        $subLines[] = IndentationHelper::stripLeadingIndent($subLine, $strip - ($lost[$i] ?? $commonLoss));
                         $subLineMap[] = $this->sourceLineFor($lineMap, $i);
                         $i++;
                     }
@@ -3178,7 +3405,7 @@ class BlockParser
             $list->appendChild($listItem);
         }
         unset($scanner);
-        if ($this->parseListItemBody($bodyItem, $bodyLines, $bodyLineMap, $bodyRaw, $bodyContentIndent)) {
+        if ($this->parseListItemBody($bodyItem, $bodyLines, $bodyLineMap, $bodyLost, $bodyContentIndent, $bodyColumn)) {
             $list->setTight(false);
         }
 
@@ -3297,15 +3524,15 @@ class BlockParser
     /**
      * Parse the collected lines of a list item and clear them.
      *
-     * Raw lines keep their source indentation, the others sit at the content
-     * column. A raw line indented less than that column moves the whole body
-     * right, so nested containers compare the columns the source has.
+     * Lines with an entry in $lost keep their indentation, the others sit at the content
+     * column. A kept line indented less than that column moves the whole body right.
      *
      * @param \Djot\Node\Block\ListItem|null $item
      * @param array<string> $lines
      * @param array<int> $lineMap
-     * @param array<bool> $raw
+     * @param array<int, int|null> $lost Columns the containers around the list took off a line.
      * @param int $contentIndent
+     * @param int $column Source column the other lines are known to reach.
      * @param bool $heldBlank Set when the item ends in a nested list.
      *
      * @return bool Whether a blank line separates two of the item's blocks, which makes the list loose.
@@ -3314,8 +3541,9 @@ class BlockParser
         ?ListItem $item,
         array &$lines,
         array &$lineMap,
-        array &$raw,
+        array &$lost,
         int $contentIndent,
+        int $column,
         bool &$heldBlank = false,
     ): bool {
         $loose = false;
@@ -3323,14 +3551,14 @@ class BlockParser
         if ($item !== null && $lines !== []) {
             $strip = $contentIndent;
             foreach ($lines as $index => $line) {
-                if (($raw[$index] ?? false) && !IndentationHelper::isBlankLine($line)) {
-                    $strip = min($strip, IndentationHelper::getLeadingSpaces($line));
+                if (isset($lost[$index]) && !IndentationHelper::isBlankLine($line)) {
+                    $strip = min($strip, IndentationHelper::getLeadingSpaces($line) + $lost[$index]);
                 }
             }
             $shift = str_repeat(' ', $contentIndent - $strip);
             foreach ($lines as $index => $line) {
-                if ($raw[$index] ?? false) {
-                    $lines[$index] = IndentationHelper::stripLeadingIndent($line, $strip);
+                if (isset($lost[$index])) {
+                    $lines[$index] = IndentationHelper::stripLeadingIndent($line, $strip - $lost[$index]);
                 } elseif ($shift !== '' && $line !== '') {
                     $lines[$index] = $shift . $line;
                 }
@@ -3338,6 +3566,7 @@ class BlockParser
             $saved = $this->itemBlockStarts;
             $this->itemBlockStarts = ['item' => $item, 'starts' => []];
             try {
+                $this->nextBodyColumn = min($strip, $column);
                 $this->parseBlocks($item, $lines, 0, $lineMap);
                 $starts = $this->itemBlockStarts['starts'] ?? [];
             } finally {
@@ -3347,7 +3576,7 @@ class BlockParser
         }
         $lines = [];
         $lineMap = [];
-        $raw = [];
+        $lost = [];
 
         return $loose;
     }
@@ -3406,6 +3635,15 @@ class BlockParser
             || $this->tableParser->isTableRow($content)
             || preg_match('/^(?:[-*][ \t]*){3,}$/', $content) === 1
             || $this->listParser->parseListItemMarker($content) !== null;
+    }
+
+    /**
+     * Whether an indented line below an empty term opens the definition body instead of being the term.
+     */
+    private function startsDefinitionBody(string $content): bool
+    {
+        return $this->definitionStartsWithBlock($content) || $this->fencedBlockParser->parseRawBlockOpener($content) !== null
+            || $this->fencedBlockParser->parseCodeFenceOpener($content) !== null;
     }
 
     /**
@@ -3511,6 +3749,8 @@ class BlockParser
     protected function tryParseDjotDefinitionList(Node $parent, array $lines, int $start, ?array $lineMap = null): ?int
     {
         $defList = new DefinitionList();
+        $listColumn = $this->textColumn($start);
+        $lost = $this->lostColumnsFor($lines, $start);
 
         // Save pending attributes for the definition list before parsing children
         $defListAttributes = $this->pendingAttributes;
@@ -3536,6 +3776,7 @@ class BlockParser
                 break;
             }
             $iterationStart = $i;
+            $termColumn = $this->textColumn($i);
 
             // Collect all consecutive terms (multiple `: term` lines can share one definition)
             /** @var array<array{lines: array<string>, attributes: array<string, string>, sourceLine: int, map?: list<int>}> $terms */
@@ -3559,6 +3800,7 @@ class BlockParser
                 }
 
                 $termContent = $termMatch[1] ?? '';
+                $termColumn = $this->textColumn($i);
 
                 // Check for continuation marker `: +` - not a new term, breaks term collection.
                 // Before any term it is an empty list item, handled as a block below.
@@ -3601,11 +3843,15 @@ class BlockParser
                     if (IndentationHelper::isBlankLine($nextLine)) {
                         break;
                     }
-                    if ($termLines === [''] && !in_array($nextLine[0], [' ', "\t"], true)) {
+                    $isIndented = $this->textColumn($i) > max($termColumn, $listColumn);
+                    if (
+                        $termLines === ['']
+                        && (!$isIndented || $this->startsDefinitionBody(ltrim($nextLine, " \t")))
+                    ) {
                         break;
                     }
                     if (
-                        !in_array($nextLine[0], [' ', "\t"], true)
+                        !$isIndented
                         && (
                             $nextLine[0] === '{'
                                 ? preg_match('/^\{[^{}]+\}\s*$/', $nextLine) !== 1 || $this->termAttributeLine($nextLine) !== null
@@ -3695,8 +3941,8 @@ class BlockParser
 
             // A block on the marker line is read with its marker.
             $scanner = $codeFenceInfo !== null || $blockStartLine !== null
-                ? $this->openTextScanner($i - 1)
-                : $this->openTextScanner($i, true);
+                ? $this->openTextScanner($i - 1, $lost)
+                : $this->openTextScanner($i, $lost, $termColumn);
             // Only a fence makes blank lines count, so other bodies are not scanned for them.
             $mayHoldFence = $codeFenceInfo !== null || $this->mayHoldFence($blockStartLine ?? '');
 
@@ -3726,7 +3972,7 @@ class BlockParser
                         $defLines = [];
                         $defLineMap = [];
                     }
-                    $scanner = $this->openTextScanner($i + 1, true);
+                    $scanner = $this->openTextScanner($i + 1, $lost, $termColumn);
                     $mayHoldFence = false;
                     $i++;
 
@@ -3740,7 +3986,7 @@ class BlockParser
 
                 // Definition content is indented past the `:` marker. The lines keep
                 // their indent until the body's common indent is known.
-                if ($defLine[0] === ' ' || $defLine[0] === "\t") {
+                if ($this->textColumn($i) > max($termColumn, $listColumn)) {
                     $mayHoldFence = $mayHoldFence || $this->mayHoldFence($defLine);
                     $defLines[] = $defLine;
                     $defLineMap[] = $this->sourceLineFor($lineMap, $i);
@@ -3818,6 +4064,7 @@ class BlockParser
                             $this->lineOffset = $firstSourceLine;
                         }
                         try {
+                            $this->nextBodyColumn = $termColumn + 2;
                             $this->parseBlocks($def, $block, 0, $blockLineMap);
                         } finally {
                             $this->lineOffset = $previousOffset;
@@ -4964,7 +5211,7 @@ class BlockParser
             $contentLines[] = $content;
             $contentLineMap[] = $start;
         }
-        $scanner = $this->openTextScanner($start);
+        $scanner = $this->openTextScanner($start, $this->lostColumnsFor($lines, $start));
         $count = count($lines);
         $j = $start + 1;
         $end = $j;
@@ -4979,8 +5226,15 @@ class BlockParser
                 continue;
             }
             // An indented line belongs to the note; up to two spaces (or a tab) are stripped.
-            if (preg_match('/^(?:[ ]{1,' . $baseIndent . '}|\t)(.*)$/', $nextLine, $contMatch)) {
-                $contentLines[] = $contMatch[1];
+            $lost = $this->lostColumnsSince($lines, $start, $j);
+            if (
+                $lost === 0
+                    ? $nextLine[0] === ' ' || $nextLine[0] === "\t"
+                    : IndentationHelper::getLeadingSpaces($nextLine) + $lost > IndentationHelper::getLeadingSpaces($lines[$start])
+            ) {
+                $contentLines[] = $nextLine[0] === "\t" && $lost < $baseIndent
+                    ? substr($nextLine, 1)
+                    : substr($nextLine, strspn($nextLine, ' ', 0, max(0, $baseIndent - $lost)));
             } elseif (
                 !$this->endsLazyContinuation($nextLine) && !$this->opensUnfinishedAttributes($nextLine)
                 && $scanner->takesLazyLine($lines, $nextLine, $j)
@@ -5059,7 +5313,10 @@ class BlockParser
             if ($this->startsNewBlock($nextLine)) {
                 break;
             }
-            if (strspn($nextLine, " \t") > $indent && preg_match('/^\s+(\S+)[ \t]*$/', $nextLine, $contMatch)) {
+            if (
+                strspn($nextLine, " \t") + $this->lostColumnsSince($lines, $start, $i) > $indent
+                && preg_match('/^\s*(\S+)[ \t]*$/', $nextLine, $contMatch)
+            ) {
                 $url .= $contMatch[1];
                 $i++;
             } else {

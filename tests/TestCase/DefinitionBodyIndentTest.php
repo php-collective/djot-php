@@ -258,10 +258,9 @@ class DefinitionBodyIndentTest extends TestCase
                 ": t\n\n  | a |\n  ^ caption\n  {#d}\n",
                 "<dl>\n<dt>t</dt>\n<dd id=\"d\">\n<table>\n<caption>caption</caption>\n<tr>\n<td>a</td>\n</tr>\n</table>\n</dd>\n</dl>\n",
             ],
-            // djot.js ends the dl before `lazy`; the body's lazy-line tracker keeps it.
-            'multi-line attribute indented past its brace before the body indent' => [
+            'multi-line attribute below the body indent applies to the block' => [
                 ": t\n\n {.a\n  .b\n  .c}\n  ---\nlazy\n",
-                "<dl>\n<dt>t</dt>\n<dd>\n<hr class=\"a b c\">\n<p>lazy</p>\n</dd>\n</dl>\n",
+                "<dl>\n<dt>t</dt>\n<dd>\n<hr class=\"a b c\">\n</dd>\n</dl>\n<p>lazy</p>\n",
             ],
             'attribute line after a nested term belongs to the outer description' => [
                 ": outer\n\n  : inner\n  {#desc}\n",

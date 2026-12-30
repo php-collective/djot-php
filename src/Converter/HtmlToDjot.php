@@ -2881,12 +2881,12 @@ class HtmlToDjot
     protected function formatFootnoteDefinition(string|int $label, string $content): string
     {
         $lines = explode("\n", $content);
-        // A list after the marker would need its continuation lines indented past
+        // A list or code block after the marker would need its continuation lines indented past
         // the `[^label]: ` prefix; starting it on its own line keeps it inside.
         // So would a multi-line block attribute: its lines must be indented past its `{`.
         // Block quote markers in front of the `{` count too.
         if (
-            count($lines) > 1 && (preg_match('/^(?:[-*+]|\(?[0-9A-Za-z]+[.)]) /', $lines[0]) === 1
+            count($lines) > 1 && (preg_match('/^(?:[-*+]|\(?[0-9A-Za-z]+[.)]) |^(?:`{3}|\x01)/', $lines[0]) === 1
             || (preg_match('/^((?:> ?)*)\{/', $lines[0], $quote) === 1
                 && str_starts_with(
                     (string)preg_replace('/^(?:> ?){' . substr_count($quote[1], '>') . '}/', '', $lines[1]),

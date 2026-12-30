@@ -8,6 +8,7 @@ use Closure;
 use Djot\Node\Block\ListBlock;
 use Djot\Parser\Utility\AttributeParser;
 use Djot\Parser\Utility\IndentationHelper;
+use Djot\Util\StringUtil;
 
 /**
  * Follows the block structure of the lines of a quote, list item, definition body or note to tell
@@ -31,11 +32,11 @@ final class OpenTextScanner
 
     /**
      * Open containers, outermost first: quote, div, item, term (a definition list item) or footnote.
-     * `indent` is the marker's column and `width` the indentation taken off the lines below it, both
-     * counted from the content of the container around it; `length` is a div's fence length and
-     * `line` the index of the marker's line.
+     * `column` is the marker's column and `content` the one the lines below it are stripped to, both
+     * in the source; `list` is the column of its list's first item and `marker` the parsed marker of
+     * a list item; `length` is a div's fence length and `line` the index of the marker's line.
      *
-     * @var list<array{type: string, indent: int, width: int, length: int, line: int}>
+     * @var list<array{type: string, column: int, content: int, list: int, marker: array<string, mixed>|null, length: int, line: int}>
      */
     private array $containers = [];
 
@@ -57,9 +58,9 @@ final class OpenTextScanner
     private ?int $captionDepth = null;
 
     /**
-     * Column of an open attribute block or reference definition.
+     * Source column of an open attribute block or reference definition.
      */
-    private int $leafIndent = 0;
+    private int $leafColumn = 0;
 
     private string $fenceChar = '';
 
@@ -98,11 +99,14 @@ final class OpenTextScanner
     private bool $atLeftoverCloser = false;
 
     /**
-     * How many list items and terms are open before the first other container, and their total width.
+     * How many list items and terms are open before the first other container, the column their
+     * content starts at, and the one a line inside all of them is past.
      */
     private int $flatCount = 0;
 
-    private int $flatWidth = 0;
+    private int $flatContent = 0;
+
+    private int $flatColumn = -1;
 
     /**
      * Markers and indentation of the last line inside all open containers, '' if they changed since,
@@ -111,6 +115,29 @@ final class OpenTextScanner
     private string $prefix = '';
 
     private int $prefixBase = 0;
+
+    private int $prefixLost = 0;
+
+    private int $prefixColumn = 0;
+
+    /**
+     * Columns the containers around the scanned lines took off the last line read.
+     */
+    private int $lost = 0;
+
+    /**
+     * The same for line $lostLine, which may not be read yet.
+     */
+    private int $nextLost = 0;
+
+    private int $lostLine = -1;
+
+    private ?int $lazyColumn = null;
+
+    /**
+     * @var \Closure(string, int): int|array{array<int, int>, int}
+     */
+    private Closure|array $lostColumns = [[], 0];
 
     /**
      * Index of the outermost open div.
@@ -141,19 +168,22 @@ final class OpenTextScanner
     }
 
     /**
-     * A scanner that starts at line $start, inside a definition body if $inDefinition.
+     * A scanner that starts at line $start, inside the body of the definition at $termColumn, if given.
      *
      * @param int $start
      * @param int $maxContainers Content nested deeper than this is literal text.
-     * @param bool $inDefinition
+     * @param \Closure(string, int): int|array{array<int, int>, int} $lostColumns How many columns the containers
+     *     around a line took off it: a function, or the numbers by line and the one for the other lines.
+     * @param int|null $termColumn
      */
-    public function startingAt(int $start, int $maxContainers, bool $inDefinition = false): self
+    public function startingAt(int $start, int $maxContainers, Closure|array $lostColumns = [[], 0], ?int $termColumn = null): self
     {
         $scanner = clone $this;
         $scanner->scanned = $start;
         $scanner->maxContainers = $maxContainers;
-        if ($inDefinition) {
-            $scanner->open('term', 0, 2);
+        $scanner->lostColumns = $lostColumns;
+        if ($termColumn !== null) {
+            $scanner->open('term', $termColumn, $termColumn + 2);
         }
 
         return $scanner;
@@ -190,13 +220,15 @@ final class OpenTextScanner
      */
     public function staysInside(string $line, ?int $count = null): bool
     {
-        if ($this->repeatsPrefix($line)) {
+        $lost = $this->lostIn($line);
+        if ($this->repeatsPrefix($line, $lost)) {
             return true;
         }
         $count ??= count($this->containers);
         $end = strlen($line);
         $pos = strspn($line, " \t");
-        $base = $this->skipFlat($line, $pos);
+        $column = $lost + $this->columns($line, 0, $pos);
+        $base = $this->skipFlat($line, $pos, $lost);
         for ($index = $base === null ? 0 : $this->flatCount, $base ??= 0; $index < $count; $index++) {
             $container = $this->containers[$index];
             if ($container['type'] === 'quote') {
@@ -204,12 +236,19 @@ final class OpenTextScanner
                     return false;
                 }
                 $base = min($pos + 2, $end);
+                $column += $base - $pos;
                 $pos = $base + strspn($line, " \t", $base);
+                $column += $this->columns($line, $base, $pos);
             } elseif ($container['type'] !== 'div' && $pos < $end) {
-                if ($this->columns($line, $base, $pos) <= $container['indent']) {
+                if (!$this->isPast($container, $column, $line, $pos)) {
                     return false;
                 }
-                $base = $this->skipColumns($line, $base, $pos, $container['width']);
+                $skip = $container['content'] - $column + $this->columns($line, $base, $pos);
+                if ($skip > 0) {
+                    $base = $this->skipColumns($line, $base, $pos, $skip);
+                    // A tab across that column is stripped whole.
+                    $column = min($column, $container['content'] + $this->columns($line, $base, $pos));
+                }
             }
         }
 
@@ -316,6 +355,7 @@ final class OpenTextScanner
     public function addLazyLine(string $line, int $lead): string
     {
         $this->scanned++;
+        $this->lazyColumn = null;
         if (in_array('footnote', array_column($this->containers, 'type'), true)) {
             // A note reads any indentation as its own, so the quote's does not count.
             return substr($line, strspn($line, ' ', 0, $lead));
@@ -324,16 +364,29 @@ final class OpenTextScanner
             return $line;
         }
 
-        $innermost = $this->containers === [] ? null : $this->containers[count($this->containers) - 1];
-        $indent = array_sum(array_column($this->containers, 'width')) - ($innermost['width'] ?? 0);
-        $indent += match ($innermost['type'] ?? '') {
+        $column = $this->lost;
+        foreach ($this->containers as $index => $container) {
+            if ($container['type'] === 'quote' || $container['type'] === 'div') {
+                continue;
+            }
             // With nested blocks allowed, a line at the content column would open the comment.
-            'item' => $this->textStart === 'item' && ($this->interruptsText)('%%%', true) ? $innermost['indent'] : $innermost['width'],
-            'term' => $innermost['indent'],
-            default => 0,
-        };
+            $atMarker = $index === count($this->containers) - 1
+                && ($container['type'] === 'term' || ($container['type'] === 'item' && $this->textStart === 'item' && ($this->interruptsText)('%%%', true)));
+            $column = $atMarker ? $container['column'] : $container['content'];
+        }
 
-        return str_repeat(' ', $indent + 1) . ltrim($line, " \t");
+        $indent = max(0, $column - $this->lost) + 1;
+        $this->lazyColumn = $this->lost + $indent;
+
+        return str_repeat(' ', $indent) . ltrim($line, " \t");
+    }
+
+    /**
+     * The source column the last lazy line of a quote has to be read at, or null for the one it has.
+     */
+    public function lazyColumn(): ?int
+    {
+        return $this->lazyColumn;
     }
 
     /**
@@ -351,16 +404,23 @@ final class OpenTextScanner
         $reachesAll = true;
         $containers = $this->containers;
         $count = count($containers);
-        $repeats = $this->repeatsPrefix($line);
+        $this->lost = $this->lostIn($line);
+        $repeats = $this->repeatsPrefix($line, $this->lost);
         if ($repeats) {
             $pos = strlen($this->prefix);
             $base = $this->prefixBase;
+            $column = $this->prefixColumn;
             $matched = $count;
         } else {
             $pos = strspn($line, " \t");
-            $base = $this->skipFlat($line, $pos);
+            $column = $this->lost + $this->columns($line, 0, $pos);
+            $base = $this->skipFlat($line, $pos, $this->lost);
             $matched = $base === null ? 0 : $this->flatCount;
             $base ??= 0;
+            $reachesAll = $matched === 0 || $pos === $end || $column >= $this->flatContent;
+            // The innermost container decides; an outer one can have its content further right.
+            $innermost = $containers[$matched - 1] ?? null;
+            $reachesContent = $reachesAll || $innermost === null || $column >= $innermost['content'];
         }
         for (; $matched < $count; $matched++) {
             $container = $containers[$matched];
@@ -369,7 +429,9 @@ final class OpenTextScanner
                     break;
                 }
                 $base = min($pos + 2, $end);
+                $column += $base - $pos;
                 $pos = $base + strspn($line, " \t", $base);
+                $column += $this->columns($line, $base, $pos);
             } elseif ($container['type'] === 'div') {
                 if (
                     ($line[$pos] ?? '') === ':' && $this->leaf !== 'code' && $this->leaf !== 'comment'
@@ -382,19 +444,24 @@ final class OpenTextScanner
                     return;
                 }
             } else {
-                $indent = $this->columns($line, $base, $pos);
-                if ($pos < $end && $indent <= $container['indent']) {
+                if ($pos < $end && !$this->isPast($container, $column, $line, $pos)) {
                     break;
                 }
-                if ($pos < $end && $indent < $container['width'] && $container['type'] === 'item' && $container['line'] < $this->lastBlank) {
+                if ($pos < $end && $column < $container['content'] && $container['type'] === 'item' && $container['line'] < $this->lastBlank) {
                     // The least indented line below a blank line sets how much the item takes off.
-                    $container['width'] = $indent;
+                    $container['content'] = $column;
                     array_splice($this->containers, $matched, 1, [$container]);
                     $this->measure();
                 }
-                $reachesContent = $indent >= $container['width'];
-                $reachesAll = $reachesAll && $reachesContent;
-                $base = $this->skipColumns($line, $base, $pos, $container['width']);
+                $reachesContent = $column >= $container['content'];
+                // Up to the list's first column, the text decides too, so another line may not repeat it.
+                $reachesAll = $reachesAll && $reachesContent && $column > $container['list'];
+                $skip = $container['content'] - $column + $this->columns($line, $base, $pos);
+                if ($skip > 0) {
+                    $base = $this->skipColumns($line, $base, $pos, $skip);
+                    // A tab across that column is stripped whole.
+                    $column = min($column, $container['content'] + $this->columns($line, $base, $pos));
+                }
             }
         }
 
@@ -402,6 +469,8 @@ final class OpenTextScanner
         if ($inside && !$repeats && $reachesAll && $pos < $end) {
             $this->prefix = substr($line, 0, $pos);
             $this->prefixBase = $base;
+            $this->prefixLost = $this->lost;
+            $this->prefixColumn = $column;
         }
         if ($inside && ($this->leaf === 'code' || $this->leaf === 'comment')) {
             if ($pos === $end) {
@@ -418,10 +487,10 @@ final class OpenTextScanner
 
             return;
         }
-        if ($inside && $this->continuesLeaf($lines, $line, $base, $pos, $reachesContent)) {
+        if ($inside && $this->continuesLeaf($lines, $line, $base, $pos, $column, $reachesContent)) {
             return;
         }
-        $this->openBlocks($line, $base, $pos, $matched);
+        $this->openBlocks($line, $base, $pos, $column, $matched);
     }
 
     /**
@@ -433,9 +502,10 @@ final class OpenTextScanner
      * @param string $line
      * @param int $base Where the content of the innermost container starts.
      * @param int $pos First non-blank character.
+     * @param int $column Its source column.
      * @param bool $reachesContent Whether the line is indented to the content column of the innermost list item.
      */
-    private function continuesLeaf(array $lines, string $line, int $base, int $pos, bool $reachesContent): bool
+    private function continuesLeaf(array $lines, string $line, int $base, int $pos, int $column, bool $reachesContent): bool
     {
         if ($this->leaf === 'text') {
             if ($this->textStart === 'caption') {
@@ -470,7 +540,7 @@ final class OpenTextScanner
             $this->leaf = null;
         } elseif ($this->leaf === 'attributes') {
             $stop = 0;
-            if ($this->columns($line, $base, $pos) > $this->leafIndent) {
+            if ($column > $this->leafColumn) {
                 $stop = AttributeParser::scanLine($line, $pos, $this->attributeState);
             }
             if ($stop !== null) {
@@ -488,7 +558,7 @@ final class OpenTextScanner
         } elseif ($this->leaf === 'reference') {
             $rest = substr($line, $pos);
             if (
-                $this->columns($line, $base, $pos) > $this->leafIndent && preg_match('/^\S+[ \t]*$/', $rest) === 1
+                $column > $this->leafColumn && preg_match('/^\S+[ \t]*$/', $rest) === 1
                 && preg_match('/^\[[^\]]*\]:$/', rtrim($rest)) !== 1
                 && !($this->interruptsText)(substr($line, $base), false)
             ) {
@@ -508,12 +578,10 @@ final class OpenTextScanner
     /**
      * Open the blocks that start at $pos, inside the first $matched containers.
      */
-    private function openBlocks(string $line, int $base, int $pos, int $matched): void
+    private function openBlocks(string $line, int $base, int $pos, int $column, int $matched): void
     {
         $end = strlen($line);
         $opened = false;
-        // Columns between where a marker line's content is stripped to and where it starts.
-        $offset = 0;
         $inside = $matched === count($this->containers);
         // The container whose first content the line is.
         $startedBy = $inside && $this->leaf === 'empty' ? $this->containers[$matched - 1]['type'] : '';
@@ -531,12 +599,14 @@ final class OpenTextScanner
                     $this->closeTo($matched);
                     $opened = true;
                 }
-                $this->open('quote', $indent, 0);
+                $this->open('quote', $column, $column);
                 $this->captionDepth = null;
                 $matched++;
                 $startedBy = 'quote';
                 $base = min($pos + 2, $end);
+                $column += $base - $pos;
                 $pos = $base + strspn($line, " \t", $base);
+                $column += $this->columns($line, $base, $pos);
                 if ($pos === $end) {
                     return;
                 }
@@ -552,7 +622,7 @@ final class OpenTextScanner
             $isText = $startedBy === 'term'
                 || (!$opened && $indent > 0 && ($this->leaf === 'text' || $this->leaf === 'attributes')
                     // The list parser reads a line in the marker's own column without its indentation.
-                    && ($inside || $this->containers[$matched]['type'] !== 'item' || $this->containers[$matched]['indent'] !== $indent));
+                    && ($inside || $this->containers[$matched]['type'] !== 'item' || $this->containers[$matched]['column'] !== $column));
             if (($char === '%' || $char === '^') && $isText) {
                 if ($this->leaf === 'attributes' && $this->fences->parseFencedCommentOpener($rest) !== null) {
                     $this->startText($pos);
@@ -580,10 +650,9 @@ final class OpenTextScanner
                     'rejected' => 'attributes',
                     default => $leaf,
                 };
-                $this->leafIndent = match ($leaf) {
+                $this->leafColumn = match ($leaf) {
                     'rejected' => PHP_INT_MAX,
-                    'attributes' => $indent + $offset,
-                    default => $indent,
+                    default => $column,
                 };
                 $this->textStart = $startedBy;
                 $this->readLine = $this->scanned;
@@ -596,13 +665,19 @@ final class OpenTextScanner
             if ($container === null) {
                 break;
             }
-            if ($container[0] === 'footnote') {
+            [$type, $markerLength, $width, $length, $marker] = $container;
+            $markerColumn = $column;
+            if ($type === 'footnote') {
                 // Only spaces before a note's marker count against the lines below it.
-                $indent = strspn($line, ' ', $base);
+                $markerColumn -= $indent - strspn($line, ' ', $base);
             }
-            [$type, $markerLength, $width, $length] = $container;
+            $list = $markerColumn - substr_count($line, "\t", $base, $pos - $base);
+            $previous = $this->containers[$matched] ?? null;
+            if ($marker !== null && ($previous['marker'] ?? null) !== null && $this->lists->itemMatchesList($previous['marker'], $marker)) {
+                $list = $previous['list'];
+            }
             $this->closeTo($matched);
-            $this->open($type, $indent, $type === 'div' ? 0 : $indent + $width, $length);
+            $this->open($type, $markerColumn, $type === 'div' ? $markerColumn : $markerColumn + $width, $length, $list, $marker);
             $this->captionDepth = null;
             $matched++;
             $opened = true;
@@ -612,10 +687,15 @@ final class OpenTextScanner
             }
             // Only a definition body and a list on the marker line keep the column of what follows the marker.
             $strip = min($pos + $width, $end);
+            $column -= $pos;
             $pos += $markerLength;
             $pos += strspn($line, " \t", $pos);
+            $attributes = $marker['attrs'] ?? null;
+            $column += $pos - (is_string($attributes) ? strlen($attributes) + 2 : 0);
+            if ($type === 'footnote') {
+                $column += StringUtil::utf16Length(substr($rest, 0, $markerLength)) - $markerLength;
+            }
             $base = $type === 'term' || $this->startsList(substr($line, $pos)) ? $strip : $pos;
-            $offset = max(0, $base - $strip);
             if ($pos === $end) {
                 $this->leaf = $type === 'footnote' ? null : 'empty';
 
@@ -708,24 +788,24 @@ final class OpenTextScanner
 
     /**
      * The container other than a quote that $rest opens: its type, the length of its marker, the
-     * indentation taken off the lines below it, and a div's fence length.
+     * indentation taken off the lines below it, a div's fence length, and the parsed marker of a list item.
      *
-     * @return array{string, int, int, int}|null
+     * @return array{string, int, int, int, array<string, mixed>|null}|null
      */
     private function containerOpenedBy(string $rest): ?array
     {
         if ($rest[0] === '[') {
             return preg_match('/^\[\^[^\]]+\]:(?=[ \t]|$)/', $rest, $matches) === 1
-                ? ['footnote', strlen($matches[0]), 2, 0]
+                ? ['footnote', strlen($matches[0]), 2, 0, null]
                 : null;
         }
         if ($rest[0] === ':') {
             $div = $this->fences->parseDivFenceOpener($rest);
             if ($div !== null) {
-                return ['div', strlen($rest), 0, $div['length']];
+                return ['div', strlen($rest), 0, $div['length'], null];
             }
 
-            return preg_match('/^:(?:[ \t]|$)/', $rest) === 1 ? ['term', 1, 2, 0] : null;
+            return preg_match('/^:(?:[ \t]|$)/', $rest) === 1 ? ['term', 1, 2, 0, null] : null;
         }
         $marker = $this->lists->parseListItemMarker($rest);
 
@@ -734,7 +814,7 @@ final class OpenTextScanner
         }
         $width = $this->lists->contentWidth($marker['type'], $rest, $marker['content'], $marker['attrs'] ?? '');
 
-        return ['item', strlen($rest) - strlen($marker['content']), $width, 0];
+        return ['item', strlen($rest) - strlen($marker['content']), $width, 0, $marker];
     }
 
     private function startsList(string $content): bool
@@ -804,19 +884,70 @@ final class OpenTextScanner
         $this->inTextFence = false;
     }
 
-    private function open(string $type, int $indent, int $width, int $length = 0): void
+    /**
+     * @param string $type
+     * @param int $column
+     * @param int $content
+     * @param int $length
+     * @param int|null $list
+     * @param array<string, mixed>|null $marker
+     */
+    private function open(string $type, int $column, int $content, int $length = 0, ?int $list = null, ?array $marker = null): void
     {
-        $container = ['type' => $type, 'indent' => $indent, 'width' => $width, 'length' => $length, 'line' => $this->scanned];
+        $container = [
+            'type' => $type,
+            'column' => $column,
+            'content' => $content,
+            'list' => $list ?? $column,
+            'marker' => $marker,
+            'length' => $length,
+            'line' => $this->scanned,
+        ];
         $this->prefix = '';
         $this->measureContainer(count($this->containers), $container);
         $this->containers[] = $container;
+    }
+
+    /**
+     * Whether a line whose text starts at $column belongs to an item, term or note. One up to the
+     * column of its list's first item does only as an item of that list.
+     *
+     * @param array{type: string, column: int, content: int, list: int, marker: array<string, mixed>|null, length: int, line: int} $container
+     * @param int $column
+     * @param string $line
+     * @param int $pos
+     */
+    private function isPast(array $container, int $column, string $line, int $pos): bool
+    {
+        if ($column <= $container['column'] || $column > $container['list'] || $container['marker'] === null) {
+            return $column > $container['column'];
+        }
+
+        return $this->lists->continuesList($container['marker'], substr($line, $pos));
+    }
+
+    /**
+     * Columns the containers around the scanned lines took off $line, the line after the ones read.
+     */
+    private function lostIn(string $line): int
+    {
+        if (is_array($this->lostColumns)) {
+            return $this->lostColumns[0][$this->scanned] ?? $this->lostColumns[1];
+        }
+        if ($this->lostLine !== $this->scanned) {
+            $this->lostLine = $this->scanned;
+            $this->nextLost = ($this->lostColumns)($line, $this->scanned);
+        }
+
+        return $this->nextLost;
     }
 
     private function measure(): void
     {
         $this->prefix = '';
         $this->flatCount = 0;
-        $this->flatWidth = 0;
+        $this->flatContent = 0;
+        $this->flatColumn = -1;
         $this->firstDiv = null;
         $this->inQuote = false;
         foreach ($this->containers as $index => $container) {
@@ -826,7 +957,7 @@ final class OpenTextScanner
 
     /**
      * @param int $index
-     * @param array{type: string, indent: int, width: int, length: int, line: int} $container
+     * @param array{type: string, column: int, content: int, list: int, marker: array<string, mixed>|null, length: int, line: int} $container
      */
     private function measureContainer(int $index, array $container): void
     {
@@ -836,13 +967,14 @@ final class OpenTextScanner
             $this->inQuote = true;
         } elseif ($this->flatCount === $index && $container['type'] !== 'footnote') {
             $this->flatCount++;
-            $this->flatWidth += $container['width'];
+            $this->flatContent = max($this->flatContent, $container['content']);
+            $this->flatColumn = max($this->flatColumn, $container['list'], $container['column']);
         }
     }
 
-    private function repeatsPrefix(string $line): bool
+    private function repeatsPrefix(string $line, int $lost): bool
     {
-        if ($this->prefix === '' || !str_starts_with($line, $this->prefix)) {
+        if ($this->prefix === '' || $lost !== $this->prefixLost || !str_starts_with($line, $this->prefix)) {
             return false;
         }
         $next = $line[strlen($this->prefix)] ?? '';
@@ -855,13 +987,20 @@ final class OpenTextScanner
      * Where the content of the leading list items and terms starts in a line indented past all of
      * their markers, which saves looking at each of them. Null for any other line.
      */
-    private function skipFlat(string $line, int $pos): ?int
+    private function skipFlat(string $line, int $pos, int $lost): ?int
     {
+        $width = $this->flatCount === 0 ? 0 : max(0, $this->flatContent - $lost);
         if ($pos === strlen($line)) {
-            return min($this->flatWidth, $pos);
+            return min($width, $pos);
         }
 
-        return strspn($line, ' ', 0, $this->flatWidth) === $this->flatWidth ? $this->flatWidth : null;
+        if ($pos < $width && $this->containers[0]['line'] < $this->lastBlank) {
+            // The line may set how much an item takes off.
+            return null;
+        }
+        $width = min($width, $pos);
+
+        return $lost + $pos > $this->flatColumn && strspn($line, ' ', 0, $width) === $width ? $width : null;
     }
 
     private function isQuoteMarker(string $line, int $pos): bool

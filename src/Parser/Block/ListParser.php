@@ -500,6 +500,27 @@ class ListParser
     }
 
     /**
+     * Whether a line indented past an item, but not past the first item of its list, stays in the item.
+     *
+     * It does when it has a marker of the list. A comment fence or abbreviation definition, which
+     * djot.js reads as text, does not end the list either.
+     *
+     * @internal
+     *
+     * @param array<string, mixed> $listInfo
+     * @param string $line
+     */
+    public function continuesList(array $listInfo, string $line): bool
+    {
+        $line = ltrim($line, " \t");
+        $itemInfo = $this->parseListItemMarker($line);
+
+        return $itemInfo !== null
+            ? $this->itemMatchesList($listInfo, $itemInfo)
+            : preg_match('/^(?:%{3,}[ \t]*$|\*\[[^\]]+\]:(?:[ \t]|$))/', $line) === 1;
+    }
+
+    /**
      * Check if list items match (same type, marker, and style).
      *
      * @param array<string, mixed> $listInfo The list info

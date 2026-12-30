@@ -107,4 +107,14 @@ final class StringUtil
 
         return preg_replace('/[\x00-\x08\x0B-\x1F\x7F]|\xC2[\x80-\x9F]/', '', $text) ?? $text;
     }
+
+    /**
+     * The length of $text in UTF-16 code units, the unit djot.js counts columns in.
+     *
+     * @internal
+     */
+    public static function utf16Length(string $text): int
+    {
+        return strlen($text) - (int)preg_match_all('/[\x80-\xBF]/', $text) + (int)preg_match_all('/[\xF0-\xF7]/', $text);
+    }
 }
