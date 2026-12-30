@@ -1215,6 +1215,22 @@ DJOT;
         $this->assertStringContainsString('cap', $converter->convert($djot));
     }
 
+    public function testCaptionKeepsItsTableWhenFilteringThrows(): void
+    {
+        $document = (new DjotConverter())->parse("| a |\n^ x `<b>`{=html}");
+        $table = $document->getChildren()[0];
+        $this->assertInstanceOf(Table::class, $table);
+
+        foreach ([Profile::article(), Profile::article()->denyBlock(['caption'])] as $profile) {
+            try {
+                (new ProfileFilter())->filter($document, $profile->onDisallowed(Profile::ACTION_ERROR));
+                $this->fail('No exception');
+            } catch (ProfileViolationException) {
+                $this->assertSame($table, $table->getCaption()?->getParent());
+            }
+        }
+    }
+
     public function testFilteredCaptionBelongsToItsTable(): void
     {
         $profiles = [Profile::full(), Profile::article(), Profile::full()->denyBlock(['caption'])];

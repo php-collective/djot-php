@@ -141,14 +141,16 @@ class ProfileFilter
     {
         $holder = new Document();
         $holder->appendChild($caption);
-        $this->filterChildren($holder, $profile, $depth);
+        try {
+            $this->filterChildren($holder, $profile, $depth);
+        } finally {
+            $table->setCaption($caption);
+        }
 
         $filtered = $holder->getChildren()[0] ?? null;
         if ($filtered === null) {
             $table->removeCaption();
-        } elseif ($filtered === $caption) {
-            $table->setCaption($caption);
-        } else {
+        } elseif ($filtered !== $caption) {
             $text = new Caption();
             foreach ($filtered->getChildren() as $child) {
                 $text->appendChild($child);
