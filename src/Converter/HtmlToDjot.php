@@ -2783,6 +2783,10 @@ class HtmlToDjot
             if (str_starts_with($name, 'data-djot-')) {
                 continue;
             }
+            // Another character, like the dot in `x-on:click.prevent`, would make the whole block text.
+            if (preg_match('/^[\w:-]+$/D', $name) !== 1) {
+                continue;
+            }
 
             $value = $attr->value;
             if ($value === '') {
