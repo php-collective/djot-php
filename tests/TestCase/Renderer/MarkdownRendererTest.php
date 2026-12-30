@@ -7,6 +7,9 @@ namespace Djot\Test\TestCase\Renderer;
 use Djot\Converter\MarkdownToDjot;
 use Djot\DjotConverter;
 use Djot\Event\RenderEvent;
+use Djot\Node\Block\Paragraph;
+use Djot\Node\Document;
+use Djot\Node\Inline\Code;
 use Djot\Node\Inline\FootnoteRef;
 use Djot\Node\Inline\Symbol;
 use Djot\Renderer\MarkdownRenderer;
@@ -1525,7 +1528,8 @@ DJOT;
         $this->assertSame('https://&lt;host>/docs and www.&lt;name>.org', $render('https://<host>/docs and www.<name>.org'));
         $this->assertSame('https://a.org \<b>', $render('https://a.org<b>'));
         $this->assertSame('https://&lt;host>:&lt;port>/api', $render('https://<host>:<port>/api'));
-        $this->assertSame('https://[host](url)/docs \<b>', $render('https://[host](url)/docs <b>'));
+        // Pandoc can take the code into the URL.
+        $this->assertSame('https:// `a[b](c)<b>`', $render('https://`a[b](c)<b>`'));
     }
 
     public function testRepeatedUrlPrefixesStayLinear(): void
@@ -1546,6 +1550,34 @@ DJOT;
         $this->assertLessThan(32, $time(16000) / max(0.002, $time(2000)));
     }
 
+    #[DataProvider('invisibleLineProvider')]
+    public function testLinesThatPrintNothing(string $djot, string $expected): void
+    {
+        $this->assertSame($expected, (new MarkdownRenderer())->render((new DjotConverter())->parse($djot)));
+    }
+
+    /**
+     * @return array<string, array{string, string}>
+     */
+    public static function invisibleLineProvider(): array
+    {
+        return [
+            'hard break' => ["a\n[ ]{.b}\\\nb", "a\n<br>b\n"],
+            'before a delimiter row' => ["a|b\n{% x %}\n-|-\n1|2", "a|b\n\\-|-\n1|2\n"],
+            'deleted hard break inside a line' => ["x{-\\\n-}y", "x<del><br></del>y\n"],
+        ];
+    }
+
+    public function testBlankLineInCodeKeepsItsSpaces(): void
+    {
+        $paragraph = new Paragraph();
+        $paragraph->appendChild(new Code("a\n\nb"));
+        $document = new Document();
+        $document->appendChild($paragraph);
+
+        $this->assertSame("`a  b`\n", (new MarkdownRenderer())->render($document));
+    }
+
     #[DataProvider('firstLineProvider')]
     public function testNoTagAloneOnTheFirstLine(string $djot, string $expected): void
     {
@@ -1559,7 +1591,7 @@ DJOT;
     {
         return [
             'deletion' => ["{-\n-}\n<b>", "<del></del>\n\\<b>\n"],
-            'deletion with a hard break' => ["{-\\\n-}\n<b>", "<br><del></del>\n\\<b>\n"],
+            'deletion with a hard break' => ["{-\\\n-}\n<b>", "<del><br></del>\n\\<b>\n"],
             'line break after an empty line' => ["\x07\n\\\n\x07\n`a`\n<b>", "<br>`a`\n\\<b>\n"],
         ];
     }

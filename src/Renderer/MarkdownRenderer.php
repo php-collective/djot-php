@@ -505,9 +505,12 @@ class MarkdownRenderer implements RendererInterface
         $body = rtrim($content, " \v\n");
         $breaks = substr_count($content, self::HARD_BREAK, strlen($body));
 
-        $body = preg_replace('/^' . self::HARD_BREAK . '/m', '<br>', $body) ?? $body;
+        $body = preg_replace('/^[\x00-\x05 \t]*' . self::HARD_BREAK . '/m', '<br>', $body) ?? $body;
         // Content that prints nothing can leave a line blank, and a closing tag after that would open an HTML block.
-        $body = preg_replace('/(\A|\n)(?:[\x00-\x05\x07\x0B \t]*+\n)++/', '$1', $body) ?? $body;
+        $body = preg_replace('/(\A|\n)(?:[\x00-\x05\x0B \t]*+\n)++/', '$1', $body, -1, $count) ?? $body;
+        if ($count > 0) {
+            $body = str_replace(self::DELIMITER_ROW, '\\', $body);
+        }
         // Alone on the first line, the tag would open an HTML block.
         $body = preg_replace('/\A((?:<br>[\x00-\x08\x0B \t]*+)++)\n\s*/', '$1', $body) ?? $body;
 
@@ -1027,7 +1030,7 @@ class MarkdownRenderer implements RendererInterface
         $core = $coreLength > 0 ? substr($inner, strlen($leading), $coreLength) : '';
 
         if ($core === '') {
-            return $inner === '' ? '' : $this->wrapInTag($inner, $tag);
+            return $inner === '' ? '' : $this->wrapInTag(str_replace(self::HARD_BREAK, '<br>', $inner), $tag);
         }
 
         $previous = $this->adjacentSiblingCharacter($node, false);
@@ -1757,12 +1760,8 @@ class MarkdownRenderer implements RendererInterface
 
         return preg_replace_callback(
             $pattern,
-            static function (array $match) use ($tag): string {
-                // Without a host, only `www.` is a link for some readers.
-                $needsSpace = isset($match['end']) && ($match[0] !== $match['prefix'] || !str_ends_with($match[0], '/'));
-
-                return $match['prefix'] . preg_replace('/' . $tag . '/', '&lt;', $match['template']) . $match['rest'] . ($needsSpace ? ' ' : '');
-            },
+            static fn (array $match): string => $match['prefix'] . preg_replace('/' . $tag . '/', '&lt;', $match['template']) . $match['rest']
+                . (isset($match['end']) ? ' ' : ''),
             $markdown,
         ) ?? $markdown;
     }
