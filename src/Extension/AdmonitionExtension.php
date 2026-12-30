@@ -85,6 +85,8 @@ use Djot\Util\StringUtil;
  */
 class AdmonitionExtension implements ExtensionInterface
 {
+    use FilteredAttributesTrait;
+
     /**
      * Default admonition types
      *
@@ -211,14 +213,15 @@ class AdmonitionExtension implements ExtensionInterface
      */
     protected function renderAdmonition(Div $node, string $type, string $childrenHtml, HtmlRenderer $renderer): string
     {
-        $isCollapsible = $node->hasAttribute('collapsible');
-        $isOpen = $node->getAttribute('collapsible') === 'open';
-        $customTitle = $node->getAttribute('title');
+        $this->attributeRenderer = $renderer;
+        $isCollapsible = $node->getFoldedAttribute('collapsible') !== null;
+        $isOpen = $node->getFoldedAttribute('collapsible') === 'open';
+        $customTitle = $node->getFoldedAttribute('title');
         $title = $customTitle !== null ? (string)$customTitle : ($this->defaultTitle ? ucfirst($type) : null);
 
         // Build class list
         $classes = [$this->containerClass, $type];
-        foreach ($node->getClassList() as $class) {
+        foreach ($this->filteredClassList($node) as $class) {
             if (!in_array($class, $classes, true) && !in_array($class, $this->types, true)) {
                 $classes[] = $class;
             }
@@ -307,16 +310,6 @@ class AdmonitionExtension implements ExtensionInterface
      */
     protected function buildExtraAttributes(Div $node): string
     {
-        $excluded = ['class', 'title', 'collapsible'];
-        $attrs = '';
-
-        foreach ($node->getAttributes() as $name => $value) {
-            if (in_array($name, $excluded, true)) {
-                continue;
-            }
-            $attrs .= ' ' . StringUtil::escapeHtml((string)$name) . '="' . StringUtil::escapeHtml((string)$value) . '"';
-        }
-
-        return $attrs;
+        return $this->filteredAttributes($node, ['class', 'title', 'collapsible']);
     }
 }

@@ -7,6 +7,7 @@ namespace Djot\Extension;
 use Djot\DjotConverter;
 use Djot\Event\RenderEvent;
 use Djot\Node\Inline\Span;
+use Djot\Renderer\HtmlRenderer;
 use Djot\Util\StringUtil;
 
 /**
@@ -58,9 +59,16 @@ use Djot\Util\StringUtil;
  */
 class SemanticSpanExtension implements ExtensionInterface
 {
+    use FilteredAttributesTrait;
+
     public function register(DjotConverter $converter): void
     {
-        $converter->on('render.span', function (RenderEvent $event): void {
+        $renderer = $converter->getRenderer();
+        if (!$renderer instanceof HtmlRenderer) {
+            return;
+        }
+
+        $converter->on('render.span', function (RenderEvent $event) use ($renderer): void {
             $node = $event->getNode();
             if (!$node instanceof Span) {
                 return;
@@ -84,8 +92,8 @@ class SemanticSpanExtension implements ExtensionInterface
             $node->removeAttribute('samp');
             $node->removeAttribute('var');
 
-            // Get remaining attributes for outer wrapper
-            $remainingAttrs = $node->getAttributes();
+            $this->attributeRenderer = $renderer;
+            $titleAllowed = $renderer->isAttributeAllowed('title');
 
             // Get children HTML
             $content = $event->getChildrenHtml();
@@ -95,7 +103,7 @@ class SemanticSpanExtension implements ExtensionInterface
             $html = $content;
 
             // Wrap in <abbr> if abbr attribute present (with title)
-            if ($abbr !== null && $abbr !== '') {
+            if ($abbr !== null && $abbr !== '' && $titleAllowed) {
                 $html = '<abbr title="' . StringUtil::escapeHtml((string)$abbr) . '">' . $html . '</abbr>';
             }
 
@@ -114,7 +122,7 @@ class SemanticSpanExtension implements ExtensionInterface
 
             // Wrap in <dfn> if dfn attribute present (with optional title)
             if ($dfn !== null) {
-                if ($dfn !== '') {
+                if ($dfn !== '' && $titleAllowed) {
                     $html = '<dfn title="' . StringUtil::escapeHtml((string)$dfn) . '">' . $html . '</dfn>';
                 } else {
                     $html = '<dfn>' . $html . '</dfn>';
@@ -122,28 +130,12 @@ class SemanticSpanExtension implements ExtensionInterface
             }
 
             // Wrap in span with remaining attributes if any exist
-            if ($remainingAttrs !== []) {
-                $attrsHtml = $this->renderAttributes($remainingAttrs);
+            $attrsHtml = $this->filteredAttributes($node, []);
+            if ($attrsHtml !== '') {
                 $html = '<span' . $attrsHtml . '>' . $html . '</span>';
             }
 
             $event->setHtml($html);
         });
-    }
-
-    /**
-     * Render attributes as HTML attribute string
-     *
-     * @param array<string, string> $attrs
-     */
-    protected function renderAttributes(array $attrs): string
-    {
-        $html = '';
-        foreach ($attrs as $key => $value) {
-            $html .= ' ' . StringUtil::escapeHtml((string)$key)
-                . '="' . StringUtil::escapeHtml((string)$value) . '"';
-        }
-
-        return $html;
     }
 }

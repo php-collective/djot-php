@@ -265,7 +265,7 @@ class SafeMode
         $nameLower = strtolower($name);
 
         // Check blocked attributes
-        if (in_array($nameLower, $this->blockedAttributes, true)) {
+        if (in_array($nameLower, array_map('strtolower', $this->blockedAttributes), true)) {
             return false;
         }
 

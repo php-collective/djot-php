@@ -111,6 +111,13 @@ class HtmlRenderer implements RendererInterface
      */
     protected const OL_ONLY_ATTRIBUTES = ['start', 'type', 'reversed'];
 
+    /**
+     * Attributes whose value a browser loads or follows.
+     *
+     * @var list<string>
+     */
+    private const URL_ATTRIBUTES = ['background', 'cite', 'href', 'longdesc', 'ping', 'src', 'srcset'];
+
     public function __construct(protected bool $xhtml = false)
     {
         $this->sharedRenderContext = new RenderContext();
@@ -541,6 +548,15 @@ class HtmlRenderer implements RendererInterface
         $attrs = $this->renderAttributesExcluding($node, ['id']);
 
         return '<h' . $level . $attrs . '>' . $this->renderChildren($node) . '</h' . $level . ">\n";
+    }
+
+    /**
+     * Whether safe mode lets an attribute name through. Extensions ask this for
+     * document content they write into an attribute of their own.
+     */
+    public function isAttributeAllowed(string $name): bool
+    {
+        return $this->safeMode === null || $this->safeMode->isAttributeSafe($name);
     }
 
     /**
@@ -1175,9 +1191,29 @@ class HtmlRenderer implements RendererInterface
         // Safe mode may strip additional names (e.g. style under strict) on top.
         if ($this->safeMode !== null) {
             $attrs = $this->safeMode->filterAttributes($attrs);
+            foreach ($attrs as $key => $value) {
+                if (in_array(strtolower((string)$key), self::URL_ATTRIBUTES, true) && !$this->hasOnlySafeUrls((string)$key, $value)) {
+                    $attrs[$key] = '';
+                }
+            }
         }
 
         return $attrs;
+    }
+
+    /**
+     * Whether every URL in an attribute value passes the schemes of safe mode.
+     */
+    private function hasOnlySafeUrls(string $name, string $value): bool
+    {
+        $urls = in_array(strtolower($name), ['ping', 'srcset'], true) ? (preg_split('/[\s,]+/', $value) ?: []) : [$value];
+        foreach ($urls as $url) {
+            if ($this->safeMode?->isUrlSafe($url) === false) {
+                return false;
+            }
+        }
+
+        return true;
     }
 
     /**

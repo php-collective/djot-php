@@ -41,6 +41,10 @@ $html = $converter->convert($userInput);
 
 Safe mode also normalizes URL schemes by stripping ASCII control characters and whitespace before comparison, preventing bypass attempts like `java\tscript:` or `java\x0bscript:`.
 
+The attributes that the bundled extensions write (admonitions, tabs, code groups, Mermaid blocks, semantic spans) pass the same filter, including your own blocked attributes. If you write HTML in a render event listener, use `HtmlRenderer::renderAttributesExcluding($node, [...])` instead of printing `$node->getAttributes()`.
+
+With custom schemes (`setAllowedSchemes()`, `setDangerousSchemes()`), the URL attributes `background`, `cite`, `href`, `longdesc`, `ping`, `src` and `srcset` are checked too, on every element.
+
 In addition, djot-php escapes all rendered HTML attribute values in attribute context, so quotes inside link destinations, titles, image alt text, and code-block language info cannot break out into new HTML attributes.
 
 ## Strict Mode
