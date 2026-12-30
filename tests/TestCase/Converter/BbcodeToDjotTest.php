@@ -444,30 +444,35 @@ BBCODE;
     }
 
     #[DataProvider('longProvider')]
-    public function testLongInputStaysFast(string $tag): void
+    public function testLongInputStaysFast(string $tag, int $times): void
     {
         $seconds = function (int $times) use ($tag): float {
-            $start = hrtime(true);
-            $this->converter->convert(str_repeat($tag, $times));
+            $best = INF;
+            for ($i = 0; $i < 3; $i++) {
+                $start = hrtime(true);
+                $this->converter->convert(str_repeat($tag, $times));
+                $best = min($best, (hrtime(true) - $start) / 1e9);
+            }
 
-            return (hrtime(true) - $start) / 1e9;
+            return $best;
         };
 
         // Eight times the input: linear work takes about eight times as long, quadratic 64.
-        $this->assertLessThan(32, $seconds(16000) / max(0.005, $seconds(2000)));
+        $this->assertLessThan(32, $seconds(8 * $times) / max(0.005, $seconds($times)));
     }
 
     /**
-     * @return array<string, array{string}>
+     * @return array<string, array{string, int}>
      */
     public static function longProvider(): array
     {
         return [
-            'open quotes' => ["[quote]a\n"],
-            'open spoilers' => ['[spoiler]'],
-            'open code' => ['[code=x]'],
-            'addresses' => ['[email]a'],
-            'URLs' => ['http://a_b'],
+            // Fewer, since every line is written with up to 100 quote markers.
+            'open quotes' => ["[quote]a\n", 500],
+            'open spoilers' => ['[spoiler]', 2000],
+            'open code' => ['[code=x]', 2000],
+            'addresses' => ['[email]a', 2000],
+            'URLs' => ['http://a_b', 2000],
         ];
     }
 
