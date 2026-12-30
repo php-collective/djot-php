@@ -636,9 +636,11 @@ final class OpenTextScanner
                 break;
             }
             if ($char === '^') {
+                // A quote that this line closes takes the caption as well.
+                $attaches = $this->captionDepth === $matched || ($this->containers[$matched]['type'] ?? '') === 'quote';
                 if (
                     !$opened && $indent === 0
-                    && (str_starts_with($rest, '^ ') || ($this->captionDepth === $matched && str_starts_with($rest, "^\t")))
+                    && (str_starts_with($rest, '^ ') || ($attaches && str_starts_with($rest, "^\t")))
                 ) {
                     $this->closeTo($matched);
                     $this->startText($pos, $this->captionDepth === $matched ? 'caption' : '');

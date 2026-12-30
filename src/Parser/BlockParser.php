@@ -5256,6 +5256,8 @@ class BlockParser
 
         $footnote = new Footnote(StringUtil::normalizeLabel($matches[1]));
         $this->applyPendingAttributes($footnote);
+        // Comment-only attributes leave source lines without any attributes.
+        $this->pendingAttributeSourceLines = [];
         if ($contentLines) {
             $map = $lineMap === null ? $contentLineMap : array_map(
                 static fn (int $k): int => $lineMap[$k] ?? -1,

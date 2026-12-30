@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Djot\Test\TestCase;
 
 use Djot\DjotConverter;
+use Djot\Node\Block\Div;
 use Djot\Node\Block\Footnote;
 use Djot\Node\Block\Table;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -197,5 +198,25 @@ class ConformanceFollowupsTest extends TestCase
         $converter = new DjotConverter();
 
         self::assertSame($converter->convert("> q\n^ cap\n"), $converter->convert("> q\n^\tcap\n"));
+    }
+
+    public function testNestedQuoteCaptionAfterACaretAndATabTakesALazyLine(): void
+    {
+        $converter = new DjotConverter();
+        $expected = $converter->convert("> > q\n> ^ cap\n> | b |\ntail\n");
+
+        self::assertStringContainsString("<figcaption>cap\n| b |\ntail</figcaption>", $expected);
+        self::assertSame($expected, $converter->convert("> > q\n> ^\tcap\n> | b |\ntail\n"));
+    }
+
+    public function testCommentOnlyAttributesBeforeAFootnoteStayOutOfItsDiv(): void
+    {
+        $document = (new DjotConverter())->parse("{ %x% }\n[^a]: ::: note\n  text\n  :::\n");
+        $footnotes = array_values(array_filter($document->getChildren(), static fn ($node): bool => $node instanceof Footnote));
+
+        self::assertCount(1, $footnotes);
+        $div = $footnotes[0]->getChildren()[0];
+        self::assertInstanceOf(Div::class, $div);
+        self::assertStringNotContainsString('%x%', (string)$div->getSource());
     }
 }
