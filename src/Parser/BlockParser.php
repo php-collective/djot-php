@@ -4373,7 +4373,7 @@ class BlockParser
         $headerFound = false;
         $hasRowspans = false;
         $indexedSpans = $this::class === self::class && $this->mayHaveTableRowspans
-            && $this->canIndexTableSpans($lines, $start);
+            && $this->canIndexTableSpans($lines, $start, $end);
         /** @var array<int, array{cell: \Djot\Node\Block\TableCell, row: int, column: int}> $columnOrigins */
         $columnOrigins = [];
         $unitEligible = $this::class === self::class && $this->mayHaveTableRowspans && !$indexedSpans;
@@ -4885,13 +4885,13 @@ class BlockParser
     /**
      * @param array<string> $lines
      * @param int $start
+     * @param int $end Index after the table's last line.
      */
-    private function canIndexTableSpans(array $lines, int $start): bool
+    private function canIndexTableSpans(array $lines, int $start, int $end): bool
     {
-        $count = count($lines);
         $hasCaret = false;
         $canContinue = false;
-        for ($i = $start; $i < $count; $i++) {
+        for ($i = $start; $i < $end; $i++) {
             if ($canContinue && $this->tableParser->isContinuationRow($lines[$i])) {
                 if (str_contains($lines[$i], '^')) {
                     $hasCaret = true;
@@ -4917,7 +4917,7 @@ class BlockParser
         }
         $width = null;
         $hasMarkers = false;
-        for ($i = $start; $i < $count; $i++) {
+        for ($i = $start; $i < $end; $i++) {
             $line = $this->tableParser->stripRowAttributes($lines[$i]);
             if (!preg_match('/^\|.*\|[ \t]*$/', $line)) {
                 break;
@@ -4926,7 +4926,7 @@ class BlockParser
                 continue;
             }
             $cells = array_map(static fn (array $cell): string => $cell['content'], $this->tableParser->parseTableCellsWithAttributes($lines[$i]));
-            while ($i + 1 < $count && $this->tableParser->isContinuationRow($lines[$i + 1])) {
+            while ($i + 1 < $end && $this->tableParser->isContinuationRow($lines[$i + 1])) {
                 $i++;
                 $cells = $this->tableParser->mergeCellContents($cells, $this->tableParser->parseContinuationCells($lines[$i]));
             }

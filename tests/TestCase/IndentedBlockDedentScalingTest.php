@@ -6,9 +6,12 @@ namespace Djot\Test\TestCase;
 
 use Closure;
 use Djot\DjotConverter;
+use Djot\Parser\Block\TableParser;
+use Djot\Parser\BlockParser;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\RunInSeparateProcess;
 use PHPUnit\Framework\TestCase;
+use ReflectionProperty;
 
 class IndentedBlockDedentScalingTest extends TestCase
 {
@@ -74,7 +77,6 @@ class IndentedBlockDedentScalingTest extends TestCase
             'footnote block before text' => [" [^n]: # x\nbar\n"],
             'table before a line that is no row' => [" | x |\n| prose\n| prose\n"],
             'separator with attributes before a continuation' => [" |a|\n |-|{.a}\n + a |\n"],
-            'row with a code span left open' => [" | a |\n | `abc |\n + b |\n"],
             'table with a caption' => [" | a |\n ^ cap\n"],
             'rejected attribute line' => [" {\n\n"],
             'attributes before an outdented line' => [" { #a\" x=\"\n test\n  \n"],
@@ -102,6 +104,30 @@ class IndentedBlockDedentScalingTest extends TestCase
 
         // Four times the input: about 4 when linear, 16 when quadratic.
         $this->assertLessThan(9.0, $time(1200) / $time(300));
+    }
+
+    public function testTablesThatEndAtAnOpenCodeSpanAreClassifiedOnce(): void
+    {
+        $calls = static function (int $times): int {
+            $tables = new class extends TableParser {
+                public int $calls = 0;
+
+                public function stripRowAttributes(string $line): string
+                {
+                    $this->calls++;
+
+                    return parent::stripRowAttributes($line);
+                }
+            };
+            $parser = new BlockParser(blocksInterruptParagraphs: true);
+            (new ReflectionProperty(BlockParser::class, 'tableParser'))->setValue($parser, $tables);
+            $html = (new DjotConverter(parser: $parser))->convert("a ^ b\n\n" . str_repeat("|a|\n| `abc |\n + b |\n|x\\|\n", $times));
+            self::assertSame($times, substr_count($html, '<table>'));
+
+            return $tables->calls;
+        };
+
+        $this->assertLessThan(5.0, $calls(200) / $calls(50));
     }
 
     public function testDefinitionAndFootnoteEndWhereTheirBlockEnds(): void
