@@ -1430,9 +1430,8 @@ class MarkdownRenderer implements RendererInterface
     protected function renderRawInline(RawInline $node): string
     {
         if ($node->getFormat() === 'html') {
-            // Two spaces before a line end outside a tag would be a Markdown hard break; one is none.
-            return preg_replace('/<[^>]*+(?:>|\z)(*SKIP)(*FAIL)| {2,}+(?=\n)/', ' ', str_replace("\v", '', $node->getContent()))
-                ?? $node->getContent();
+            // Passed on as written, also where Markdown reads two spaces at a line end as a hard break.
+            return str_replace("\v", '', $node->getContent());
         }
 
         return '';
