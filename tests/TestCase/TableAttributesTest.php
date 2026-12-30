@@ -490,4 +490,20 @@ DJOT;
 
         $this->assertSame([], $converter->getWarnings());
     }
+
+    public function testBracesThatAreNoAttributesKeepTheLineAsText(): void
+    {
+        $converter = new DjotConverter();
+
+        $this->assertSame("<p>|a|<del>gone</del></p>\n", $converter->convert('|a|{-gone-}'));
+        $this->assertSame("<p>|a|<del>w=b</del></p>\n", $converter->convert('|a|{-w=b-}'));
+        $this->assertSame("<p>|a|<mark>hl</mark></p>\n", $converter->convert('|a|{=hl=}'));
+        $this->assertSame("<p>|a|{1}</p>\n", $converter->convert('|a|{1}'));
+        $this->assertSame(
+            "<table>\n<tr>\n<td>a</td>\n</tr>\n</table>\n<p>|b|<ins>x</ins>\n|c|</p>\n",
+            $converter->convert("|a|\n|b|{+x+}\n|c|"),
+        );
+        $this->assertStringContainsString('<tr class="k">', $converter->convert('|a|{.k}'));
+        $this->assertStringContainsString('<tr -a="b">', $converter->convert('|a|{-a=b}'));
+    }
 }
