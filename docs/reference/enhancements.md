@@ -45,7 +45,7 @@ The djot spec doesn't explicitly define tab handling. We implemented consistent 
 
 ### Indentation (Leading Whitespace)
 
-Tabs at the start of lines count as 2 spaces (one indentation level):
+A tab at the start of a line counts as one column, as in djot.js:
 
 ```djot
 - Level 1
@@ -55,13 +55,11 @@ Tabs at the start of lines count as 2 spaces (one indentation level):
 		- Level 3 (two tabs)
 ```
 
-This applies to:
-- Nested lists
-- List item continuation
-- Footnote continuation
-- Definition list content
+A list item holds every line indented past its marker, so one tab per level nests as expected. Tabs also work in front of every block that spaces may indent, such as headings, quotes, tables, definitions and attribute lines.
 
-djot.js counts a tab as one column, so nesting can differ from djot.js when a document mixes tabs and spaces, or when a sublist starts on its parent's marker line.
+In documents that mix tabs and spaces, compare columns, not levels: a tab is as wide as one space.
+
+The options that nest blocks in a list item without a blank line (`nestedListsWithoutBlankLine`, `blocksInterruptParagraphs`, `nestedBlocksInLists`) have no djot.js counterpart. With any of them, a tab counts as two columns, so that a tab-indented line reaches the content of the item above.
 
 ### Syntax Delimiters (Space After Markers)
 

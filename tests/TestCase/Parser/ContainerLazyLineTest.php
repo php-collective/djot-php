@@ -120,7 +120,7 @@ class ContainerLazyLineTest extends TestCase
             ],
             'heading indented by a tab in a definition' => [
                 ": t\n\n  \t# h\n  ~~~\nlazy",
-                "<dl>\n<dt>t</dt>\n<dd>\n<p># h\n~~~\nlazy</p>\n</dd>\n</dl>\n",
+                "<dl>\n<dt>t</dt>\n<dd>\n<h1 id=\"h\">h</h1>\n<pre><code></code></pre>\n</dd>\n</dl>\n<p>lazy</p>\n",
             ],
             'attribute line in a code span of a marker-line sublist' => [
                 "- - a\n    ```\n    {.c}\n    ```",

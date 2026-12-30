@@ -100,9 +100,11 @@ class NestedListAndCaptionScalingTest extends TestCase
     public function testStripLeadingIndentEdgeAmounts(): void
     {
         $this->assertSame('  x', IndentationHelper::stripLeadingIndent('  x', 0));
-        $this->assertSame(' x', IndentationHelper::stripLeadingIndent("\t x", 2));
+        $this->assertSame(' x', IndentationHelper::stripLeadingIndent("\t x", 1));
+        $this->assertSame(' x', IndentationHelper::stripLeadingIndent("\t x", 2, 2));
         $this->assertSame('x', IndentationHelper::stripLeadingIndent(' x', 4));
-        $this->assertSame(3, IndentationHelper::getLeadingSpaces(" \tx"));
+        $this->assertSame(2, IndentationHelper::getLeadingSpaces(" \tx"));
+        $this->assertSame(3, IndentationHelper::getLeadingSpaces(" \tx", 2));
     }
 
     private function bestCpuTime(callable $run): float

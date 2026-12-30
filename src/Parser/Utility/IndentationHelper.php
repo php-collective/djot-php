@@ -7,28 +7,29 @@ namespace Djot\Parser\Utility;
 /**
  * Helper class for handling indentation in djot documents.
  *
- * In djot, tabs are treated as equivalent to 2 spaces for indentation purposes.
+ * A tab counts as one column, as in djot.js.
  * This class provides utilities for counting and stripping indentation.
  */
 class IndentationHelper
 {
     /**
-     * Spaces equivalent to one tab
+     * Columns of one tab
      *
      * @var int
      */
-    public const TAB_WIDTH = 2;
+    public const TAB_WIDTH = 1;
 
     /**
      * Count the number of leading spaces in a line.
      *
-     * Tabs count as TAB_WIDTH spaces (2 spaces, one indentation level).
+     * Tabs count as $tabWidth columns.
      *
      * @param string $line The line to examine
+     * @param int $tabWidth
      *
      * @return int The space-equivalent count of leading whitespace
      */
-    public static function getLeadingSpaces(string $line): int
+    public static function getLeadingSpaces(string $line, int $tabWidth = self::TAB_WIDTH): int
     {
         // strspn keeps this constant in PHP steps: deeply nested lists call it per line per level.
         $width = strspn($line, " \t");
@@ -36,20 +37,21 @@ class IndentationHelper
             return 0;
         }
 
-        return $width + substr_count($line, "\t", 0, $width) * (self::TAB_WIDTH - 1);
+        return $width + substr_count($line, "\t", 0, $width) * ($tabWidth - 1);
     }
 
     /**
      * Strip leading whitespace from a line, up to the specified space-equivalent count.
      *
-     * Tabs count as TAB_WIDTH spaces. This correctly handles mixed spaces and tabs.
+     * Tabs count as $tabWidth columns.
      *
      * @param string $line The line to strip
      * @param int $amount Maximum space-equivalent amount to strip
+     * @param int $tabWidth
      *
      * @return string The line with leading whitespace stripped
      */
-    public static function stripLeadingIndent(string $line, int $amount): string
+    public static function stripLeadingIndent(string $line, int $amount, int $tabWidth = self::TAB_WIDTH): string
     {
         if ($amount <= 0) {
             return $line;
@@ -71,7 +73,7 @@ class IndentationHelper
                 $stripped++;
                 $i++;
             } elseif ($line[$i] === "\t") {
-                $stripped += self::TAB_WIDTH;
+                $stripped += $tabWidth;
                 $i++;
             } else {
                 break;
