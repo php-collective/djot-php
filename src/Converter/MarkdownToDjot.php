@@ -216,6 +216,8 @@ class MarkdownToDjot
         $inHtmlBlock = false;
         $literalEnd = null;
         $isHtmlLiteral = false;
+        // Content column of the list item that block is in
+        $literalItem = 0;
         // The previous line was a complete link reference definition, which leaves no paragraph text.
         $afterReferenceDefinition = false;
         // The previous line was no code or HTML. If it is paragraph text, an indented line after it is no code.
@@ -291,6 +293,11 @@ class MarkdownToDjot
             }
 
             // Text that may be literal (code, raw HTML, metadata) never becomes a setext heading.
+            $indentColumn = $this->column(substr($line, 0, strspn($line, " \t")), 0);
+            if ($trimmed !== '' && $indentColumn < $literalItem) {
+                $literalEnd = null;
+                $literalItem = 0;
+            }
             $isLiteral = $i <= $frontmatterEnd || $literalEnd !== null;
             if ($literalEnd !== null) {
                 $literalEnd = preg_match($literalEnd, $line) === 1 ? null : $literalEnd;
@@ -298,6 +305,7 @@ class MarkdownToDjot
                 $literalEnd = $this->literalBlockEnd($line, $inList);
                 $isLiteral = $literalEnd !== null;
                 $isHtmlLiteral = $isLiteral && $trimmed[0] === '<';
+                $literalItem = $isHtmlLiteral && $inList && $indentColumn >= $outerItemColumn ? $outerItemColumn : 0;
                 if ($literalEnd !== null && str_contains($line, '<') && preg_match($literalEnd, $line) === 1) {
                     $literalEnd = null;
                 }
@@ -357,7 +365,7 @@ class MarkdownToDjot
             $currentIndent = strlen($line) - strlen(ltrim($line));
             // Only the number 1 interrupts a paragraph.
             $this->numberIsText = $prevLineType === 'text' && $inParagraph && !$inList && !$inHtmlBlock && !$isLiteral
-                && !$afterReferenceDefinition && ctype_digit($trimmed[0] ?? '') && preg_match('/^(?!0*1[.)])\d{1,9}[.)]\s/', $trimmed) === 1;
+                && !$afterReferenceDefinition && ($trimmed[0] ?? '') <= '9' && preg_match('/^(?!0*1[.)])\d{1,9}[.)]\s/', $trimmed) === 1;
             $isList = !$this->numberIsText && preg_match('/^[-*+]\s|^\d+\.\s/', $trimmed) === 1;
             $isBlockquote = str_starts_with($trimmed, '>');
             $isNestedContent = $currentIndent > $prevIndent && $prevLineType === 'list';
@@ -375,7 +383,7 @@ class MarkdownToDjot
             }
 
             $wasInList = $inList;
-            $lineColumn = $this->column(substr($line, 0, strspn($line, " \t")), 0);
+            $lineColumn = $indentColumn;
             if (
                 !$this->numberIsText && preg_match('/^(?:[-+*]|\d{1,9}[.)])(?:\s|$)/', $trimmed) === 1
                 && preg_match(self::THEMATIC_BREAK, $line) !== 1
@@ -423,8 +431,9 @@ class MarkdownToDjot
             // Raw HTML behind container markers stays as it is, see literalBlockEnd().
             $isContainerLine = $inList || $isBlockquote;
             // Only an HTML block needs the depth.
-            $quoteDepth = $isBlockquote && ($literalDepth > 0 || str_contains($line, '<')) && preg_match('/^(?:\s*>)+/', $line, $quotes) === 1 ? substr_count($quotes[0], '>') : 0;
-            if ($quoteDepth < $literalDepth || ($literalDepth === 0 && $lineColumn < $literalColumn)) {
+            $quoteDepth = $isContainerLine && ($literalDepth > 0 || str_contains($line, '<'))
+                && preg_match('/^(?:\s*(?:>|[-+*](?=\s)|\d{1,9}[.)](?=\s)))+/', $line, $quotes) === 1 ? substr_count($quotes[0], '>') : 0;
+            if ($quoteDepth < $literalDepth || $lineColumn < $literalColumn) {
                 $containerLiteralEnd = null;
                 $containerHtmlBlock = false;
             }
@@ -444,7 +453,11 @@ class MarkdownToDjot
                 $containerHtmlBlock = $stripped !== '' && $this->startsHtmlBlock($stripped);
                 $literalDepth = $quoteDepth;
                 $hasMarker = preg_match('/^\s*(?:[-+*]|\d{1,9}[.)])\s/', $line) === 1;
-                $literalColumn = $hasMarker ? strlen($line) - strlen($stripped) : ($itemColumns === [] ? $outerItemColumn : end($itemColumns));
+                $literalColumn = match (true) {
+                    $hasMarker => strcspn(substr($line, 0, strlen($line) - strlen($stripped)), '>'),
+                    $inList => min($lineColumn, $itemColumns === [] ? $outerItemColumn : end($itemColumns)),
+                    default => 0,
+                };
                 $isContainerLiteral = $containerLiteralEnd !== null || $containerHtmlBlock;
             }
 
@@ -1964,7 +1977,7 @@ class MarkdownToDjot
                 // A label without a definition may be the text of the next link, `[a][b](/u)`.
                 $mark = $token[1] === '[' && $openBrackets > 0 && !$isSplit
                     && isset($this->firstDefinitions[$this->definitionKeys(substr($token, 2, -1))[0]])
-                    && preg_match('/\[\^[^\[\]]*$/', $text) !== 1
+                    && preg_match('/(?<!!)\[\^[^\[\]]*$/', $text) !== 1
                     ? $this->referenceMark(substr($token, 2, -1), false, $source)
                     : '';
                 if ($token === '][]' && $openBrackets > 0) {

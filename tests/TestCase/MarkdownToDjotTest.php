@@ -1756,6 +1756,12 @@ DJOT;
             ],
             'hyphen before a label' => ["-[r]: <https://e.x>\n", '<p>-[r]: <a href="https://e.x">https://e.x</a></p>'],
             'different case' => ["[x][R]\n\n[r]: /u\n", '<p><a href="/u">x</a></p>'],
+            'after an HTML block in a list item' => ["- item\n\n  <pre>\n\n[r]: /u\n\n[r]\n", '<ul><li><p>item</p><p>&lt;pre&gt;</p></li></ul><p><a href="/u">r</a></p>'],
+            'example in an HTML block in a quote in a list item' => [
+                "- > <pre>\n  > [r]: /2\n  > </pre>\n\n[x][r]\n",
+                '<ul><li><blockquote><p>&lt;pre&gt;</p></blockquote><blockquote><p>[r]: /2&lt;/pre&gt;</p></blockquote></li></ul><p><a>x</a></p>',
+            ],
+            'image text with a caret' => ["[r]: /a\n\n![^alt][R]\n", '<p><img alt="^alt" src="/a"></p>'],
             'different case, collapsed' => ["[R][]\n\n[r]: /u\n", '<p><a href="/u">R</a></p>'],
             'different case, shortcut' => ["[É]\n\n[é]: /u\n", '<p><a href="/u">É</a></p>'],
             'different case, image' => ["![x][R]\n\n[r]: /u\n", '<p><img alt="x" src="/u"></p>'],
