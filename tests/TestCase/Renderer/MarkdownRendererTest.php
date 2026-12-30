@@ -1501,4 +1501,11 @@ DJOT;
     {
         $this->assertSame($markdown, $this->renderer->render($this->converter->parse($djot)));
     }
+
+    public function testTableCaptionBecomesParagraph(): void
+    {
+        $document = (new DjotConverter())->parse("| A |\n|---|\n| B |\n^ *Totals*\n\nafter");
+
+        $this->assertSame("| A |\n| --- |\n| B |\n\n**Totals**\n\nafter\n", (new MarkdownRenderer())->render($document));
+    }
 }

@@ -37,6 +37,27 @@ Nothing changes in how lists nest if you use `nestedListsWithoutBlankLine`, `blo
 
 `MarkdownToDjot` follows Markdown for numbered lines: `2. item` directly below paragraph text stays text, because only a list that starts with 1 can interrupt a paragraph. Add a blank line above the list to keep it a list.
 
+### Behavior changes: importers
+
+`MarkdownToDjot` follows CommonMark and GFM for blocks and emphasis:
+
+- Tables get their header row when the separator has spaces (`| --- | --- |`), when the outer pipes are missing, and right below a paragraph. A cell or row that is not a table in GFM stays text.
+- Indented code in list items, quotes and footnotes becomes a fenced block. Before, its content was converted as text.
+- Emphasis can span lines and hold links. `*` and `_` inside words stay text, escaped where Djot would read them as markup.
+- Only the first word of a fence's info string and a `[label]` are kept: ` ```php app/User.php ` becomes ` ```php `.
+- Closing `#` signs of a heading are removed, `___` is a thematic break, and `>text` is a quote.
+- A blank line now stands above a table, fence or break that follows text in a list item, so that list becomes loose.
+
+`HtmlToDjot` keeps text directly inside `<ul>` and `<ol>`, splits a link around blocks into one link per block, and writes the attributes of figures, rules and nested lists.
+
+`BbcodeToDjot` leaves `[code]` content and addresses untouched, nests lists and quotes, and escapes `*`, `_` and backticks in text.
+
+### Behavior changes: renderers
+
+- `MarkdownRenderer` prints a table caption as a paragraph below the table.
+- `PlainTextRenderer` prints `[x]` and `[ ]` for task items.
+- `AnsiRenderer` keeps the indentation of code on the first line of the output.
+
 ### Subclasses of `BlockParser`
 
 These protected methods used to get an indented block with its indentation already removed from `$lines`. They now get the lines as written:
@@ -53,7 +74,10 @@ If you override one of them and look at the line, trim it first: `ltrim($lines[$
 
 Add the new optional parameter if you override `HtmlToDjot::formatCaptionText()`: `?DOMElement $caption = null`. PHP stops with a fatal error otherwise.
 
-The protected methods `MarkdownToDjot::countDefinitions()` and `isDefinedOnce()` are gone.
+These protected methods are gone:
+
+- `MarkdownToDjot`: `countDefinitions()`, `isDefinedOnce()` and `indentedCode()`
+- `BbcodeToDjot`: `convertLists()`, `convertQuotes()` and `parseQuotesWithDepth()`, replaced by `convertContainers()`
 
 ## Upgrading to 0.1.38
 

@@ -489,4 +489,11 @@ DJOT;
 
         $this->assertSame("  x\n\n  z\n\n  y\n", $this->renderer->render($document));
     }
+
+    public function testTaskItemsKeepTheirState(): void
+    {
+        $document = (new DjotConverter())->parse("- [x] done\n- [ ] todo\n\n* plain");
+
+        $this->assertSame("- [x] done\n- [ ] todo\n\n- plain\n", (new PlainTextRenderer())->render($document));
+    }
 }

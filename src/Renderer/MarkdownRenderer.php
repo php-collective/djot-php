@@ -709,8 +709,9 @@ class MarkdownRenderer implements RendererInterface
         }
 
         $output .= implode("\n", $rows) . "\n\n";
+        $caption = $node->getCaption();
 
-        return $output;
+        return $caption === null ? $output : rtrim($output) . "\n\n" . $this->renderCaption($caption);
     }
 
     /**
