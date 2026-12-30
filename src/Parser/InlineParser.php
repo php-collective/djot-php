@@ -1231,6 +1231,8 @@ class InlineParser
     {
         if ($this->cachedAbbreviations !== $abbreviations) {
             $keys = array_map(static fn (string|int $key): string => (string)$key, array_keys($abbreviations));
+            // Invalid UTF-8 can match nothing in the /u patterns below and would break them.
+            $keys = array_values(array_filter($keys, static fn (string $key): bool => preg_match('//u', $key) === 1));
             $this->wordAbbreviations = $this::class === self::class;
             foreach ($keys as $key) {
                 if (preg_match('/^[A-Za-z0-9]+$/D', $key) !== 1) {
@@ -1240,7 +1242,7 @@ class InlineParser
                 }
             }
             $this->abbreviationMatcher = null;
-            $this->abbreviationPatternValid = true;
+            $this->abbreviationPatternValid = $keys !== [];
             if (!$this->wordAbbreviations) {
                 usort($keys, static fn (string $a, string $b): int => strlen($b) - strlen($a));
                 $escaped = array_map(static fn (string $key): string => preg_quote($key, '/'), $keys);
@@ -1250,15 +1252,7 @@ class InlineParser
                     && @preg_match($this->abbreviationPattern, '') === false
                 ) {
                     $this->abbreviationPatternValid = false;
-                    $validKeys = !in_array('', $keys, true);
-                    foreach ($keys as $key) {
-                        if (preg_match('//u', $key) !== 1) {
-                            $validKeys = false;
-
-                            break;
-                        }
-                    }
-                    if ($validKeys) {
+                    if (!in_array('', $keys, true)) {
                         try {
                             $this->abbreviationMatcher = new AbbreviationMatcher($keys);
                         } catch (LengthException) {

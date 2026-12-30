@@ -179,7 +179,7 @@ class HeadingIdTracker
         // An escaped space (NBSP_PLACEHOLDER) separates words like a space.
         $text = str_replace(StringUtil::NBSP_PLACEHOLDER, ' ', $text);
 
-        return trim(preg_replace('/[^0-9A-Za-z\x{0080}-\x{10FFFF}]+/u', '-', $text) ?? $text, '-');
+        return trim(preg_replace('/[^0-9A-Za-z\x{0080}-\x{10FFFF}]+/u', '-', StringUtil::scrubInvalidUtf8($text)) ?? $text, '-');
     }
 
     /**

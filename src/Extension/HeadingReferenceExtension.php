@@ -202,7 +202,7 @@ class HeadingReferenceExtension implements ResettableExtensionInterface, BeforeR
      */
     protected function escape(string $text): string
     {
-        $escaped = htmlspecialchars($text, ENT_NOQUOTES | ENT_HTML5, 'UTF-8');
+        $escaped = htmlspecialchars($text, ENT_NOQUOTES | ENT_SUBSTITUTE | ENT_HTML5, 'UTF-8');
 
         return str_replace(StringUtil::NBSP_PLACEHOLDER, '&nbsp;', $escaped);
     }
@@ -212,7 +212,7 @@ class HeadingReferenceExtension implements ResettableExtensionInterface, BeforeR
      */
     protected function escapeAttribute(string $text): string
     {
-        $escaped = htmlspecialchars($text, ENT_COMPAT | ENT_HTML5, 'UTF-8');
+        $escaped = htmlspecialchars($text, ENT_COMPAT | ENT_SUBSTITUTE | ENT_HTML5, 'UTF-8');
 
         return str_replace(StringUtil::NBSP_PLACEHOLDER, '&nbsp;', $escaped);
     }
@@ -310,6 +310,6 @@ class HeadingReferenceExtension implements ResettableExtensionInterface, BeforeR
 
     protected function stripInternalHeadingReferenceAttribute(string $attrs): string
     {
-        return (string)preg_replace('/\sdata-(?:djot-)?heading-ref(?:-display)?="[^"]*"/u', '', $attrs);
+        return (string)preg_replace('/\sdata-(?:djot-)?heading-ref(?:-display)?="[^"]*"/', '', $attrs);
     }
 }

@@ -783,7 +783,7 @@ class HtmlRenderer implements RendererInterface
             }
             // Preserve marker for round-trip (only if non-default and round-trip mode enabled)
             if ($this->roundTripMode && $marker !== null && $marker !== '.') {
-                $olAttrs .= ' data-marker="' . htmlspecialchars($marker, ENT_COMPAT | ENT_HTML5, 'UTF-8') . '"';
+                $olAttrs .= ' data-marker="' . htmlspecialchars($marker, ENT_COMPAT | ENT_SUBSTITUTE | ENT_HTML5, 'UTF-8') . '"';
             }
 
             $derived = array_merge($start !== 1 ? ['start'] : [], $style !== null ? ['type'] : []);
@@ -804,7 +804,7 @@ class HtmlRenderer implements RendererInterface
         $marker = $node->getMarker();
         $markerAttr = '';
         if ($this->roundTripMode && $marker !== null && $marker !== '-') {
-            $markerAttr = ' data-marker="' . htmlspecialchars($marker, ENT_COMPAT | ENT_HTML5, 'UTF-8') . '"';
+            $markerAttr = ' data-marker="' . htmlspecialchars($marker, ENT_COMPAT | ENT_SUBSTITUTE | ENT_HTML5, 'UTF-8') . '"';
         }
 
         return '<ul' . $markerAttr . $this->renderAttributeArray($attrs) . ">\n" . $html . "</ul>\n";
@@ -849,7 +849,7 @@ class HtmlRenderer implements RendererInterface
         $attrs = $this->renderAttributes($node);
         // Preserve character for round-trip (only if non-default and round-trip mode enabled)
         if ($this->roundTripMode && $node->char !== '-') {
-            $attrs .= ' data-char="' . htmlspecialchars($node->char, ENT_COMPAT | ENT_HTML5, 'UTF-8') . '"';
+            $attrs .= ' data-char="' . htmlspecialchars($node->char, ENT_COMPAT | ENT_SUBSTITUTE | ENT_HTML5, 'UTF-8') . '"';
         }
 
         return $this->xhtml ? '<hr' . $attrs . " />\n" : '<hr' . $attrs . ">\n";
@@ -907,7 +907,7 @@ class HtmlRenderer implements RendererInterface
         // Add round-trip separator widths attribute if available and in round-trip mode
         if ($this->roundTripMode && $node->getSeparatorWidths() !== null) {
             $widths = implode(',', $node->getSeparatorWidths());
-            $attrs .= ' data-djot-col-widths="' . htmlspecialchars($widths, ENT_COMPAT | ENT_HTML5, 'UTF-8') . '"';
+            $attrs .= ' data-djot-col-widths="' . htmlspecialchars($widths, ENT_COMPAT | ENT_SUBSTITUTE | ENT_HTML5, 'UTF-8') . '"';
         }
 
         $html = '<table' . $attrs . ">\n";
@@ -1336,7 +1336,7 @@ class HtmlRenderer implements RendererInterface
     {
         // ENT_NOQUOTES: Don't convert quotes - official djot keeps them literal
         // Only escape <, >, and & for HTML safety
-        $escaped = htmlspecialchars($text, ENT_NOQUOTES | ENT_HTML5, 'UTF-8');
+        $escaped = htmlspecialchars($text, ENT_NOQUOTES | ENT_SUBSTITUTE | ENT_HTML5, 'UTF-8');
 
         // Convert escaped space placeholder to &nbsp; entity
         // Literal NBSP characters in source are preserved as-is
@@ -1351,7 +1351,7 @@ class HtmlRenderer implements RendererInterface
     public function escapeAttribute(string $text): string
     {
         // ENT_QUOTES: Escape both single and double quotes for attribute values
-        $escaped = htmlspecialchars($text, ENT_COMPAT | ENT_HTML5, 'UTF-8');
+        $escaped = htmlspecialchars($text, ENT_COMPAT | ENT_SUBSTITUTE | ENT_HTML5, 'UTF-8');
 
         // Convert escaped space placeholder to &nbsp; entity
         return str_replace(StringUtil::NBSP_PLACEHOLDER, '&nbsp;', $escaped);

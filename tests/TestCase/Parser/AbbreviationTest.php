@@ -400,4 +400,12 @@ DJOT;
         );
         $this->assertStringContainsString('href="https://example.com"', $html);
     }
+
+    public function testInvalidUtf8InAnAbbreviationIsIgnored(): void
+    {
+        $converter = new DjotConverter();
+
+        $this->assertSame("<p>abc \u{FFFD}</p>\n", $converter->convert("*[\xFF]: t\n\nabc \xFF"));
+        $this->assertSame("<p><abbr title=\"u\">abc</abbr></p>\n", $converter->convert("*[\xFF]: t\n*[abc]: u\n\nabc"));
+    }
 }
