@@ -73,6 +73,8 @@ class IndentedBlockDedentScalingTest extends TestCase
             'definition block before text' => [" : # x\nbar\n"],
             'footnote block before text' => [" [^n]: # x\nbar\n"],
             'table before a line that is no row' => [" | x |\n| prose\n| prose\n"],
+            'separator with attributes before a continuation' => [" |a|\n |-|{.a}\n + a |\n"],
+            'row with a code span left open' => [" | a |\n | `abc |\n + b |\n"],
             'table with a caption' => [" | a |\n ^ cap\n"],
             'rejected attribute line' => [" {\n\n"],
             'attributes before an outdented line' => [" { #a\" x=\"\n test\n  \n"],

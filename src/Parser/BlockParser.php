@@ -4279,19 +4279,33 @@ class BlockParser
     }
 
     /**
-     * Whether line $index, indented by $lead, is a table row, or one if the lines below close its code span.
+     * Whether $row, line $index without its indentation, can follow the first row of a table.
      *
      * @param array<string> $lines
      * @param int $index
-     * @param int $lead
+     * @param string $row
      */
-    private function mayBeTableRow(array $lines, int $index, int $lead): bool
+    private function followsTableRow(array $lines, int $index, string $row): bool
     {
-        $row = substr($lines[$index], $lead);
-
         return $this->tableParser->isTableRow($row)
             || ($this->tableParser->isPotentialTableRowWithUnclosedCodeSpan($row)
-                && isset($lines[$index + 1]) && $this->tableParser->isContinuationRow($lines[$index + 1]));
+                && $this->continuationsCloseCodeSpan($lines, $index, $row));
+    }
+
+    /**
+     * @param array<string> $lines
+     * @param int $index
+     * @param string $row Line $index without its indentation.
+     */
+    private function continuationsCloseCodeSpan(array $lines, int $index, string $row): bool
+    {
+        $rows = [$row];
+        $count = count($lines);
+        for ($i = $index + 1; $i < $count && $this->tableParser->isContinuationRow($lines[$i]); $i++) {
+            $rows[] = $lines[$i];
+        }
+
+        return $this->canCloseCodeSpanWithContinuations($rows, 0, count($rows));
     }
 
     /**
@@ -4314,11 +4328,7 @@ class BlockParser
             }
 
             // Look ahead for continuation rows that might close the code span
-            $rows = [$line];
-            for ($i = $start + 1; $i < $count && $this->tableParser->isContinuationRow($lines[$i]); $i++) {
-                $rows[] = $lines[$i];
-            }
-            if (!$this->canCloseCodeSpanWithContinuations($rows, 0, count($rows))) {
+            if (!$this->continuationsCloseCodeSpan($lines, $start, $line)) {
                 return null;
             }
         }
@@ -4326,18 +4336,21 @@ class BlockParser
         // Indentation before a later row is insignificant too; parse the rows shifted left.
         $end = $start + 1;
         $indented = $lead > 0;
-        $afterSeparator = $this->tableParser->isSeparatorRow($line);
-        // The first line that cannot be a row ends the scan, so a run of tables does not copy the later ones each time.
+        $afterSeparator = $this->tableParser->isSeparatorRow($this->tableParser->stripRowAttributes($line));
+        // This must stop where the loop below does: a run of tables would scan and copy the later ones each time.
         while ($end < $count) {
             $lead = strspn($lines[$end], " \t");
             if ($this->tableParser->isContinuationRow($lines[$end])) {
                 if ($afterSeparator) {
                     break;
                 }
-            } elseif ($this->mayBeTableRow($lines, $end, $lead)) {
-                $afterSeparator = $this->tableParser->isSeparatorRow(substr($lines[$end], $lead));
             } else {
-                break;
+                $row = substr($lines[$end], $lead);
+                $withoutAttributes = $this->tableParser->stripRowAttributes($row);
+                if (!preg_match('/^\|.*\|[ \t]*$/', $withoutAttributes) || !$this->followsTableRow($lines, $end, $row)) {
+                    break;
+                }
+                $afterSeparator = $this->tableParser->isSeparatorRow($withoutAttributes);
             }
             $indented = $indented || $lead > 0;
             $end++;
@@ -4384,13 +4397,7 @@ class BlockParser
                 break;
             }
             // Later rows follow the first row's rules: no escaped closing pipe, none inside a code span.
-            if (
-                $i > $start && !$this->tableParser->isTableRow($currentLine)
-                && !(
-                    $this->tableParser->isPotentialTableRowWithUnclosedCodeSpan($currentLine)
-                    && $this->canCloseCodeSpanWithContinuations($lines, $i, $count)
-                )
-            ) {
+            if ($i > $start && !$this->followsTableRow($lines, $i, $currentLine)) {
                 break;
             }
 
