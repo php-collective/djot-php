@@ -154,7 +154,8 @@ class HtmlToDjot
 
         // Wrap in root element if needed
         if (!preg_match('/<(html|body|div)[^>]*>/i', $html)) {
-            $html = '<div>' . $html . '</div>';
+            // Without an end tag, which an unclosed textarea would take as text.
+            $html = '<div>' . $html;
         }
 
         $doc = $this->loadHtml('<?xml encoding="UTF-8">', $html, '');
@@ -227,12 +228,13 @@ class HtmlToDjot
         }
 
         // Every tag is matched, so that a textarea in a comment, a script or an attribute value is not taken for one.
-        $attributes = '(?:[^=>]++|=\s*+(?:"[^"]*+"|\'[^\']*+\')|=)*+(?:>|\z)';
+        // A slash before the end closes the tag, unless it belongs to an unquoted value.
+        $attributes = '(?:[^=>\/]++|\/(?!>)|=\s*+(?:"[^"]*+"|\'[^\']*+\'|[^\s"\'>][^\s>]*+)?+)*+';
 
         return preg_replace_callback(
             '/<!--(?:[^-]++|-(?!->))*+(?:-->|\z)|<!\[CDATA\[(?:[^\]]++|\](?!\]>))*+'
-            . '|(<(script|style|title|xmp|iframe|textarea)(?=[\s\/>])(?!\/>)' . $attributes . '(?<![\s"\']\/>))((?:[^<]++|<(?!\/\2[\s\/>]))*+)(<\/\2|\z)'
-            . '|<\/?[a-z]' . $attributes . '/is',
+            . '|(<(script|style|title|xmp|iframe|textarea)(?=[\s\/>])' . $attributes . '(?:>|\z))((?:[^<]++|<(?!\/\2[\s\/>]))*+)(<\/\2|\z)'
+            . '|<\/?[a-z]' . $attributes . '\/?+(?:>|\z)/is',
             static fn (array $match): string => strtolower($match[2] ?? '') === 'textarea' && $match[4] !== ''
                 ? $match[1] . str_replace('<', '&lt;', $match[3]) . $match[4]
                 : $match[0],

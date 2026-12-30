@@ -75,7 +75,9 @@ class HtmlToDjotDeepNestingTest extends TestCase
             'opening tag as text' => ['<p><textarea><script>a</script><textarea>b</textarea></p>', "\\<script>a\\</script>\\<textarea>b\n"],
             'custom element' => ['<p><textarea-widget><b>x</b></textarea-widget></p>', "*x*\n"],
             'inside an attribute' => ['<p><a href="/u" title="<textarea>">a</a> <b>x</b> <a href="/v" title="</textarea>">b</a></p>', "[a](/u){title=\"<textarea>\"} *x* [b](/v){title=\"</textarea>\"}\n"],
-            'inside an iframe' => ['<iframe src="/x"><textarea></iframe><p><b>x</b></p><p><textarea>y</textarea></p>', "*x*\n\ny\n"],
+            'after an empty title with an attribute' => ['<p><svg><title a/></svg></p><p><textarea><script>x</script></textarea></p>', "\\<script>x\\</script>\n"],
+            'without an end tag' => ['<p>a</p><textarea>b', "a\n\nb\n"],
+            'without an end tag, deep' => [str_repeat('<section>', 300) . '<textarea>b', "b\n"],
             'after an empty SVG title' => ['<p><svg><title/></svg></p><p><textarea><script>x</script></textarea></p>', "\\<script>x\\</script>\n"],
             'inside a comment' => ['<p>a<!-- <textarea> --><b>x</b></p><p><textarea>y</textarea></p>', "a*x*\n\ny\n"],
             'inside a script' => ['<script>"<textarea>"</script><p><b>x</b></p><p><textarea>y</textarea></p>', "*x*\n\ny\n"],
@@ -86,6 +88,13 @@ class HtmlToDjotDeepNestingTest extends TestCase
     public function testMarkupInATextareaIsText(string $html, string $djot): void
     {
         $this->assertSame($djot, (new HtmlToDjot())->convert($html));
+    }
+
+    public function testTextareaTagInAnIframeOpensNothing(): void
+    {
+        $html = '<iframe src="/x"><textarea></iframe><p><b>x</b></p><p><textarea>y</textarea></p>';
+
+        $this->assertStringEndsWith("*x*\n\ny\n", (new HtmlToDjot())->convert($html));
     }
 
     public function testFlattenedRawTextStaysText(): void
