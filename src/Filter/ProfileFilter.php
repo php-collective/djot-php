@@ -33,6 +33,7 @@ use Djot\Node\Inline\Link;
 use Djot\Node\Inline\Symbol;
 use Djot\Node\Inline\Text;
 use Djot\Node\Node;
+use Djot\NodeType;
 use Djot\Profile;
 use Djot\ProfileViolation;
 
@@ -67,6 +68,9 @@ class ProfileFilter
         $this->violations = [];
         $this->filterChildren($doc, $profile, 0);
         $this->cleanupEmptyContainers($doc);
+        if (!$profile->isTypeAllowed(NodeType::ABBREVIATION)) {
+            $doc->setAbbreviations([]);
+        }
 
         return $doc;
     }

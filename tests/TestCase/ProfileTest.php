@@ -1244,6 +1244,17 @@ DJOT;
         $this->assertStringContainsString("*b* `&lt;b&gt;`{=html}\n", $converter->convert($djot));
     }
 
+    public function testRoundTripOutputHasNoDefinitionsOfDeniedAbbreviations(): void
+    {
+        $djot = "ABC\n\n*[ABC]: Long";
+
+        foreach ([true, false] as $allowed) {
+            $profile = $allowed ? Profile::article() : Profile::article()->denyInline(['abbreviation']);
+            $converter = new DjotConverter(profile: $profile, roundTripMode: true);
+            $this->assertSame($allowed, str_contains($converter->convert($djot), 'Long'));
+        }
+    }
+
     public function testLinkPolicyAppliesToTableCaption(): void
     {
         $djot = "| a |\n^ [x](https://example.org) ![i](https://example.org/i)";
