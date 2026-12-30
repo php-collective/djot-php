@@ -2737,8 +2737,8 @@ class BlockParser
             $state['paragraphOpen'] = false;
         }
         if (
-            !$wasInBlock && $state['paragraphOpen'] && $this->blocksInterruptParagraphs
-            && $this->startsNewBlock($innermostItem === null ? $line : $trimmed, [$trimmed], 0)
+            !$wasInBlock && $state['paragraphOpen'] && $innermostItem === null
+            && $this->blocksInterruptParagraphs && $this->startsNewBlock($line, [$line], 0)
         ) {
             $state['paragraphOpen'] = false;
         }

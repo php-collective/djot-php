@@ -457,4 +457,13 @@ class BlocksInterruptParagraphsOptionTest extends TestCase
             $converter->convert("::: note\n$body\n:::\n\nafter"),
         );
     }
+
+    public function testMarkerThatContinuesAnItemOpensNoCode(): void
+    {
+        foreach (["1. foo\n  - ~~~\n    :::", ": foo\n  - ~~~\n    :::"] as $body) {
+            $html = (new DjotConverter(blocksInterruptParagraphs: true))->convert("::: note\n$body\n\nafter");
+
+            $this->assertStringEndsWith("</div>\n<p>after</p>\n", $html, $body);
+        }
+    }
 }
