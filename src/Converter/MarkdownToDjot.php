@@ -39,16 +39,65 @@ class MarkdownToDjot
         . '|tbody|td|tfoot|th|thead|title|tr|track|ul)(?:\s|\/?>|$)/i';
 
     /**
+     * A link destination in angle brackets, or without spaces
+     *
+     * @var string
+     */
+    protected const DESTINATION = '(?:<(?:\\\\.|[^<>\\\\])*+>|[^\s<]\S*)';
+
+    /**
+     * A line that may be a link reference definition: a destination and at most a title after the label
+     *
+     * @var string
+     */
+    protected const DEFINITION_LINE = '/^ {0,3}\[(?!\^)[^\]]+\]:[ \t]*(?:<[^<>]*>|\S*+)'
+        . '(?:[ \t]+(?:"(?:\\\\.|[^"\\\\])*+"?|\'(?:\\\\.|[^\'\\\\])*+\'?|\((?:\\\\.|[^()\\\\])*+\)?)?[ \t]*)?\r?$/';
+
+    /**
      * @var array<string, true>
      */
     protected array $referenceLabels = [];
 
     /**
-     * How often each label may be defined, containers included.
+     * Line of the first possible definition of each Markdown label, containers included.
      *
-     * @var array<array-key, int>
+     * @var array<string, int>
      */
-    protected array $definitionCounts = [];
+    protected array $firstDefinitions = [];
+
+    /**
+     * The Markdown label of each Djot label, or null when several share it.
+     *
+     * @var array<string, string|null>
+     */
+    protected array $djotLabels = [];
+
+    /**
+     * Djot label, destination and title attribute of each definition Markdown surely uses, by Markdown label.
+     *
+     * @var array<string, array{string, string, string}>
+     */
+    protected array $definedLabels = [];
+
+    /**
+     * Djot labels of the lines that may define a Markdown label.
+     *
+     * @var array<string, array<string, true>>
+     */
+    protected array $labelSpellings = [];
+
+    /**
+     * Markdown label of each `\x00REF<n>\x00`, which stands before a reference label, and the Djot
+     * label an empty one looks up.
+     *
+     * @var list<array{string, string|null}>
+     */
+    protected array $references = [];
+
+    /**
+     * Whether the current line starts with a list number that cannot interrupt the paragraph before it.
+     */
+    protected bool $numberIsText = false;
 
     /**
      * Raw HTML spans minted by the importer itself (trusted mode only).
@@ -140,6 +189,10 @@ class MarkdownToDjot
     {
         $this->collectReferenceLabels($markdown);
         $this->rawHtml = [];
+        $this->definedLabels = [];
+        $this->labelSpellings = [];
+        $this->references = [];
+        $this->numberIsText = false;
         $this->codeRuns = [];
         $this->setextStops = [];
         $this->codeParagraphs = [];
@@ -162,13 +215,22 @@ class MarkdownToDjot
         $inFencedItem = false;
         $inHtmlBlock = false;
         $literalEnd = null;
+        $isHtmlLiteral = false;
+        // Content column of the list item that block is in
+        $literalItem = 0;
         // The previous line was a complete link reference definition, which leaves no paragraph text.
         $afterReferenceDefinition = false;
+        // The previous line was no code or HTML. If it is paragraph text, an indented line after it is no code.
+        $afterText = false;
+        // The previous line may be a definition without a title; what follows it is no code either.
+        $afterDefinition = false;
         $inFootnote = false;
         // Content column of the outermost open list item
         $outerItemColumn = 0;
         // Pattern that ends a raw HTML block opened behind container markers
         $containerLiteralEnd = null;
+        // Quote depth and content column of the container that block is in
+        $literalDepth = $literalColumn = 0;
         // An HTML block behind container markers, which ends at a blank line
         $containerHtmlBlock = false;
         $quoteParagraph = false;
@@ -188,6 +250,8 @@ class MarkdownToDjot
         for ($i = 0; $i < $lineCount; $i++) {
             $line = $lines[$i];
             $trimmed = trim($line);
+            [$wasText, $wasDefinition] = [$afterText, $afterDefinition];
+            $afterText = $afterDefinition = false;
 
             if ($trimmed !== '' && !$inCodeBlock && $literalEnd === null && !$inHtmlBlock && $i > $frontmatterEnd) {
                 $close = $this->containerFenceEnd($lines, $i, $itemColumns, $prevLineType === 'blank');
@@ -229,12 +293,19 @@ class MarkdownToDjot
             }
 
             // Text that may be literal (code, raw HTML, metadata) never becomes a setext heading.
+            $indentColumn = $this->column(substr($line, 0, strspn($line, " \t")), 0);
+            if ($trimmed !== '' && $indentColumn < $literalItem) {
+                $literalEnd = null;
+                $literalItem = 0;
+            }
             $isLiteral = $i <= $frontmatterEnd || $literalEnd !== null;
             if ($literalEnd !== null) {
                 $literalEnd = preg_match($literalEnd, $line) === 1 ? null : $literalEnd;
             } elseif (!$isLiteral && !$inHtmlBlock) {
                 $literalEnd = $this->literalBlockEnd($line, $inList);
                 $isLiteral = $literalEnd !== null;
+                $isHtmlLiteral = $isLiteral && $trimmed[0] === '<';
+                $literalItem = $isHtmlLiteral && $inList && $indentColumn >= $outerItemColumn ? $outerItemColumn : 0;
                 if ($literalEnd !== null && str_contains($line, '<') && preg_match($literalEnd, $line) === 1) {
                     $literalEnd = null;
                 }
@@ -292,7 +363,10 @@ class MarkdownToDjot
             $isBlank = $trimmed === '';
             $isHeading = (bool)preg_match('/^#{1,6}\s/', $trimmed);
             $currentIndent = strlen($line) - strlen(ltrim($line));
-            $isList = (bool)preg_match('/^[-*+]\s|^\d+\.\s/', $trimmed);
+            // Only the number 1 interrupts a paragraph.
+            $this->numberIsText = $prevLineType === 'text' && $inParagraph && !$inList && !$inHtmlBlock && !$isLiteral
+                && !$afterReferenceDefinition && ($trimmed[0] ?? '') <= '9' && preg_match('/^(?!0*1[.)])\d{1,9}[.)]\s/', $trimmed) === 1;
+            $isList = !$this->numberIsText && preg_match('/^[-*+]\s|^\d+\.\s/', $trimmed) === 1;
             $isBlockquote = str_starts_with($trimmed, '>');
             $isNestedContent = $currentIndent > $prevIndent && $prevLineType === 'list';
 
@@ -303,13 +377,17 @@ class MarkdownToDjot
                 $inParagraph = false;
                 $inHtmlBlock = false;
                 $containerHtmlBlock = false;
+                $containerLiteralEnd = $literalDepth > 0 ? null : $containerLiteralEnd;
 
                 continue;
             }
 
             $wasInList = $inList;
-            $lineColumn = $this->column(substr($line, 0, strspn($line, " \t")), 0);
-            if (preg_match('/^(?:[-+*]|\d{1,9}[.)])(?:\s|$)/', $trimmed) === 1 && preg_match(self::THEMATIC_BREAK, $line) !== 1) {
+            $lineColumn = $indentColumn;
+            if (
+                !$this->numberIsText && preg_match('/^(?:[-+*]|\d{1,9}[.)])(?:\s|$)/', $trimmed) === 1
+                && preg_match(self::THEMATIC_BREAK, $line) !== 1
+            ) {
                 if (
                     (!$inList || $lineColumn < $outerItemColumn)
                     && preg_match('/^\s*(?:[-+*]|\d{1,9}[.)])( *)/', $line, $marker) === 1
@@ -352,6 +430,13 @@ class MarkdownToDjot
 
             // Raw HTML behind container markers stays as it is, see literalBlockEnd().
             $isContainerLine = $inList || $isBlockquote;
+            // Only an HTML block needs the depth.
+            $quoteDepth = $isContainerLine && ($literalDepth > 0 || str_contains($line, '<'))
+                && preg_match('/^(?:\s*(?:>|[-+*](?=\s)|\d{1,9}[.)](?=\s)))+/', $line, $quotes) === 1 ? substr_count($quotes[0], '>') : 0;
+            if ($quoteDepth < $literalDepth || $lineColumn < $literalColumn) {
+                $containerLiteralEnd = null;
+                $containerHtmlBlock = false;
+            }
             if ($containerLiteralEnd !== null) {
                 $containerLiteralEnd = preg_match($containerLiteralEnd, $line) === 1 ? null : $containerLiteralEnd;
                 $isContainerLiteral = true;
@@ -366,6 +451,13 @@ class MarkdownToDjot
                     $containerLiteralEnd = null;
                 }
                 $containerHtmlBlock = $stripped !== '' && $this->startsHtmlBlock($stripped);
+                $literalDepth = $quoteDepth;
+                $hasMarker = preg_match('/^\s*(?:[-+*]|\d{1,9}[.)])\s/', $line) === 1;
+                $literalColumn = match (true) {
+                    $hasMarker => strcspn(substr($line, 0, strlen($line) - strlen($stripped)), '>'),
+                    $inList => min($lineColumn, $itemColumns === [] ? $outerItemColumn : end($itemColumns)),
+                    default => 0,
+                };
                 $isContainerLiteral = $containerLiteralEnd !== null || $containerHtmlBlock;
             }
 
@@ -431,11 +523,20 @@ class MarkdownToDjot
 
             // A complete link reference definition without a title leaves no paragraph text. A title on the
             // next line would belong to it.
-            $isReferenceDefinition = !$isLiteral && !$inHtmlBlock && (!$inParagraph || $afterReferenceDefinition)
-                && preg_match('/^( {0,3}\[(?!\^)[^\]]+\]:)[ \t]*(<[^<>\s]*>|[^\s<]\S*)[ \t]*\r?$/', $line, $definition) === 1
+            $isReferenceDefinition = !$isLiteral && !($isContainerLiteral && ctype_space($line[0] ?? '')) && !$inHtmlBlock && (!$inParagraph || $afterReferenceDefinition)
+                && preg_match('/^( {0,3}\[(?!\^)[^\]]+\]:)[ \t]*(' . self::DESTINATION . ')[ \t]*\r?$/', $line, $definition) === 1
                 && ($i + 1 >= $lineCount || trim($lines[$i + 1]) === ''
                     || ($this->balancedDestination($definition[2]) && $this->validReferenceLabel($definition[1])
                         && preg_match('/^\s*["\'(]/', $lines[$i + 1]) !== 1));
+            $untitled = $isReferenceDefinition ? $this->untitledDefinition($lines, $i, $definition[1], $definition[2]) : null;
+            if ($untitled !== null) {
+                array_push($result, ...$untitled);
+                $prevLineType = trim((string)end($untitled)) === '' ? 'blank' : 'text';
+                $inParagraph = true;
+                $afterReferenceDefinition = $afterDefinition = true;
+
+                continue;
+            }
 
             // Djot has no setext headings, so write them with `#` markers.
             $underline = !$isLiteral && (!$inParagraph || $afterReferenceDefinition) && !$inList
@@ -451,6 +552,7 @@ class MarkdownToDjot
                     $result[] = '';
                 }
                 $marker = str_contains($lines[$underline], '=') ? '# ' : '## ';
+                $this->numberIsText = true;
                 for (; $i < $underline; $i++) {
                     $text = $i + 1 === $underline ? trim($lines[$i]) : ltrim($lines[$i]);
                     $result[] = $marker . $this->hardBreak($lines[$i], $this->convertLine($lines, $i, $text, false));
@@ -508,8 +610,20 @@ class MarkdownToDjot
             }
 
             // Convert inline formatting
-            $mayBeCode = $isLiteral || $inHtmlBlock || $this->mayBeIndentedCode($line);
-            $line = $this->convertLine($lines, $i, $line, $mayBeCode);
+            $itemColumn = $inList && $itemColumns !== [] && $prevLineType === 'blank' && ctype_space($line[0]) ? end($itemColumns) : null;
+            $isItemText = $itemColumn !== null && $lineColumn >= $itemColumn && $lineColumn < $itemColumn + 4 && !$isList && !$isBlockquote;
+            $mayBeCode = $isLiteral || $inHtmlBlock || (
+                $this->mayBeIndentedCode($line) && !$isItemText && !$wasDefinition && !($wasText && $this->continuesParagraph($line, $lines[$i - 1]))
+            );
+            $afterText = !$mayBeCode && !$isContainerLiteral;
+            if ($isLiteral || $inHtmlBlock || $isContainerLiteral) {
+                $isHtml = $inHtmlBlock || ($isContainerLiteral && ($isBlockquote || $lineColumn >= $outerItemColumn));
+                $definitionLine = $this->literalDefinition($lines, $i, $isLiteral ? $isHtmlLiteral && $i > $frontmatterEnd : $isHtml);
+            } else {
+                $definitionLine = $this->numberIsText ? null : $this->containerDefinition($lines, $i, $mayBeCode, $wasDefinition);
+                $afterDefinition = $definitionLine !== null;
+            }
+            $line = $definitionLine ?? $this->convertLine($lines, $i, $line, $mayBeCode);
             if (
                 $inParagraph
                 && !$inList
@@ -564,6 +678,7 @@ class MarkdownToDjot
         $output = preg_replace('/\n{3,}/', "\n\n", $output) ?? $output;
 
         $output = str_replace($emptyCodeLine, '', $output);
+        $output = $this->resolveReferences($output);
 
         return strtr($this->neutralizeRawSyntax($output), $this->rawHtml);
     }
@@ -598,7 +713,7 @@ class MarkdownToDjot
             }
         }
         $parent = $quotes === '' && $itemColumns !== [] ? end($itemColumns) : 0;
-        if ($markers !== '' && $column - $parent < 4) {
+        if ($markers !== '' && $column - $parent < 4 && preg_match(self::THEMATIC_BREAK, $line) !== 1) {
             preg_match_all('/\S+ +/', $markers, $items);
             $end = $column;
             foreach ($items[0] as $item) {
@@ -766,7 +881,8 @@ class MarkdownToDjot
      * The Djot lines for a link reference definition with a title at $start and the index of its
      * last line, or null when there is none.
      *
-     * A label defined twice stays as written: Markdown takes the first definition, Djot the last.
+     * A label that is already defined gives no lines, or the first definition in the new spelling:
+     * Markdown takes the first definition, Djot the last.
      *
      * @param array<int, string> $lines
      * @param int $start
@@ -777,12 +893,9 @@ class MarkdownToDjot
     {
         $title = '(?<title>"(?:\\\\.|[^"\\\\])*+"|\'(?:\\\\.|[^\'\\\\])*+\'|\((?:\\\\.|[^()\\\\])*+\))[ \t]*\r?$/';
         if (
-            preg_match('/^(?<indent> {0,3})(?<label>\[(?!\^)(?:\\\\.|[^\[\]\\\\])++\]:)[ \t]*(?<url><(?:\\\\[^\s]|[^<>\s\\\\])*+>|[^\s<]\S*)(?<rest>.*)$/', $lines[$start], $match) !== 1
+            preg_match('/^(?<indent> {0,3})(?<label>\[(?!\^)(?:\\\\.|[^\[\]\\\\])++\]:)[ \t]*(?<url>' . self::DESTINATION . ')(?<rest>.*)$/', $lines[$start], $match) !== 1
             || !$this->balancedDestination($match['url'])
             || !$this->validReferenceLabel($match['label'])
-            // Djot ends a label at the first `]`, escaped or not.
-            || str_contains(substr($match['label'], 1, -2), ']')
-            || !$this->isDefinedOnce(substr($match['label'], 1, -2))
         ) {
             return null;
         }
@@ -797,20 +910,169 @@ class MarkdownToDjot
         if ($found !== 1 || preg_match('/^(?: {4}| {0,3}\t)\s*\S/', $lines[$end + 1] ?? '') === 1) {
             return null;
         }
-        // Djot reads the destination of a definition literally, without angle brackets.
-        $url = $this->unescapeMarkdown($match['url'][0] === '<' ? substr($match['url'], 1, -1) : $match['url']);
-        if ($url === '' || preg_match('/[\s\x00]/', $url) === 1) {
+        $url = $this->definitionUrl($match['url']);
+        $isFirst = $this->isFirstDefinition(substr($match['label'], 1, -2), $start);
+        if ($url === null || $url === '' || $isFirst === null) {
             return null;
         }
         $newline = str_ends_with($lines[$end], "\r") ? "\r" : '';
-        $label = rtrim($this->convertLine($lines, $start, $match['indent'] . $match['label'], false));
+        $label = $this->definitionLabel($lines, $start, $match['indent'] . $match['label']);
         $attribute = $this->titleAttribute($titleMatch['title']);
+        if ($isFirst) {
+            $this->markDefined($match['label'], $label, $url, $attribute);
+        } else {
+            $alias = $this->definitionAlias($match['label'], $label);
+            if ($alias === null) {
+                return ['lines' => [], 'end' => $end];
+            }
+            [$url, $attribute] = $alias;
+        }
         $converted = [$label . ' ' . $url . $newline];
         if ($attribute !== '') {
             array_unshift($converted, $match['indent'] . $attribute . $newline);
         }
 
         return ['lines' => $converted, 'end' => $end];
+    }
+
+    /**
+     * The Djot lines for the link reference definition without a title at $index, see titledDefinition(),
+     * or null when it stays a normal line.
+     *
+     * @param array<int, string> $lines
+     * @param int $index
+     * @param string $label `[...]:` with its indentation
+     * @param string $destination
+     *
+     * @return array<string>|null
+     */
+    protected function untitledDefinition(array $lines, int $index, string $label, string $destination): ?array
+    {
+        $url = $this->definitionUrl($destination);
+        if ($url === null || !$this->balancedDestination($destination) || !$this->validReferenceLabel($label)) {
+            return null;
+        }
+        $isFirst = $this->isFirstDefinition(substr(ltrim($label), 1, -2), $index);
+        $next = $lines[$index + 1] ?? '';
+        $djot = $this->definitionLabel($lines, $index, $label);
+        $attribute = '';
+        if ($isFirst === false) {
+            $alias = $this->definitionAlias($label, $djot);
+            if ($alias === null) {
+                // Djot would read an indented line as more of a definition above.
+                return trim($next) !== '' && ctype_space($next[0]) ? [''] : [];
+            }
+            [$url, $attribute] = $alias;
+        } elseif ($isFirst) {
+            $this->markDefined($label, $djot, $url, '');
+        } else {
+            $this->addSpelling($label, $djot);
+        }
+        $eol = str_ends_with($lines[$index], "\r") ? "\r" : '';
+        $result = [rtrim($djot . ' ' . $url) . $eol];
+        if ($attribute !== '') {
+            array_unshift($result, $eol, str_repeat(' ', strspn($label, ' ')) . $attribute . $eol);
+        }
+        // Djot would read a further indented line as more of the destination.
+        if (trim($next) !== '' && strspn($next, " \t") > strspn($label, ' ')) {
+            $result[] = '';
+        }
+
+        return $result;
+    }
+
+    /**
+     * Line $index when it may be a definition without a title behind container markers or indentation, else null.
+     *
+     * @param array<int, string> $lines
+     * @param int $index
+     * @param bool $literal Whether the line may be code, so that the destination stays as written
+     * @param bool $afterDefinition Whether the previous line is a definition
+     */
+    protected function containerDefinition(array $lines, int $index, bool $literal, bool $afterDefinition): ?string
+    {
+        $markers = '(?:[\s>]|(?:[*+-]|\d{1,9}[.)])(?=\s))*+';
+        if (
+            !str_contains($lines[$index], ']:')
+            || preg_match('/^(' . $markers . ')(\[(?!\^)[^\[\]]+\]:)([ \t]*)(' . self::DESTINATION . ')([ \t]*\r?)$/', $lines[$index], $match) !== 1
+        ) {
+            return null;
+        }
+        $previous = $index > 0 ? $lines[$index - 1] : '';
+        $startsParagraph = $afterDefinition
+            || preg_match('/[-+*.)]/', $match[1]) === 1
+            || preg_match('/^' . $markers . '$/', $previous) === 1
+            || (str_contains($match[1], '>') && !str_starts_with(ltrim($previous), '>'));
+        // The next line may hold the title.
+        if (preg_match('/^' . $markers . '["\'(]/', $lines[$index + 1] ?? '') === 1) {
+            return null;
+        }
+        $url = $startsParagraph && $this->balancedDestination($match[4])
+            ? ($literal ? $match[4] : $this->definitionUrl($match[4]))
+            : null;
+        if ($url === null || $url === '') {
+            return null;
+        }
+        $label = $this->definitionLabel($lines, $index, $match[1] . $match[2]);
+        $djot = substr($label, (int)strpos($label, '['));
+        if ($literal) {
+            $this->addSpelling($match[2], $djot);
+
+            return $label . $match[3] . $url . $match[5];
+        }
+        if ($this->isFirstDefinition(substr($match[2], 1, -2), $index) === false) {
+            $alias = $this->definitionAlias($match[2], $djot);
+            if ($alias === null) {
+                // `- - -` alone would be a thematic break.
+                return rtrim($match[1]) . (preg_match(self::THEMATIC_BREAK, $match[1]) === 1 ? ' {}' : '') . $match[5];
+            }
+            $url = $alias[0];
+        }
+        $this->addSpelling($match[2], $djot);
+
+        return $label . ($match[3] === '' ? ' ' : $match[3]) . $url . $match[5];
+    }
+
+    /**
+     * Line $index of a code or HTML block when it looks like a definition, else null. Code stays as it is.
+     * HTML is text for the Djot parser, so there the bracket is escaped.
+     *
+     * @param array<int, string> $lines
+     * @param int $index
+     * @param bool $isHtml
+     */
+    protected function literalDefinition(array $lines, int $index, bool $isHtml): ?string
+    {
+        $line = $lines[$index];
+        if (preg_match('/^((?:[\s>]|(?:[*+-]|\d{1,9}[.)])(?=\s))*+)\[(?!\^)[^\[\]]+\]:[ \t]*' . self::DESTINATION . '\s*$/', $line, $match) !== 1) {
+            return null;
+        }
+
+        return $isHtml ? $match[1] . '\\' . substr($this->convertLine($lines, $index, $line, true), strlen($match[1])) : $line;
+    }
+
+    /**
+     * @param array<int, string> $lines
+     * @param int $index
+     * @param string $label `[...]:` with what precedes it on the line
+     */
+    protected function definitionLabel(array $lines, int $index, string $label): string
+    {
+        return rtrim($this->convertLine($lines, $index, $label, false));
+    }
+
+    /**
+     * The destination of a definition as Djot reads it: literally and without angle brackets. Null when
+     * Djot cannot hold it.
+     */
+    protected function definitionUrl(string $destination): ?string
+    {
+        if ($destination[0] === '<') {
+            $destination = str_replace([' ', "\t"], ['%20', '%09'], substr($destination, 1, -1));
+        }
+        $url = $this->unescapeMarkdown($destination);
+
+        return preg_match('/[\s\x00]/', $url) === 1 ? null : $url;
     }
 
     /**
@@ -1125,7 +1387,7 @@ class MarkdownToDjot
 
         return trim($line) === ''
             || ($line !== $lines[$index] && $previous === $lines[$index - 1])
-            || preg_match('/^\s*(?:[-+*]|\d{1,9}[.)])(?:\s|$)/', $line) === 1
+            || (!$this->numberIsText && preg_match('/^\s*(?:[-+*]|\d{1,9}[.)])(?:\s|$)/', $line) === 1)
             || preg_match('/^\s*(?:#{1,6}\s|\[[^\]]+\]:\s*\S+\s*$)/', $previous) === 1
             || $this->interruptsParagraph($line);
     }
@@ -1295,6 +1557,18 @@ class MarkdownToDjot
             ) ?? $line;
         }
 
+        // A defined Markdown shortcut reference must stay a reference. Bare
+        // `[label]` is a Djot span, so give the link its collapsed suffix.
+        $collapse = function (array $match) use (&$source): string {
+            $label = $this->restore($match[1], $source);
+
+            return isset($this->referenceLabels[$this->definitionKeys($label)[0]])
+                ? substr($match[0], 0, strlen($match[1]) + (int)strpos($match[0], '[') + 2) . '[' . $this->referenceMark($label, true, $source) . ']'
+                : $match[0];
+        };
+        $line = preg_replace_callback('/(?<![!\]])\[([^\]\n]+)\](?:\[\]|(?![\[(:]))/', $collapse, $line) ?? $line;
+        $line = preg_replace_callback('/!\[([^\]\n]+)\](?:\[\]|(?![\[(:]))/', $collapse, $line) ?? $line;
+
         // Markdown character references represent characters, not authored
         // ampersand text. Decode them before emitting Djot source.
         $isTableRow = str_contains($line, '|') && preg_match('/^ {0,3}\[[^\]]+\]:/', $line) !== 1;
@@ -1304,27 +1578,6 @@ class MarkdownToDjot
                 $text = html_entity_decode($match[0], ENT_QUOTES | ENT_HTML5, 'UTF-8');
 
                 return $isTableRow && $text === '|' ? '\\|' : $this->escapeDecodedEntity($text);
-            },
-            $line,
-        ) ?? $line;
-
-        // A defined Markdown shortcut reference must stay a reference. Bare
-        // `[label]` is a Djot span, so give the link its collapsed suffix.
-        $line = preg_replace_callback(
-            '/(?<![!\]])\[([^\]\n]+)\](?![\[(:])/',
-            function (array $match) use ($source): string {
-                return isset($this->referenceLabels[$this->normalizeReferenceLabel($this->restore($match[1], $source))])
-                    ? $match[0] . '[]'
-                    : $match[0];
-            },
-            $line,
-        ) ?? $line;
-        $line = preg_replace_callback(
-            '/!\[([^\]\n]+)\](?![\[(:])/',
-            function (array $match) use ($source): string {
-                return isset($this->referenceLabels[$this->normalizeReferenceLabel($this->restore($match[1], $source))])
-                    ? $match[0] . '[]'
-                    : $match[0];
             },
             $line,
         ) ?? $line;
@@ -1515,7 +1768,7 @@ class MarkdownToDjot
     protected function convertLine(array $lines, int $index, string $text, bool $literal): string
     {
         $this->inlineLine = $index;
-        $this->inlineLiteral = $literal || preg_match('/^ {0,3}\[(?!\^)[^\]]+\]:/', $text) === 1;
+        $this->inlineLiteral = $literal || preg_match(self::DEFINITION_LINE, $text) === 1;
         if (!isset($this->codeParagraphs[$index]) && str_contains($text, '`')) {
             $this->collectCodeRuns($lines, $index);
         }
@@ -1528,7 +1781,37 @@ class MarkdownToDjot
         $this->openBrackets = $this->bracketsAfterLine;
         $this->bracketLine = $index;
 
+        // Moving a link title out of the parentheses can leave one word after the label, a Djot definition.
+        $definition = '/^((?:[\s>]|(?:[*+-]|\d{1,9}[.)])(?=\s))*+)(?=\[(?!\^)[^\]]+\]:[ \t]+\S+\s*$)/';
+        if (str_contains($converted, ']:') && preg_match($definition, $converted, $match) === 1 && preg_match($definition, $text) !== 1) {
+            return $match[1] . '\\' . substr($converted, strlen($match[1]));
+        }
+
         return $converted;
+    }
+
+    /**
+     * Whether $line, at the same quote depth as $previous and without a list marker, continues a
+     * paragraph that $previous ends in.
+     */
+    protected function continuesParagraph(string $line, string $previous): bool
+    {
+        $quotes = '/^(?: {0,3}>)+/';
+        $prefix = preg_match($quotes, $line, $match) === 1 ? $match[0] : '';
+        $before = preg_match($quotes, $previous, $match) === 1 ? $match[0] : '';
+        if (
+            substr_count($prefix, '>') !== substr_count($before, '>')
+            || preg_match('/\G\s*(?:>|(?:[-+*]|\d{1,9}[.)])(?:\s|$))/', $line, $match, 0, strlen($prefix)) === 1
+        ) {
+            return false;
+        }
+        $text = (string)preg_replace('/^(?:[ \t]*(?:>|[-+*](?=\s)|\d{1,9}[.)](?=\s)))*+[ \t]*/', '', $previous);
+
+        return trim($text) !== ''
+            && preg_match(self::THEMATIC_BREAK, $previous) !== 1
+            && preg_match('/^(?:[-+*]|\d{1,9}[.)])\s*$|^\[[^\]]+\]:/', $text) !== 1
+            && !$this->startsHtmlBlock($text)
+            && !$this->interruptsParagraph($text);
     }
 
     /**
@@ -1567,6 +1850,8 @@ class MarkdownToDjot
             $end--;
         }
         $isTable = false;
+        $quotes = '/^(?: {0,3}>)+/';
+        $depth = $index > 0 && preg_match($quotes, $lines[$index - 1], $match) === 1 ? substr_count($match[0], '>') : 0;
         while ($end < $lineCount && trim($lines[$end]) !== '') {
             $isTable = $isTable || preg_match('/^(?=[^|]*\|)(?=[^-]*-)[\s>|:-]+$/', $lines[$end]) === 1;
             $end++;
@@ -1574,12 +1859,18 @@ class MarkdownToDjot
         $isHeading = false;
         for ($i = $index; $i < $end; $i++) {
             $afterHeading = $isHeading;
-            $isHeading = preg_match('/^\s*#{1,6}\s/', $lines[$i]) === 1;
+            $quote = preg_match($quotes, $lines[$i], $match) === 1 ? $match[0] : '';
+            $text = substr($lines[$i], strlen($quote));
+            $outerDepth = $depth;
+            $depth = substr_count($quote, '>');
+            // An empty quote line ends the paragraph like a heading does.
+            $isHeading = trim($text) === '' || preg_match('/^\s*#{1,6}\s/', $text) === 1;
             if (
                 $isHeading
                 || $afterHeading
+                || $depth > $outerDepth
                 || ($isTable && str_contains($lines[$i], '|'))
-                || preg_match('/^\s*(?:>|[-+*](?:\s|$)|\d{1,9}[.)](?:\s|$)|`{3}|~{3}|[-=_* \t]+$|<|\[[^\]]+\]:)/', $lines[$i]) === 1
+                || preg_match('/^\s*(?:>|[-+*](?:\s|$)|\d{1,9}[.)](?:\s|$)|`{3}|~{3}|[-=_* \t]+$|<|\[[^\]]+\]:)/', $text) === 1
             ) {
                 $paragraph++;
             }
@@ -1667,10 +1958,10 @@ class MarkdownToDjot
         $openBrackets = $cellBrackets = $this->openBrackets;
 
         $linkEnd = '\]\[[^\]]*\]|\]\((?:<[^<>]*>|[^\s()<>]*)(?:[ \t]+(?<title>"(?:\\\\.|[^"\\\\])*"|\'(?:\\\\.|[^\'\\\\])*\'))?[ \t]*\)';
-        $isTableRow = preg_match('/^[\s>*+-]*\|/', $line) === 1;
-        // An attribute at the end would turn `[a]: [x](/u "t")` into a definition and `::: [x](/u "t")` into a div.
-        $keepTitle = $this->inlineLiteral
-            || preg_match('/^(?:[\s>*+-]|\d{1,9}[.)])*(?::{3}|\[(?!\^)[^\]]+\]:)/', $line) === 1;
+        // Without a pipe at the end, the line is no table row in Djot.
+        $isTableRow = preg_match('/^[\s>*+-]*\|/', $line) === 1 && str_ends_with(rtrim($line), '|');
+        // An attribute at the end would turn `::: [x](/u "t")` into a div.
+        $keepTitle = $this->inlineLiteral || preg_match('/^(?:[\s>*+-]|\d{1,9}[.)])*+:{3}/', $line) === 1;
         while (preg_match('/\\\\[!-\/:-@\[-`{-~]|`+|' . $linkEnd . '/', $line, $match, PREG_OFFSET_CAPTURE, $offset) === 1) {
             [$token, $at] = $match[0];
             $text = substr($line, $offset, $at - $offset);
@@ -1682,8 +1973,24 @@ class MarkdownToDjot
                 // A reference label, destination or title is literal: no code span, no emphasis.
                 // A pipe between the brackets and `)` ends the table cell, so there is no link.
                 $isSplit = $isTableRow && ($cellBrackets === 0 || preg_match('/(?<!\\\\)\|/', $token) === 1);
-                $literal = $token[1] === '(' && !$isSplit ? strpbrk($token, '`*_~=$"\'') !== false : str_contains($token, '`');
-                if ($openBrackets === 0 || !$literal) {
+                $literal = $token[1] === '(' && !$isSplit ? strpbrk($token, '`*_~=$"\'[') !== false : str_contains($token, '`');
+                // A label without a definition may be the text of the next link, `[a][b](/u)`.
+                $mark = $token[1] === '[' && $openBrackets > 0 && !$isSplit
+                    && isset($this->firstDefinitions[$this->definitionKeys(substr($token, 2, -1))[0]])
+                    && preg_match('/(?<!!)\[\^[^\[\]]*$/', $text) !== 1
+                    ? $this->referenceMark(substr($token, 2, -1), false, $source)
+                    : '';
+                if ($token === '][]' && $openBrackets > 0) {
+                    $offset = $at + 3;
+                    $result .= $token;
+                } elseif ($mark !== '' && !$literal) {
+                    $offset = $at + strlen($token);
+                    $result .= '][' . $mark . preg_replace_callback(
+                        '/\\\\[!-\/:-@\[-`{-~]/',
+                        fn (array $escape): string => $protect('PROTECTED', $escape[0], $escape[0]),
+                        substr($token, 2),
+                    );
+                } elseif ($openBrackets === 0 || !$literal) {
                     $result .= ']';
                     $offset = $at + 1;
                 } elseif ($token[1] === '(') {
@@ -1692,7 +1999,7 @@ class MarkdownToDjot
                     $title = $token[2] === '<' || $keepTitle || $isSplit || $this->mayFollowStrayRun() ? null : $match['title'] ?? null;
                     $target = $title === null ? substr($token, 0, -1) : rtrim(substr($token, 0, $title[1] - $at));
                     $result .= preg_replace_callback(
-                        $isSplit ? '/`+/' : '/\\\\[!-\/:-@\[-`{-~]|[`*_~=$]+/',
+                        $isSplit ? '/`+/' : '/\\\\[!-\/:-@\[-`{-~]|[`*_~=$\[]+/',
                         fn (array $run): string => $protect('PROTECTED', $run[0], $run[0]),
                         $target,
                     );
@@ -1702,7 +2009,7 @@ class MarkdownToDjot
                         : $protect('PROTECTED', ')' . $this->titleAttribute($title[0]), substr($token, strlen($target)));
                 } else {
                     $offset = $at + strlen($token);
-                    $result .= substr($token, 0, 2) . $protect('PROTECTED', substr($token, 2, -1), substr($token, 2, -1)) . substr($token, -1);
+                    $result .= substr($token, 0, 2) . $mark . $protect('PROTECTED', substr($token, 2, -1), substr($token, 2, -1)) . substr($token, -1);
                 }
                 $openBrackets = max(0, $openBrackets - 1);
                 $cellBrackets = max(0, $cellBrackets - 1);
@@ -1734,6 +2041,7 @@ class MarkdownToDjot
             $later = $this->closingLine($length);
             if ($this->inlineLiteral || $later === false) {
                 $this->strayRun = true;
+                $this->unclearRuns[$length] = true;
                 $result .= $token;
 
                 continue;
@@ -1867,13 +2175,106 @@ class MarkdownToDjot
 
     protected function normalizeReferenceLabel(string $label): string
     {
-        return strtolower(trim((string)preg_replace('/\s+/', ' ', $label)));
+        return trim((string)preg_replace('/\s+/', ' ', $label));
+    }
+
+    /**
+     * Placeholder before the label of a reference, or in the empty brackets of a collapsed one, for
+     * resolveReferences(). It is dropped where the Markdown source is restored.
+     *
+     * @param string $label
+     * @param bool $collapsed
+     * @param array<string, string> $source
+     */
+    protected function referenceMark(string $label, bool $collapsed, array &$source): string
+    {
+        if ($this->inlineLiteral) {
+            return '';
+        }
+        [$key, $djot] = $this->definitionKeys($label);
+        $mark = "\x00REF" . count($this->references) . "\x00";
+        // Djot drops these characters from the text of a collapsed reference to look it up.
+        $this->references[] = [$key, $collapsed ? $this->normalizeReferenceLabel(preg_replace('/[_*~^+={}`\[\]]/', '', $djot) ?? $djot) : null];
+        $source[$mark] = '';
+
+        return $mark;
+    }
+
+    /**
+     * Write each reference with the label its definition has in Djot, which compares labels exactly.
+     */
+    protected function resolveReferences(string $djot): string
+    {
+        if ($this->references === []) {
+            return $djot;
+        }
+
+        return preg_replace_callback(
+            '/\x00REF(\d+)\x00([^\]\x00]*)/',
+            function (array $match): string {
+                [$key, $lookup] = $this->references[(int)$match[1]] ?? ['', null];
+                $label = $this->normalizeReferenceLabel($lookup ?? $match[2]);
+                $spellings = $this->labelSpellings[$key] ?? [];
+                $defined = $this->definedLabels[$key][0] ?? (isset($spellings[$label]) ? $label : array_key_first($spellings));
+
+                return $defined === null || (string)$defined === $label ? $match[2] : (string)$defined;
+            },
+            $djot,
+        ) ?? $djot;
+    }
+
+    /**
+     * @param string $label `[...]:` as written in Markdown
+     * @param string $djot `[...]:` as written in Djot
+     * @param string $url
+     * @param string $attribute
+     */
+    protected function markDefined(string $label, string $djot, string $url, string $attribute): void
+    {
+        $key = $this->definitionKeys(substr(ltrim($label), 1, -2))[0];
+        $this->definedLabels[$key] = [$this->normalizeReferenceLabel(substr(ltrim($djot), 1, -2)), $url, $attribute];
+        $this->addSpelling($label, $djot);
+    }
+
+    /**
+     * Destination and title attribute of the definition Markdown uses for a label that is defined again.
+     * Null when Djot already knows this spelling; a new one is kept for references that could not be rewritten.
+     *
+     * @param string $label `[...]:` as written in Markdown
+     * @param string $djot `[...]:` as written in Djot
+     *
+     * @return array{string, string}|null
+     */
+    protected function definitionAlias(string $label, string $djot): ?array
+    {
+        $key = $this->definitionKeys(substr(ltrim($label), 1, -2))[0];
+        $spelling = $this->normalizeReferenceLabel(substr(ltrim($djot), 1, -2));
+        if (
+            !isset($this->definedLabels[$key]) || isset($this->labelSpellings[$key][$spelling])
+            // Another Markdown label reads the same in Djot.
+            || !isset($this->djotLabels[$this->definitionKeys(substr(ltrim($label), 1, -2))[1]])
+        ) {
+            return null;
+        }
+        $this->addSpelling($label, $djot);
+
+        return [$this->definedLabels[$key][1], $this->definedLabels[$key][2]];
+    }
+
+    /**
+     * @param string $label `[...]:` as written in Markdown
+     * @param string $djot `[...]:` as written in Djot
+     */
+    protected function addSpelling(string $label, string $djot): void
+    {
+        $key = $this->definitionKeys(substr(ltrim($label), 1, -2))[0];
+        $this->labelSpellings[$key][$this->normalizeReferenceLabel(substr(ltrim($djot), 1, -2))] = true;
     }
 
     protected function collectReferenceLabels(string $markdown): void
     {
         $this->referenceLabels = [];
-        $this->countDefinitions($markdown);
+        $this->collectDefinitions($markdown);
         $fence = null;
         foreach (explode("\n", $markdown) as $line) {
             if (preg_match('/^[ ]{0,3}(`{3,}|~{3,})/', $line, $match) === 1) {
@@ -1888,22 +2289,22 @@ class MarkdownToDjot
             }
             // `[^label]:` defines a footnote, and its references take no `[]`.
             if ($fence === null && preg_match('/^[ ]{0,3}\[(?!\^[^\s\]]+\]:)([^\]]+)\]:/', $line, $match) === 1) {
-                $this->referenceLabels[$this->normalizeReferenceLabel($match[1])] = true;
+                $this->referenceLabels[$this->definitionKeys($match[1])[0]] = true;
             }
         }
     }
 
     /**
-     * Fill $definitionCounts. Only lines in a closed top-level fence are surely no definitions, and
-     * after an indented fence line, which may sit in a list item, no fence is sure.
+     * Fill $firstDefinitions and $djotLabels. Only lines in a closed top-level fence are surely no
+     * definitions, and after an indented fence line, which may sit in a list item, no fence is sure.
      */
-    protected function countDefinitions(string $markdown): void
+    protected function collectDefinitions(string $markdown): void
     {
         $fence = null;
         $isSure = true;
         $fenced = [];
-        $keys = [];
-        foreach (explode("\n", $markdown) as $line) {
+        $labels = [];
+        foreach (explode("\n", $markdown) as $index => $line) {
             if ($fence === null && preg_match('/^( {0,3})(`{3,}(?=[^`]*$)|~{3,})/', $line, $match) === 1) {
                 $isSure = $isSure && $match[1] === '';
                 $fence = $isSure ? $match[2] : null;
@@ -1914,33 +2315,44 @@ class MarkdownToDjot
                 $fence = null;
                 $fenced = [];
             } elseif (preg_match('/^(?:[\s>*+-]|\d{1,9}[.)])*+\[((?:\\\\.|[^\]\\\\])++)\]:/', $line, $match) === 1) {
-                foreach ($this->definitionKeys($match[1]) as $key) {
-                    if ($fence === null) {
-                        $keys[] = $key;
-                    } else {
-                        $fenced[] = $key;
-                    }
+                if ($fence === null) {
+                    $labels[$index] = $match[1];
+                } else {
+                    $fenced[$index] = $match[1];
                 }
             }
         }
-        $this->definitionCounts = array_count_values([...$keys, ...$fenced]);
+        $this->firstDefinitions = [];
+        $this->djotLabels = [];
+        foreach ($labels + $fenced as $index => $label) {
+            [$key, $djot] = $this->definitionKeys($label);
+            $this->firstDefinitions[$key] ??= $index;
+            $isShared = array_key_exists($djot, $this->djotLabels) && $this->djotLabels[$djot] !== $key;
+            $this->djotLabels[$djot] = $isShared ? null : $key;
+        }
     }
 
-    protected function isDefinedOnce(string $label): bool
+    /**
+     * Whether the definition of $label on line $index is the one Markdown uses, false when an earlier
+     * one is, null when that is unclear or Djot reads the label differently.
+     */
+    protected function isFirstDefinition(string $label, int $index): ?bool
     {
-        foreach ($this->definitionKeys($label) as $key) {
-            if (($this->definitionCounts[$key] ?? 0) !== 1) {
-                return false;
-            }
+        [$key, $djot] = $this->definitionKeys($label);
+        if (isset($this->definedLabels[$key])) {
+            return false;
         }
 
-        return true;
+        // Djot ends a label at the first `]`, escaped or not.
+        return !str_contains($label, ']') && ($this->firstDefinitions[$key] ?? -1) === $index && ($this->djotLabels[$djot] ?? null) === $key
+            ? true
+            : null;
     }
 
     /**
      * The label as Markdown compares it and as it reads in Djot, where character references are decoded.
      *
-     * @return array<string>
+     * @return array{string, string}
      */
     protected function definitionKeys(string $label): array
     {
@@ -1953,12 +2365,11 @@ class MarkdownToDjot
         ) ?? $label;
 
         $source = $this->normalizeReferenceLabel($label);
-        // Djot compares labels with their case.
-        $decoded = trim((string)preg_replace('/\s+/', ' ', $decoded));
 
+        // Djot compares labels with their case.
         return [
-            'm ' . (function_exists('mb_convert_case') ? mb_convert_case($source, MB_CASE_FOLD, 'UTF-8') : $source),
-            'd ' . $decoded,
+            'm ' . (function_exists('mb_convert_case') ? mb_convert_case($source, MB_CASE_FOLD, 'UTF-8') : strtolower($source)),
+            $this->normalizeReferenceLabel($decoded),
         ];
     }
 
