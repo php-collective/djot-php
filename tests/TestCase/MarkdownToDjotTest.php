@@ -875,7 +875,7 @@ DJOT;
             'fence after a long gap is indented code' => ["-      ~~~\n\n~~~\n-  [x] code\n~~~", "-      ~~~\n\n~~~\n-  [x] code\n~~~"],
             'fence in a quote in an item' => ["- > ~~~\n-  [x] a", "- > ~~~\n-  [x] a"],
             'indented closer of a column-0 fence is left alone' => ["~~~\ncode\n  ~~~\n\n-  [x] done", "~~~\ncode\n  ~~~\n\n-  [x] done"],
-            'column-0 fence closed by a shorter run' => ["````\ncode\n```\n-  [x] code", "````\ncode\n```\n\n-  [x] code"],
+            'column-0 fence not closed by a shorter run' => ["````\ncode\n```\n-  [x] code", "````\ncode\n```\n-  [x] code"],
             'inline code span is no fence' => ["```a```\n```\n-  [x] code\n```", "```a```\n```\n\n-  [x] code\n\n```"],
             'quote line in a list fence' => ["- ~~~\n>   text\n\n  ~~~\n  -  [x] literal\n  ~~~", "- ~~~\n\n>   text\n\n  ~~~\n  -  [x] literal\n  ~~~"],
             'fence-looking line in an HTML block' => ["<div>\n```\n\n```\n-  [x] code", "<div>\n\n```\n\n```\n\n-  [x] code"],
@@ -961,9 +961,9 @@ DJOT;
             'directly after an ATX heading' => ["# One\nTwo\n===\n# Three\n", "# One\n\n# Two\n\n# Three\n"],
             'after a thematic break' => ["***\nHeading\n===\n", "***\n\n# Heading\n"],
             'after a closed code fence' => ["```\na\n```\nHeading\n===\n", "```\na\n```\n\n# Heading\n"],
-            'after indented code' => ["    code\nHeading\n===\n", "    code\n\n# Heading\n"],
+            'after indented code' => ["    code\nHeading\n===\n", "```\ncode\n```\n\n# Heading\n"],
             'after an indented code fence' => ["  ~~~\na\n  ~~~\nHeading\n===\n", "  ~~~\na\n  ~~~\n\n# Heading\n"],
-            'after indented code that looks like a fence' => ["    ~~~\n\nHeading\n===\n", "    ~~~\n\n# Heading\n"],
+            'after indented code that looks like a fence' => ["    ~~~\n\nHeading\n===\n", "```\n~~~\n```\n\n# Heading\n"],
             'after an HTML block that holds a fence' => [
                 "<div>\n  ~~~\n</div>\n\nHeading\n---\n",
                 "<div>\n  ~~~\n</div>\n\n## Heading\n",
@@ -1009,7 +1009,7 @@ DJOT;
             'one space' => ["a \nb\n", "a \nb\n"],
             'escaped backslash before the spaces' => ["a\\  \nb\n", "a\\  \nb\n"],
             'inside a code span' => ["`a  \nb`\n", "`a  \nb`\n"],
-            'indented code' => ["    a  \n    b\n", "    a  \n    b\n"],
+            'indented code' => ["    a  \n    b\n", "```\na  \nb\n```\n"],
             'table row' => ["a | b  \nc | d\n", "a | b  \nc | d\n"],
             'CRLF line endings' => ["a  \r\nb\r\n", "a\\\r\nb\r\n"],
             'spaces from character references' => ["a&#32;&#32;\nb\n", "a  \nb\n"],
@@ -1034,9 +1034,7 @@ DJOT;
             'thematic break after a blank line' => ["Text\n\n---\n\nMore\n"],
             'underline without text' => ["===\n\nText\n"],
             'fenced code' => ["```\nHeading\n===\n```\n"],
-            'indented code' => ["    Heading\n---\n"],
             'list item' => ["- a\n---\n"],
-            'paragraph in a list item' => ["- a\n\n  Heading\n  ---\n"],
             'block quote' => ["> a\n---\n"],
             'table' => ["| a | b |\n|---|---|\n| c | d |\n---\n"],
             'spaced underline' => ["Text\n= =\n"],
@@ -1049,7 +1047,6 @@ DJOT;
             'code fence in a block quote' => ["> ~~~\n\nkey\n---\n"],
             'pre element with a blank line' => ["<pre>\n\nkey\n---\n</pre>\n"],
             'HTML comment with a blank line' => ["<!--\n\nkey\n---\n-->\n"],
-            'list item with a parenthesis marker' => ["1) a\n\n   Heading\n   ---\n"],
             'metadata block with a format' => ["---yaml\ntitle: One\n---\n"],
             'metadata block with a blank line' => ["---\n\ntitle: One\n---\n"],
             'metadata block with a longer dash run' => ["---\na: \"One\n----\ntwo\"\n---\n"],
@@ -1125,7 +1122,7 @@ DJOT;
             'run closed on a later line' => ["a `*x*\n*y*` *z*", "a `*x*\n*y*` _z_"],
             'run closed in another block' => ["a ` *b*\n- c ` d", "a ` _b_\n\n- c ` d"],
             'unclosed run in a fence in an item' => ["- a\n\n  ~~~\n  b ` c\n  ~~~", "- a\n\n  ~~~\n  b ` c\n  ~~~"],
-            'unclosed run in indented code' => ["a\n\n    b ` c", "a\n\n    b ` c"],
+            'unclosed run in indented code' => ["a\n\n    b ` c", "a\n\n```\nb ` c\n```"],
             'padded span' => ['a `` x `` b', 'a ``x`` b'],
             'padding next to a backtick' => ['`` `a` ``', '`` `a` ``'],
             'span of spaces' => ['a `  ` b', 'a `  ` b'],
@@ -1267,7 +1264,7 @@ DJOT;
     {
         $markdown = "- ~~~\n  x\n  ~~~\n\n  A\n  ===";
 
-        $this->assertSame($markdown, $this->converter->convert($markdown));
+        $this->assertSame("- ~~~\n  x\n  ~~~\n\n  # A", $this->converter->convert($markdown));
     }
 
     #[DataProvider('notAFenceProvider')]
@@ -1307,7 +1304,7 @@ DJOT;
     {
         $markdown = "- ~~~\n  x\n  ~~~\n\n  > quote\n\n  Title\n  ===";
 
-        $this->assertSame($markdown, $this->converter->convert($markdown));
+        $this->assertSame("- ~~~\n  x\n  ~~~\n\n  > quote\n\n  # Title", $this->converter->convert($markdown));
     }
 
     public function testHeadingBelowAFencedItemEndsTheList(): void
@@ -1330,5 +1327,75 @@ DJOT;
 
         $this->assertSame("First\\\n#42 is fixed", trim($converter->convert("First  \n#42 is fixed\n")));
         $this->assertSame("First\\\n:smile: x", trim($converter->convert("First  \n:smile: x\n")));
+    }
+
+    #[DataProvider('rareBlockProvider')]
+    public function testRareBlocksKeepTheirMarkdownStructure(string $markdown, string $djot): void
+    {
+        $this->assertSame($djot, $this->converter->convert($markdown));
+    }
+
+    /**
+     * @return array<string, array{string, string}>
+     */
+    public static function rareBlockProvider(): array
+    {
+        return [
+            'setext heading after a reference definition' => ["[r]: /u\nTitle\n---\n", "[r]: /u\n\n## Title\n"],
+            'setext heading after reference definitions with titles' => [
+                "[a]: /a 'A'\n[b]: <b> (B)\nTitle\n===\n",
+                "[a]: /a 'A'\n[b]: <b> (B)\n\n# Title\n",
+            ],
+            'setext heading after a list, indented less than the item' => ["- item\n\n Title\n ---\n", "- item\n\n## Title\n"],
+            'setext heading after a fence with an indented closer' => ["~~~\ncode\n  ~~~\n\nTitle\n===\n", "~~~\ncode\n  ~~~\n\n# Title\n"],
+            'indented code after a heading' => ["# Heading\n\t# comment\n", "# Heading\n\n```\n# comment\n```\n"],
+            'indented code with a blank line and a backtick fence' => [
+                "Text\n\n    a\n\n      ```\n\t b\nAfter\n",
+                "Text\n\n````\na\n\n  ```\n b\n````\n\nAfter\n",
+            ],
+            'indented code with CRLF line ends' => ["    a\r\n", "```\r\na\r\n```\r\n"],
+            'indented footnote text stays' => ["[^a]: note\n\n    more\n", "[^a]: note\n\n    more\n"],
+            'fence under the text of a list item' => [
+                "- item\n  ~~~\n  `x`{=tex}\n  ~~~\n",
+                "- item\n\n  ~~~\n  `x`{=tex}\n  ~~~\n",
+            ],
+            'setext heading in a block quote' => ["> Title\n> ===\n> text\n", "> # Title\n>\n> text\n"],
+            'setext heading in a nested block quote' => ["> > a\n> > b\n> > ---\n> after\n", "> > ## a\n> > ## b\n>\n> after\n"],
+            'setext heading in a block quote before a paragraph' => ["> Title\n> ---\nafter\n", "> ## Title\n\nafter\n"],
+            'setext heading on a list marker line' => ["- Title\n  ===\n", "- # Title\n"],
+            'setext heading on a list marker line after a paragraph' => ["Text\n- Title\n  ---\n", "Text\n\n- ## Title\n"],
+            'ordered item other than 1 continues a paragraph' => ["Text\n2. Title\n   ---\n", "## Text\n## 2. Title\n"],
+            'setext heading in a list item paragraph' => ["1) a\n\n   Heading\n   ---\n   text\n", "1) a\n\n   ## Heading\n\n   text\n"],
+            'paragraph in a list item ends before the underline' => ["- a\n\n  Heading\n---\n", "- a\n\n  Heading\n---\n"],
+            'indented code after a footnote ends' => ["[^a]: note\n\nText\n\n    code\n", "[^a]: note\n\nText\n\n```\ncode\n```\n"],
+            'tab after a quote marker' => [">\tTitle\n> ===\n", ">\tTitle\n> ===\n"],
+            'two-line setext heading in a block quote' => ["> a\n> Title\n> ===\n", "> # a\n> # Title\n"],
+            'indented code in a list item' => ["- a\n\n      Title\n      ---\n", "- a\n\n      Title\n      ---\n"],
+            'thematic break on a list marker line' => ["- * * *\n  ---\n", "- * * *\n  ---\n"],
+        ];
+    }
+
+    #[DataProvider('rareBlockHtmlProvider')]
+    public function testRareBlocksRenderLikeCommonMark(string $markdown, string $html): void
+    {
+        $this->assertSame($html, (new DjotConverter())->convert($this->converter->convert($markdown)));
+    }
+
+    /**
+     * @return array<string, array{string, string}>
+     */
+    public static function rareBlockHtmlProvider(): array
+    {
+        return [
+            'indented code' => ["# H\n\n    *a*\n", "<section id=\"H\">\n<h1>H</h1>\n<pre><code>*a*\n</code></pre>\n</section>\n"],
+            'fence under the text of a list item' => [
+                "- item\n  ~~~\n  `x`{=tex}\n  ~~~\n",
+                "<ul>\n<li>\n<p>item</p>\n<pre><code>`x`{=tex}\n</code></pre>\n</li>\n</ul>\n",
+            ],
+            'setext heading in a block quote' => [
+                "> Title\n> ===\n",
+                "<blockquote>\n<h1 id=\"Title\">Title</h1>\n</blockquote>\n",
+            ],
+        ];
     }
 }
