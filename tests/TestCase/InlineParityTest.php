@@ -119,6 +119,86 @@ class InlineParityTest extends TestCase
                 "![a `c` b](/u)\n",
                 "<p><img alt=\"a c b\" src=\"/u\"></p>\n",
             ],
+            'math in image alt text' => [
+                "![a \$`x`](/u)\n",
+                "<p><img alt=\"a x\" src=\"/u\"></p>\n",
+            ],
+            'raw inline in image alt text' => [
+                "![a `x`{=html}](/u)\n",
+                "<p><img alt=\"a x\" src=\"/u\"></p>\n",
+            ],
+            'line break in image alt text' => [
+                "![a\n  b](/u)\n",
+                "<p><img alt=\"a\nb\" src=\"/u\"></p>\n",
+            ],
+            'hard break in image alt text' => [
+                "![a\\\nb](/u)\n",
+                "<p><img alt=\"a\nb\" src=\"/u\"></p>\n",
+            ],
+            'dashes and ellipsis in image alt text' => [
+                "![a -- b---c...](/u) -- c...\n",
+                "<p><img alt=\"a -- b---c...\" src=\"/u\"> – c…</p>\n",
+            ],
+            'dashes in nested image text' => [
+                "![[a--b](v) ![c--d](w)](/u)\n",
+                "<p><img alt=\"a--b c--d\" src=\"/u\"></p>\n",
+            ],
+            'dashes in a link after an image' => [
+                "[![a--b](/u) --](/v)\n",
+                "<p><a href=\"/v\"><img alt=\"a--b\" src=\"/u\"> –</a></p>\n",
+            ],
+            'dashes in a span after an exclamation mark' => [
+                "![a--b]{.x}\n",
+                "<p>!<span class=\"x\">a–b</span></p>\n",
+            ],
+            'dashes in brackets after an exclamation mark' => [
+                "![a--b] --\n",
+                "<p>![a–b] –</p>\n",
+            ],
+            'quotes around a colon' => [
+                "\":\" ':'\n",
+                "<p>“:” ‘:’</p>\n",
+            ],
+            'quotes around a slash' => [
+                "\"/\" '/'\n",
+                "<p>“/” ‘/’</p>\n",
+            ],
+            'quotes around an equals sign' => [
+                "\"=\" '='\n",
+                "<p>“=” ‘=’</p>\n",
+            ],
+            'double quotes around a colon in strong text' => [
+                "*\":\"*\n",
+                "<p><strong>“:”</strong></p>\n",
+            ],
+            'single quotes around a colon in strong text' => [
+                "*':'*\n",
+                "<p><strong>’:’</strong></p>\n",
+            ],
+            'quotes around a colon in other markup' => [
+                "_\"a:\"_ {=\"a:\"=} {-'a:'-} {+\"a/\"+} ['a:'](u)\n",
+                "<p><em>“a:”</em> <mark>“a:”</mark> <del>‘a:’</del> <ins>“a/”</ins> <a href=\"u\">‘a:’</a></p>\n",
+            ],
+            'quotes around colons in text and strong text' => [
+                "\":\" *\":\"* 'a'\n",
+                "<p>“:” <strong>“:”</strong> ‘a’</p>\n",
+            ],
+            'colon quote in strong text inside a quote' => [
+                "\"a *\":\"* b\"\n",
+                "<p>“a *”:“* b”</p>\n",
+            ],
+            'path in quotes before a pair' => [
+                "Use \"/usr/bin/\" key:\"value\"\n",
+                "<p>Use “/usr/bin/” key:“value”</p>\n",
+            ],
+            'single quotes around a colon before letters' => [
+                "'Note:'s here\n",
+                "<p>‘Note:’s here</p>\n",
+            ],
+            'colon quotes around single quotes' => [
+                "\"it's 'x:' y:\"\n",
+                "<p>“it’s ‘x:’ y:”</p>\n",
+            ],
             'F11 indentation after a break in a destination' => [
                 "[x](y \n  z)\n",
                 "<p><a href=\"y z\">x</a></p>\n",

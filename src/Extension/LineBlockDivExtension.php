@@ -152,7 +152,7 @@ class LineBlockDivExtension implements ExtensionInterface
                 continue;
             }
 
-            if ($fences->isDivFenceCloser($line, $fenceLength)) {
+            if ($fences->isDivFenceCloser(ltrim($line, " \t"), $fenceLength)) {
                 $consumed = $i + 1 - $start;
 
                 return $inner;
@@ -265,7 +265,8 @@ class LineBlockDivExtension implements ExtensionInterface
             if ($char !== ' ' && $char !== "\t") {
                 $text .= $char;
                 $seenContent = true;
-                $column++;
+                // A UTF-8 continuation byte belongs to the character before it.
+                $column += (ord($char) & 0xC0) === 0x80 ? 0 : 1;
                 $offset++;
 
                 continue;

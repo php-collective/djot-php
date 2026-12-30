@@ -91,9 +91,20 @@ final class BorrowedHtmlLayoutTest extends TestCase
             "Paragraph has **strong** and an [unresolved][missing] reference.\n",
         ];
 
+        yield 'quotes around code' => ["\"`x`\"\n\n- say \"`x`\" and \"`y`\" now\n"];
+        yield 'quotes around links' => ["\"[a](/u)\" and \"see [b][c], `d`\" don't\n\n[c]: /v\n"];
+        yield 'quotes around code in a cell' => ["| \"`x`\" | \"b\" |\n"];
+
         yield 'title-shaped line is prose' => [
             "[site]: https://example.com \"Example\"\n",
         ];
+    }
+
+    public function testQuotesAroundCodeAndLinksAreCurled(): void
+    {
+        $html = (new BorrowedHtmlLayout())->render("\"`x`\" and \"[a](/u) `y`\"\n")['html'] ?? null;
+
+        self::assertSame("<p>“<code>x</code>” and “<a href=\"/u\">a</a> <code>y</code>”</p>\n", $html);
     }
 
     #[DataProvider('rejectedDocuments')]

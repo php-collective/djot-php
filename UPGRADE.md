@@ -26,6 +26,13 @@ Nothing changes in how lists nest if you use `nestedListsWithoutBlankLine`, `blo
 
 `IndentationHelper::TAB_WIDTH` is now `1`. `getLeadingSpaces()` and `stripLeadingIndent()` take the tab width as an optional last parameter.
 
+### Behavior changes: output now matches djot.js
+
+- A caption runs to the next blank line, so a table right below one needs a blank line first. Before, a `|` line ended the caption.
+- Attributes above a footnote definition belong to the footnote. Before, they landed on the block after it.
+- Image alt text keeps `--`, `---` and `...` as written, keeps line breaks, and includes math and raw inline content.
+- `{0=x}` and `{#é}` are attributes. Before, such a line was text.
+
 ### Subclasses of `BlockParser`
 
 These protected methods used to get an indented block with its indentation already removed from `$lines`. They now get the lines as written:

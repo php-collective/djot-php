@@ -1490,7 +1490,7 @@ class BlockParser
                 }
 
                 // Exclude _ * = + - ~ ^ which are braced inline markers (not block attributes)
-                if (!preg_match('/^[.#a-zA-Z]/', $withoutComments)) {
+                if (!preg_match('/^[.#a-zA-Z0-9]/', $withoutComments)) {
                     return null;
                 }
                 $this->parseAttributeString($attrStr);
@@ -1603,7 +1603,7 @@ class BlockParser
         // Comment-only blocks retain their Comment node; with a blank before the
         // comment (`{ %}`) the comment parser does not take the line, so it stays here.
         if (
-            !preg_match('/^[.#a-zA-Z%]/', $attrStr)
+            !preg_match('/^[.#a-zA-Z0-9%]/', $attrStr)
             || (str_starts_with($line, '{%') && AttributeParser::parse($attrStr) === [])
         ) {
             return false;
@@ -3903,7 +3903,8 @@ class BlockParser
                         !$isIndented
                         && (
                             $nextLine[0] === '{'
-                                ? preg_match('/^\{[^{}]+\}\s*$/', $nextLine) !== 1 || $this->termAttributeLine($nextLine) !== null
+                                ? $this->termAttributeLine($nextLine) !== null || $this->endsLazyContinuation($nextLine)
+                                    || $this->opensUnfinishedAttributes($nextLine)
                                 : $this->isBlockElementStart($nextLine) || $this->opensBlock($nextLine)
                         )
                     ) {
@@ -5253,8 +5254,7 @@ class BlockParser
             return $end - $start;
         }
 
-        // The note body must neither take nor leave attributes of the blocks around it.
-        $pending = [$this->pendingAttributes, $this->pendingAttributeSourceLines];
+        // Attributes before the note belong to it, and the ones its body leaves open end with it.
         $this->pendingAttributes = [];
         $this->pendingAttributeSourceLines = [];
         $footnote = new Footnote(StringUtil::normalizeLabel($matches[1]));
@@ -5265,7 +5265,8 @@ class BlockParser
             );
             $this->parseBlocks($footnote, $contentLines, 0, $map);
         }
-        [$this->pendingAttributes, $this->pendingAttributeSourceLines] = $pending;
+        $this->pendingAttributes = [];
+        $this->pendingAttributeSourceLines = [];
         $this->footnotes[$footnote->getLabel()] = $footnote;
 
         return $end - $start;
@@ -5397,10 +5398,6 @@ class BlockParser
         while ($i < $count) {
             $nextLine = $lines[$i];
             if (IndentationHelper::isBlankLine($nextLine)) {
-                break;
-            }
-            // Check if next line starts a new reference definition
-            if (preg_match('/^\[([^\]]*)\]:(?=[ \t]|$)/', ltrim($nextLine, " \t"))) {
                 break;
             }
             if ($this->startsNewBlock($nextLine)) {
@@ -5559,8 +5556,8 @@ class BlockParser
         $lines = $lead > 0 ? [] : $lines;
         $line = $this->readShifted($lines, $source, $start, $lead);
 
-        // Caption syntax: `^ caption text` (caret followed by space)
-        if (!preg_match('/^\^ (.*)$/', $line, $matches)) {
+        // Caption syntax: `^ caption text` (caret followed by a space or tab)
+        if (!preg_match('/^\^[ \t](.*)$/', $line, $matches)) {
             return null;
         }
 
@@ -5591,11 +5588,7 @@ class BlockParser
             if ($this->startsNewBlock($nextLine) && !preg_match('/^\^ /', $nextLine)) {
                 break;
             }
-            // Stop at new table
-            if (preg_match('/^\|/', $nextLine)) {
-                break;
-            }
-            $captionLines[] = $nextLine;
+            $captionLines[] = ltrim($nextLine);
             $i++;
         }
 
@@ -5604,10 +5597,11 @@ class BlockParser
         $captionLine = $captionLineMap[0] ?? $start;
 
         $linesConsumed = $i - $start;
+        $caption = new Caption();
+        $this->applyPendingAttributes($caption);
 
         // Handle Table - add caption directly to table
         if ($lastChild instanceof Table) {
-            $caption = new Caption();
             $this->inlineParser->parse($caption, $captionText, $captionLine, $captionLineMap);
             $lastChild->setCaption($caption);
             $this->markAttachedCaption($parent, $start);
@@ -5625,8 +5619,6 @@ class BlockParser
                 $lastChild->removeAttribute((string)$key);
             }
 
-            // Create caption
-            $caption = new Caption();
             $this->inlineParser->parse($caption, $captionText, $captionLine, $captionLineMap);
 
             // Build figure: blockquote + caption
@@ -5651,8 +5643,6 @@ class BlockParser
             }
         }
 
-        // Create caption
-        $caption = new Caption();
         $this->inlineParser->parse($caption, $captionText, $captionLine, $captionLineMap);
 
         // Build figure: image + caption
@@ -5803,10 +5793,11 @@ class BlockParser
                 if ($first === '1') {
                     // Allow optional marker-adjacent attributes: `1.{.x} item`.
                     $pattern = $lines === null
-                        ? '/^1[.)](?:\{[^{}]+\})?\s/'
-                        : '/^1[.)](?:\{[^{}]+\})?\s+\S/';
+                        ? '/^1[.)](?:\{([^{}]+)\})?\s/'
+                        : '/^1[.)](?:\{([^{}]+)\})?\s+\S/';
 
-                    return preg_match($pattern, $line) === 1;
+                    return preg_match($pattern, $line, $attrMatch) === 1
+                        && (($attrMatch[1] ?? '') === '' || AttributeParser::isValid($attrMatch[1]));
                 }
 
                 return false;

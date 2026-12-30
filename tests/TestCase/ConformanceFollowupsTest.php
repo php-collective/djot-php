@@ -5,12 +5,14 @@ declare(strict_types=1);
 namespace Djot\Test\TestCase;
 
 use Djot\DjotConverter;
+use Djot\Node\Block\Table;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 
 /**
  * Empty-label references in quotes and whitespace-only lines in item code (as djot.js),
- * and trailing tabs trimmed from cells (djot.js keeps them, see jgm/djot.js#176).
+ * trailing tabs trimmed from cells (djot.js keeps them, see jgm/djot.js#176), and captions,
+ * footnotes, terms, reference definitions and block attributes as djot.js reads them.
  */
 class ConformanceFollowupsTest extends TestCase
 {
@@ -59,6 +61,120 @@ class ConformanceFollowupsTest extends TestCase
                 "- a\n\n  ``` =html\n  x\n    \n  y\n  ```\n",
                 "<ul>\n<li>\n<p>a</p>\nx\n  \ny\n</li>\n</ul>\n",
             ],
+            'caption after a caret and a tab' => [
+                "| a |\n^\tcap\n",
+                "<table>\n<caption>cap</caption>\n<tr>\n<td>a</td>\n</tr>\n</table>\n",
+            ],
+            'caption that goes on with a pipe' => [
+                "| a |\n^ cap\n|\n",
+                "<table>\n<caption>cap\n|</caption>\n<tr>\n<td>a</td>\n</tr>\n</table>\n",
+            ],
+            'caption that goes on with a table row' => [
+                "| a |\n^ cap\n| b |\n",
+                "<table>\n<caption>cap\n| b |</caption>\n<tr>\n<td>a</td>\n</tr>\n</table>\n",
+            ],
+            'indented caption line' => [
+                "| a |\n^ cap\n  more\n\tend\n",
+                "<table>\n<caption>cap\nmore\nend</caption>\n<tr>\n<td>a</td>\n</tr>\n</table>\n",
+            ],
+            'code over an indented caption line' => [
+                "| a |\n^ `a\n b`\n",
+                "<table>\n<caption><code>a\nb</code></caption>\n<tr>\n<td>a</td>\n</tr>\n</table>\n",
+            ],
+            'attributes before a footnote do not reach the next block' => [
+                "{.x}\n[^a]:\n---\n",
+                "<hr>\n",
+            ],
+            'attributes before a footnote with two blocks do not reach the next block' => [
+                "{.x}\n[^a]: a\n\n  b\n# h\n",
+                "<section id=\"h\">\n<h1>h</h1>\n</section>\n",
+            ],
+            'attributes before a used footnote' => [
+                "t[^a]\n\n{.x}\n[^a]: a\n\npara\n",
+                "<p>t<a id=\"fnref1\" href=\"#fn1\" role=\"doc-noteref\"><sup>1</sup></a></p>\n<p>para</p>\n<section role=\"doc-endnotes\">\n<hr>\n<ol>\n<li id=\"fn1\">\n<p>a<a href=\"#fnref1\" role=\"doc-backlink\">↩︎</a></p>\n</li>\n</ol>\n</section>\n",
+            ],
+            'unfinished attribute key continues a term' => [
+                ": x\n{a\n",
+                "<dl>\n<dt>x\n{a</dt>\n<dd>\n</dd>\n</dl>\n",
+            ],
+            'unfinished attribute key continues a term with a definition' => [
+                ": x\n{a\n\n  d\n",
+                "<dl>\n<dt>x\n{a</dt>\n<dd>\n<p>d</p>\n</dd>\n</dl>\n",
+            ],
+            'braced markup continues a term' => [
+                ": x\n{=a=} b\n",
+                "<dl>\n<dt>x\n<mark>a</mark> b</dt>\n<dd>\n</dd>\n</dl>\n",
+            ],
+            'open attribute line ends a term' => [
+                ": x\n{a=b\n",
+                "<dl>\n<dt>x</dt>\n<dd>\n</dd>\n</dl>\n<p>{a=b</p>\n",
+            ],
+            'open attribute block ends a term' => [
+                ": x\n{a=b\n c=d}\ny\n",
+                "<dl>\n<dt>x</dt>\n<dd>\n</dd>\n</dl>\n<p a=\"b\" c=\"d\">y</p>\n",
+            ],
+            'empty attribute line ends a term' => [
+                ": x\n{}\n",
+                "<dl>\n<dt>x</dt>\n<dd>\n</dd>\n</dl>\n",
+            ],
+            'reference continuation that ends in a colon' => [
+                "[x]:\n []:\n\n[x][]\n",
+                "<p><a href=\"[]:\">x</a></p>\n",
+            ],
+            'reference continuation shaped like a definition' => [
+                "[x]: a\n [y]:\n b\n\n[x][] [y][]\n",
+                "<p><a href=\"a[y]:b\">x</a> <a>y</a></p>\n",
+            ],
+            'indented definition with a target is its own' => [
+                "[x]:\n [y]: b\n\n[x][] [y][]\n",
+                "<p><a href=\"\">x</a> <a href=\"b\">y</a></p>\n",
+            ],
+            'unindented definition is its own' => [
+                "[x]:\n[y]:\n\n[x][] [y][]\n",
+                "<p><a href=\"\">x</a> <a href=\"\">y</a></p>\n",
+            ],
+            'reference continuation in a quote' => [
+                "> [x]:\n>  [y]:\n\n[x][]\n",
+                "<blockquote>\n</blockquote>\n<p><a href=\"[y]:\">x</a></p>\n",
+            ],
+            'numeric attribute name before a paragraph' => [
+                "{0=x}\na\n",
+                "<p 0=\"x\">a</p>\n",
+            ],
+            'numeric attribute name over two lines' => [
+                "{0=x\n b=c}\na\n",
+                "<p 0=\"x\" b=\"c\">a</p>\n",
+            ],
+            'numeric attribute name after a list' => [
+                "- a\n{0=x}\nb\n",
+                "<ul>\n<li>\na\n</li>\n</ul>\n<p 0=\"x\">b</p>\n",
+            ],
+            'non-ASCII id before a paragraph' => [
+                "{#é}\na\n",
+                "<p id=\"é\">a</p>\n",
+            ],
+            'non-ASCII id over two lines' => [
+                "{#é\n .b}\na\n",
+                "<p id=\"é\" class=\"b\">a</p>\n",
+            ],
+            'non-ASCII class stays text' => [
+                "{.é}\na\n",
+                "<p>{.é}\na</p>\n",
+            ],
+            'no-break space in an id stays text' => [
+                "{#a b}\na\n",
+                "<p>{#a b}\na</p>\n",
+            ],
         ];
+    }
+
+    public function testCaptionTakesTheAttributesBeforeIt(): void
+    {
+        $document = (new DjotConverter())->parse("| a |\n{#c .d}\n^ cap\n---\n\n***\n");
+        $table = $document->getChildren()[0];
+        self::assertInstanceOf(Table::class, $table);
+
+        self::assertSame(['id' => 'c', 'class' => 'd'], $table->getCaption()?->getAttributes());
+        self::assertSame([], $document->getChildren()[1]->getAttributes());
     }
 }

@@ -59,7 +59,7 @@ class BlocksInterruptParagraphsOptionTest extends TestCase
     {
         $parser = new BlockParser(blocksInterruptParagraphs: true);
 
-        foreach (["Here:\n-{1} one", "Here:\n-{1}\tone"] as $input) {
+        foreach (["Here:\n-{1} one", "Here:\n-{1}\tone", "Here:\n1.{1} one", "Here:\n1){a<b} one"] as $input) {
             $children = $parser->parse($input)->getChildren();
             $this->assertCount(1, $children, $input);
             $this->assertInstanceOf(Paragraph::class, $children[0]);
