@@ -80,4 +80,20 @@ class DjotJsRenderingParityTest extends TestCase
     {
         $this->assertStringContainsString($expected, (new DjotConverter())->convert($djot));
     }
+
+    public function testTableCaptionKeepsItsAttributes(): void
+    {
+        $this->assertSame(
+            "<table>\n<caption id=\"c\" class=\"x\">cap</caption>\n<tr>\n<td>a</td>\n</tr>\n</table>\n",
+            (new DjotConverter())->convert("|a|\n\n{#c .x}\n^ cap\n"),
+        );
+    }
+
+    public function testFigureCaptionKeepsItsAttributes(): void
+    {
+        $this->assertSame(
+            "<figure>\n<img alt=\"a\" src=\"u\"><figcaption class=\"x\">cap</figcaption>\n</figure>\n",
+            (new DjotConverter())->convert("![a](u)\n\n{.x}\n^ cap\n"),
+        );
+    }
 }

@@ -29,9 +29,13 @@ Nothing changes in how lists nest if you use `nestedListsWithoutBlankLine`, `blo
 ### Behavior changes: output now matches djot.js
 
 - A caption runs to the next blank line, so a table right below one needs a blank line first. Before, a `|` line ended the caption.
+- Attributes on the line above a caption are printed on its `<caption>` or `<figcaption>`. Before, they were dropped.
 - Attributes above a footnote definition belong to the footnote. Before, they landed on the block after it.
 - Image alt text keeps `--`, `---` and `...` as written, keeps line breaks, and includes math and raw inline content.
 - `{0=x}` and `{#é}` are attributes. Before, such a line was text.
+- A block attribute that spans lines ends the heading, quote or list item above it, also when its first line is only `{` or has an open quoted value. In `# h`, `{title="a`, ` b"}`, `text`, the last line is now its own paragraph and no longer part of the heading.
+
+`MarkdownToDjot` follows Markdown for numbered lines: `2. item` directly below paragraph text stays text, because only a list that starts with 1 can interrupt a paragraph. Add a blank line above the list to keep it a list.
 
 ### Subclasses of `BlockParser`
 
@@ -44,6 +48,12 @@ These protected methods used to get an indented block with its indentation alrea
 - `tryParseBlockAttributes()`
 
 If you override one of them and look at the line, trim it first: `ltrim($lines[$start], " \t")`. Pass `$lines` to the parent method unchanged.
+
+### Subclasses of the converters
+
+Add the new optional parameter if you override `HtmlToDjot::formatCaptionText()`: `?DOMElement $caption = null`. PHP stops with a fatal error otherwise.
+
+The protected methods `MarkdownToDjot::countDefinitions()` and `isDefinedOnce()` are gone.
 
 ## Upgrading to 0.1.38
 

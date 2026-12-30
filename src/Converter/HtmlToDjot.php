@@ -2147,7 +2147,7 @@ class HtmlToDjot
 
         // Add caption after table
         if ($captionText !== '') {
-            $output .= $this->formatCaptionText($captionText);
+            $output .= $this->formatCaptionText($captionText, $captionElement);
         }
 
         return $output . "\n";
@@ -2624,7 +2624,7 @@ class HtmlToDjot
         }
 
         if ($caption instanceof DOMElement) {
-            $output .= $this->formatCaptionText(trim($this->processChildren($caption)));
+            $output .= $this->formatCaptionText(trim($this->processChildren($caption)), $caption);
         }
 
         return $output . "\n\n";
@@ -2758,7 +2758,7 @@ class HtmlToDjot
         return implode(' ', $parts);
     }
 
-    protected function formatCaptionText(string $captionText): string
+    protected function formatCaptionText(string $captionText, ?DOMElement $caption = null): string
     {
         $lines = preg_split('/\R/', $captionText) ?: [];
         $lines = array_values(array_filter($lines, static fn (string $line): bool => trim($line) !== ''));
@@ -2767,7 +2767,9 @@ class HtmlToDjot
         }
 
         $firstLine = array_shift($lines);
-        $output = '^ ' . $firstLine . "\n";
+        $attributes = $caption instanceof DOMElement ? $this->formatBlockAttributes($caption) : '';
+        // Right below an image or a quote the attribute line would be text of that paragraph.
+        $output = ($attributes !== '' ? "\n" . $attributes : '') . '^ ' . $firstLine . "\n";
 
         foreach ($lines as $line) {
             $output .= $line . "\n";

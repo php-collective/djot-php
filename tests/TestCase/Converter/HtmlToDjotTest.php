@@ -2186,4 +2186,25 @@ DJOT;
 
         return $cases;
     }
+
+    /**
+     * @return array<string, array{string, string}>
+     */
+    public static function captionAttributeProvider(): array
+    {
+        $figcaption = '<figcaption id="c" class="x">cap</figcaption>';
+
+        return [
+            'table' => ['<table><caption id="c" class="x">cap</caption><tr><td>a</td></tr></table>', "| a |\n\n{#c .x}\n^ cap\n"],
+            'image' => ['<figure><img src="u" alt="a">' . $figcaption . '</figure>', "![a](u)\n\n{#c .x}\n^ cap\n"],
+            'quote' => ['<figure><blockquote><p>q</p></blockquote>' . $figcaption . '</figure>', "> q\n\n{#c .x}\n^ cap\n"],
+            'empty caption' => ['<table><caption class="x"> </caption><tr><td>a</td></tr></table>', "| a |\n"],
+        ];
+    }
+
+    #[DataProvider('captionAttributeProvider')]
+    public function testCaptionAttributesAreKept(string $html, string $djot): void
+    {
+        $this->assertSame($djot, (new HtmlToDjot())->convert($html));
+    }
 }
