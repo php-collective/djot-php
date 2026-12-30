@@ -191,7 +191,7 @@ class HtmlToDjot
         // Clean up
         $djot = $this->cleanup($djot);
 
-        return $this->restoreCodeBlocks($djot);
+        return $this->restoreAttributeLineBreaks($this->restoreCodeBlocks($djot));
     }
 
     /**
@@ -575,7 +575,7 @@ class HtmlToDjot
                 // Add other attributes (already formatted with . prefix for classes)
                 $attrParts[] = $headingAttrs;
             }
-            $prefix = '{' . implode(' ', $attrParts) . "}\n";
+            $prefix = '{' . $this->blockAttributeLines(implode(' ', $attrParts)) . "}\n";
 
             // Mark that we've handled the heading's attributes
             $firstHeading->setAttribute('data-djot-attrs-handled', '1');
@@ -589,7 +589,7 @@ class HtmlToDjot
             if ($headingAttrs !== '') {
                 $attrParts[] = $headingAttrs;
             }
-            $prefix = '{' . implode(' ', $attrParts) . "}\n";
+            $prefix = '{' . $this->blockAttributeLines(implode(' ', $attrParts)) . "}\n";
             $firstHeading->setAttribute('data-djot-attrs-handled', '1');
         }
 
@@ -689,7 +689,7 @@ class HtmlToDjot
             $value = $attr->value;
             $parts[] = $value === '' ? $name : $name . '=' . $this->quoteAttributeValue($value);
         }
-        $attrs = $parts === [] ? '' : '{' . implode(' ', $parts) . "}\n";
+        $attrs = $parts === [] ? '' : '{' . $this->blockAttributeLines(implode(' ', $parts)) . "}\n";
 
         return $this->fencedDiv($attrs, (string)$fenceClass, $content);
     }
@@ -700,7 +700,8 @@ class HtmlToDjot
      */
     protected function fencedDiv(string $attrs, string $name, string $content): string
     {
-        preg_match_all('/^[ \t]*(:{3,})/m', $content, $matches);
+        // An attribute line-break marker turns into indentation later, so it counts as such here.
+        preg_match_all('/^[ \t]*(?:' . preg_quote($this->attributeLineBreakMarker(), '/') . '[ \t]*)?(:{3,})/m', $content, $matches);
         $fence = str_repeat(':', max([2, ...array_map('strlen', $matches[1])]) + 1);
         $output = $attrs . rtrim($fence . ' ' . $name) . "\n";
         if ($content !== '') {
@@ -748,7 +749,7 @@ class HtmlToDjot
         // Process content, excluding the title element
         $content = $this->processAdmonitionContent($node);
 
-        $attrs = $parts === [] ? '' : '{' . implode(' ', $parts) . "}\n";
+        $attrs = $parts === [] ? '' : '{' . $this->blockAttributeLines(implode(' ', $parts)) . "}\n";
 
         return $this->fencedDiv($attrs, $type, $content);
     }
@@ -846,7 +847,7 @@ class HtmlToDjot
         $content = $this->processAdmonitionContent($node);
 
         // Collapsible admonitions always have at least the 'collapsible' attribute
-        $attrs = '{' . implode(' ', $parts) . "}\n";
+        $attrs = '{' . $this->blockAttributeLines(implode(' ', $parts)) . "}\n";
 
         return $this->fencedDiv($attrs, $type, $content);
     }
@@ -878,7 +879,7 @@ class HtmlToDjot
         // Extract lines from the content - handle <br> as line separators
         $lines = $this->extractLineBlockLines($node);
 
-        $attrs = $parts === [] ? '' : '{' . implode(' ', $parts) . "}\n";
+        $attrs = $parts === [] ? '' : '{' . $this->blockAttributeLines(implode(' ', $parts)) . "}\n";
         $output = $attrs;
 
         foreach ($lines as $line) {
@@ -980,6 +981,36 @@ class HtmlToDjot
         $value = preg_replace('/\n[ \t]*(?:\n[ \t]*)+/', "\n", $value) ?? $value;
 
         return '"' . str_replace(['\\', '"', '[', ']', '`'], ['\\\\', '\\"', '\\[', '\\]', '\\`'], $value) . '"';
+    }
+
+    protected function attributeLineBreakMarker(): string
+    {
+        return "\x02" . $this->codeBlockNonce . "\x02";
+    }
+
+    /**
+     * A block attribute continues only on lines indented past its `{`: each line break
+     * in $attrs gets $indent and a marker that cleanup() keeps and the end turns into one space.
+     */
+    protected function blockAttributeLines(string $attrs, string $indent = ''): string
+    {
+        return str_replace("\n", "\n" . $indent . $this->attributeLineBreakMarker(), $attrs);
+    }
+
+    /**
+     * A marker after a line's indentation and quote markers becomes the one space that
+     * indents the continuation line; anywhere else (a table cell joins lines) it goes.
+     */
+    protected function restoreAttributeLineBreaks(string $djot): string
+    {
+        $marker = $this->attributeLineBreakMarker();
+        if (!str_contains($djot, $marker)) {
+            return $djot;
+        }
+        $quoted = preg_quote($marker, '/');
+        $djot = preg_replace('/^([ \t>]*)' . $quoted . '/m', '$1 ', $djot) ?? $djot;
+
+        return preg_replace('/' . $quoted . '[ \t]?/', '', $djot) ?? $djot;
     }
 
     /**
@@ -1755,7 +1786,7 @@ class HtmlToDjot
                     $units = ['block'];
                     $output .= $indent . $prefix . "\n";
                     if ($liAttrs !== '') {
-                        $output .= $continuation . '{' . $liAttrs . "}\n";
+                        $output .= $continuation . '{' . $this->blockAttributeLines($liAttrs, $continuation) . "}\n";
                     }
                 } else {
                     $firstPart = array_shift($contentParts);
@@ -1781,12 +1812,12 @@ class HtmlToDjot
                     }
                     if ($offMarker && $liAttrs !== '') {
                         // Right under the bare marker the attributes still belong to the item.
-                        $output .= $indent . $prefix . "\n" . $continuation . '{' . $liAttrs . "}\n\n";
+                        $output .= $indent . $prefix . "\n" . $continuation . '{' . $this->blockAttributeLines($liAttrs, $continuation) . "}\n\n";
                         $output .= $this->indentListItemPart($firstPart, $continuation) . "\n";
                     } elseif ($offMarker || (!$firstIsInline && $this->isListItemBlockPart($firstPart))) {
                         $output .= $indent . $prefix . "\n\n";
                         if ($liAttrs !== '') {
-                            $output .= $continuation . '{' . $liAttrs . "}\n";
+                            $output .= $continuation . '{' . $this->blockAttributeLines($liAttrs, $continuation) . "}\n";
                         }
                         $output .= $this->indentListItemPart($firstPart, $continuation) . "\n";
                     } else {
@@ -1798,7 +1829,7 @@ class HtmlToDjot
                         }
                         // After the whole paragraph: a line inside it would split it.
                         if ($liAttrs !== '') {
-                            $output .= $continuation . '{' . $liAttrs . "}\n";
+                            $output .= $continuation . '{' . $this->blockAttributeLines($liAttrs, $continuation) . "}\n";
                         }
                     }
 
@@ -2292,7 +2323,7 @@ class HtmlToDjot
                     // dt attributes on next line
                     $dtAttrs = $this->getElementAttributes($child);
                     if ($dtAttrs !== '') {
-                        $output .= '{' . $dtAttrs . "}\n";
+                        $output .= '{' . $this->blockAttributeLines($dtAttrs) . "}\n";
                     }
                     $lastWasTerm = true;
                     $ddCount = 0;
@@ -2313,7 +2344,7 @@ class HtmlToDjot
                     // Output dd attributes as last indented line (after content)
                     $ddAttrs = $this->getElementAttributes($child);
                     if ($ddAttrs !== '') {
-                        $output .= '  {' . $ddAttrs . "}\n";
+                        $output .= '  {' . $this->blockAttributeLines($ddAttrs, '  ') . "}\n";
                     }
                     // Add blank line after dd for visual separation
                     $output .= "\n";
@@ -2632,7 +2663,7 @@ class HtmlToDjot
             return '';
         }
 
-        return '{' . $attrs . "}\n";
+        return '{' . $this->blockAttributeLines($attrs) . "}\n";
     }
 
     /**
@@ -2851,7 +2882,11 @@ class HtmlToDjot
         $lines = explode("\n", $content);
         // A list after the marker would need its continuation lines indented past
         // the `[^label]: ` prefix; starting it on its own line keeps it inside.
-        if (count($lines) > 1 && preg_match('/^(?:[-*+]|\(?[0-9A-Za-z]+[.)]) /', $lines[0]) === 1) {
+        // So would a multi-line block attribute: its lines must be indented past its `{`.
+        if (
+            count($lines) > 1 && (preg_match('/^(?:[-*+]|\(?[0-9A-Za-z]+[.)]) /', $lines[0]) === 1
+            || (str_starts_with($lines[0], '{') && str_starts_with($lines[1], $this->attributeLineBreakMarker())))
+        ) {
             array_unshift($lines, '');
         }
         $firstLine = $lines[0];

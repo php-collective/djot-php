@@ -230,9 +230,64 @@ class HtmlToDjotRoundTripFixesTest extends TestCase
                 "::: o\nxyz\n\n{#u}\n- h\n\nxyz\n\n{#t}\n| a |\n\nxyz\n\n{#p}\nz\n:::\n",
                 "<div class=\"o\">\n<p>xyz</p>\n<ul id=\"u\">\n<li>\nh\n</li>\n</ul>\n<p>xyz</p>\n<table id=\"t\">\n<tr>\n<td>a</td>\n</tr>\n</table>\n<p>xyz</p>\n<p id=\"p\">z</p>\n</div>",
             ],
+            'quotes in a multiline block attribute value' => [
+                "<p title=\"a\n&quot;b&quot;\nc\">x</p>",
+                "{title=\"a\n \\\"b\\\"\n c\"}\nx\n",
+                '<p title="a &quot;b&quot; c">x</p>',
+            ],
+            'brace line in a multiline block attribute value in a block quote' => [
+                "<blockquote><p title=\"a\n{x}\nb\">x</p></blockquote>",
+                "> {title=\"a\n>  {x}\n>  b\"}\n> x\n",
+                "<blockquote>\n<p title=\"a {x} b\">x</p>\n</blockquote>",
+            ],
+            'multiline block attribute value in a list item' => [
+                "<ul><li><p>y</p><p title=\"a\n{x}\nb\">x</p></li></ul>",
+                "- y\n\n  {title=\"a\n   {x}\n   b\"}\n  x\n",
+                "<ul>\n<li>\n<p>y</p>\n<p title=\"a {x} b\">x</p>\n</li>\n</ul>",
+            ],
+            'multiline block attribute value in a definition' => [
+                "<dl><dt>t</dt><dd><p>y</p><p title=\"a\n&quot;b&quot;\nc\">x</p></dd></dl>",
+                ": t\n\n  y\n  \n  {title=\"a\n   \\\"b\\\"\n   c\"}\n  x\n",
+                "<dl>\n<dt>t</dt>\n<dd>\n<p>y</p>\n<p title=\"a &quot;b&quot; c\">x</p>\n</dd>\n</dl>",
+            ],
+            'multiline item attribute value keeps the item together' => [
+                "<ul><li title=\"a\n  b\"><p>x</p><p>y</p></li></ul>",
+                "- x\n  {title=\"a\n     b\"}\n\n  y\n",
+                "<ul>\n<li>\n<p>x\n</p>\n<p>y</p>\n</li>\n</ul>",
+            ],
+            'line break in an attribute value in a table cell' => [
+                "<table><tr><td><span title=\"a\n  b\">x</span></td></tr></table>",
+                "| [x]{title=\"a b\"} |\n",
+                "<table>\n<tr>\n<td><span title=\"a b\">x</span></td>\n</tr>\n</table>",
+            ],
+            'brace line in an inline attribute value in a list item' => [
+                "<ul><li><span title=\"a\n  {visible}\nb\">x</span></li></ul>",
+                "- \n\n  [x]{title=\"a\n    {visible}\n  b\"}\n",
+                "<ul>\n<li>\n<p><span title=\"a\n{visible}\nb\">x</span></p>\n</li>\n</ul>",
+            ],
+            'line break in an inline attribute value in a caption' => [
+                "<table><caption><span title=\"a\nb\">x</span></caption><tr><td>c</td></tr></table>",
+                "| c |\n^ [x]{title=\"a\nb\"}\n",
+                "<table>\n<caption><span title=\"a\nb\">x</span></caption>\n<tr>\n<td>c</td>\n</tr>\n</table>",
+            ],
+            'multiline attribute value on a fenced div' => [
+                "<div class=\"note\" title=\"a\nb\"><p>x</p></div>",
+                "{title=\"a\n b\"}\n::: note\nx\n:::\n",
+                "<div class=\"note\" title=\"a b\">\n<p>x</p>\n</div>",
+            ],
+            'fence in a multiline attribute value inside a div' => [
+                "<div class=\"d\"><p title=\"a\n:::\nb\">x</p></div>",
+                ":::: d\n{title=\"a\n :::\n b\"}\nx\n::::\n",
+                "<div class=\"d\">\n<p title=\"a ::: b\">x</p>\n</div>",
+            ],
+            'multiline attribute value at the start of a footnote' => [
+                "<p>x<a href=\"#fn1\" role=\"doc-noteref\" id=\"fnref1\"><sup>1</sup></a></p><section role=\"doc-endnotes\"><ol><li id=\"fn1\"><p title=\"a\nb\">n</p></li></ol></section>",
+                "x[^1]\n\n[^1]:\n  {title=\"a\n   b\"}\n  n\n",
+                "<p>x<a id=\"fnref1\" href=\"#fn1\" role=\"doc-noteref\"><sup>1</sup></a></p>\n<section role=\"doc-endnotes\">\n<hr>\n<ol>\n<li id=\"fn1\">\n<p title=\"a b\">n<a href=\"#fnref1\" role=\"doc-backlink\">\u{21A9}\u{FE0E}</a></p>\n</li>\n</ol>\n</section>",
+            ],
             'carriage returns in an attribute value' => [
                 "<p title=\"abc&#13;&#10;&#13;&#10;def\">x</p>\n<p><span title=\"a&#13;&#13;b\">y</span></p>",
-                "{title=\"abc\ndef\"}\nx\n\n[y]{title=\"a\nb\"}\n",
+                "{title=\"abc\n def\"}\nx\n\n[y]{title=\"a\nb\"}\n",
                 "<p title=\"abc def\">x</p>\n<p><span title=\"a\nb\">y</span></p>",
             ],
             'trailing newline in an attribute value' => [
