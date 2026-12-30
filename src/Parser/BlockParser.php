@@ -4190,12 +4190,11 @@ class BlockParser
         $columnOrigins = [];
         $unitEligible = $this::class === self::class && $this->mayHaveTableRowspans && !$indexedSpans;
         $unitSpans = null;
-        // Mixed-width tables keep the legacy placement; memoize it per row instead of
+        // Mixed-width tables keep the legacy placement; index it incrementally instead of
         // rebuilding the occupancy map from the first row for every rowspan marker.
-        /** @var list<int>|null $filledRows */
-        $filledRows = $this::class === self::class ? [] : null;
-        /** @var array<int, array<int, \Djot\Node\Block\TableCell>> $rowColumns */
-        $rowColumns = [];
+        // Subclasses keep the overridable lookup.
+        $mixedEligible = $this::class === self::class;
+        $mixedSpans = null;
 
         while ($i < $count) {
             CycleCollection::checkpoint();
@@ -4271,7 +4270,7 @@ class BlockParser
                         // Replace last row
                         $table->replaceChild($lastRowIndex, $headerRow);
                         $unitSpans?->replaceRow($headerRow, $lastRowIndex);
-                        unset($rowColumns[$lastRowIndex]);
+                        $mixedSpans?->replaceCells($lastRow->getChildren(), $headerRow->getChildren());
                         if ($indexedSpans) {
                             $oldCells = $lastRow->getChildren();
                             $newCells = $headerRow->getChildren();
@@ -4472,7 +4471,12 @@ class BlockParser
                         $cellAbove = $unitSpans->findOrigin($colPosition, $currentRowIndex);
                     }
                     if (!$indexedSpans && $unitSpans === null) {
-                        $cellAbove = $this->findRowspanCellAbove($tableChildren, $currentRowIndex, $colPosition, $filledRows, $rowColumns)[0];
+                        if ($mixedEligible) {
+                            $mixedSpans ??= MixedTableSpanIndex::fromRows($tableChildren);
+                            $cellAbove = $mixedSpans->findOrigin($colPosition, $currentRowIndex);
+                        } else {
+                            $cellAbove = $this->findRowspanCellAbove($tableChildren, $currentRowIndex, $colPosition);
+                        }
                     }
 
                     if ($cellAbove === null) {
@@ -4607,18 +4611,17 @@ class BlockParser
                     }
 
                     // Look in previous rows for the cell that spans into this column
-                    [$cellFound, $foundRow] = $this->findRowspanCellAbove($tableChildren, $currentRowIndex, $targetCol, $filledRows, $rowColumns);
+                    if ($mixedEligible) {
+                        $mixedSpans ??= MixedTableSpanIndex::fromRows($tableChildren);
+                        $cellFound = $mixedSpans->findOrigin($targetCol, $currentRowIndex);
+                    } else {
+                        $cellFound = $this->findRowspanCellAbove($tableChildren, $currentRowIndex, $targetCol);
+                    }
                     // Only extend each cell once per row (handles multiple ^ under colspan)
                     if ($cellFound !== null && !isset($extendedCells[spl_object_id($cellFound)])) {
                         $cellFound->setRowspan($cellFound->getRowspan() + 1);
                         $extendedCells[spl_object_id($cellFound)] = true;
                         $hasRowspans = true;
-                        // The placement of every later row depends on this rowspan.
-                        foreach (array_keys($rowColumns) as $memoized) {
-                            if ($memoized > $foundRow) {
-                                unset($rowColumns[$memoized]);
-                            }
-                        }
                     }
                 }
             }
@@ -4639,10 +4642,23 @@ class BlockParser
                 $unitSpans->addRow($row, $currentRowIndex);
             }
             // A row of only markers has no cell to remove; skip the scan of every row above.
-            $rowHasCells = $filledRows === null || in_array('cell', array_column($rowCellData, 'type'), true);
+            $rowHasCells = !$mixedEligible || in_array('cell', array_column($rowCellData, 'type'), true);
             if ($hasRowspans && !$indexedSpans && $unitSpans === null && $rowHasCells) {
-                $this->removeOverlappingCells($table, $row, $rowCellData, $currentRowIndex);
+                if ($mixedEligible) {
+                    $mixedSpans ??= MixedTableSpanIndex::fromRows($tableChildren);
+                    $occupiedColumns = $mixedSpans->overlappingColumns($tableChildren, $currentRowIndex);
+                    $remove = [];
+                    foreach ($rowCellData as $cellInfo) {
+                        if ($cellInfo['type'] === 'cell' && isset($occupiedColumns[$cellInfo['colPosition']])) {
+                            $remove[] = $cellInfo['cell'];
+                        }
+                    }
+                    $row->removeChildren($remove);
+                } else {
+                    $this->removeOverlappingCells($table, $row, $rowCellData, $currentRowIndex);
+                }
             }
+            $mixedSpans?->addRow($row, $currentRowIndex);
 
             if ($indexedSpans) {
                 foreach ($rowCellData as $cellInfo) {
@@ -4755,81 +4771,23 @@ class BlockParser
     /**
      * Find the cell a rowspan marker extends, searching upward row by row.
      *
-     * With $filledRows set (no subclass), rows without cells are skipped and the
-     * column placement of each row is memoized in $rowColumns; the caller drops
-     * the entries below a row whose cell grew.
-     *
      * @param array<\Djot\Node\Node> $tableRows All rows parsed so far
      * @param int $targetRowIndex The row index we're trying to extend into
      * @param int $targetCol The column position to find
-     * @param list<int>|null $filledRows Per row index, the nearest row at or above it that has a cell, or -1
-     * @param array<int, array<int, \Djot\Node\Block\TableCell>> $rowColumns Row index => column => cell
-     *
-     * @return array{0: \Djot\Node\Block\TableCell|null, 1: int} The cell and its row index
      */
-    private function findRowspanCellAbove(
-        array $tableRows,
-        int $targetRowIndex,
-        int $targetCol,
-        ?array &$filledRows,
-        array &$rowColumns,
-    ): array {
-        if ($filledRows === null) {
-            for ($rowIdx = $targetRowIndex - 1; $rowIdx >= 0; $rowIdx--) {
-                if (!($tableRows[$rowIdx] instanceof TableRow)) {
-                    continue;
-                }
-                $cell = $this->findCellAtColumnForRowspan($tableRows, $rowIdx, $targetCol, $targetRowIndex);
-                if ($cell !== null) {
-                    return [$cell, $rowIdx];
-                }
+    private function findRowspanCellAbove(array $tableRows, int $targetRowIndex, int $targetCol): ?TableCell
+    {
+        for ($rowIdx = $targetRowIndex - 1; $rowIdx >= 0; $rowIdx--) {
+            if (!($tableRows[$rowIdx] instanceof TableRow)) {
+                continue;
             }
-
-            return [null, -1];
-        }
-
-        for ($rowIdx = count($filledRows); $rowIdx < $targetRowIndex; $rowIdx++) {
-            $filled = false;
-            $row = $tableRows[$rowIdx];
-            if ($row instanceof TableRow) {
-                foreach ($row->getChildren() as $cell) {
-                    if ($cell instanceof TableCell) {
-                        $filled = true;
-
-                        break;
-                    }
-                }
-            }
-            $filledRows[] = $filled ? $rowIdx : ($filledRows[$rowIdx - 1] ?? -1);
-        }
-
-        for ($rowIdx = $filledRows[$targetRowIndex - 1] ?? -1; $rowIdx >= 0; $rowIdx = $filledRows[$rowIdx - 1] ?? -1) {
-            $row = $tableRows[$rowIdx];
-            if (!isset($rowColumns[$rowIdx]) && $row instanceof TableRow) {
-                // Same walk as findCellAtColumnForRowspan(), for every column at once.
-                $occupancy = $this->buildColumnOccupancyMap($tableRows, $rowIdx);
-                $columns = [];
-                $position = 0;
-                foreach ($row->getChildren() as $cell) {
-                    if (!($cell instanceof TableCell)) {
-                        continue;
-                    }
-                    while (isset($occupancy[$position]) && $occupancy[$position] !== $rowIdx) {
-                        $position++;
-                    }
-                    for ($end = $position + $cell->getColspan(); $position < $end; $position++) {
-                        $columns[$position] = $cell;
-                    }
-                }
-                $rowColumns[$rowIdx] = $columns;
-            }
-            $cell = $rowColumns[$rowIdx][$targetCol] ?? null;
-            if ($cell !== null && $rowIdx + $cell->getRowspan() >= $targetRowIndex) {
-                return [$cell, $rowIdx];
+            $cell = $this->findCellAtColumnForRowspan($tableRows, $rowIdx, $targetCol, $targetRowIndex);
+            if ($cell !== null) {
+                return $cell;
             }
         }
 
-        return [null, -1];
+        return null;
     }
 
     /**
