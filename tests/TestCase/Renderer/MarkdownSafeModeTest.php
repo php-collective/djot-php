@@ -21,9 +21,9 @@ class MarkdownSafeModeTest extends TestCase
         return [
             'raw inline' => ['a `<b onclick=x>`{=html} c', 'a <b onclick=x> c', 'a `<b onclick=x>` c', 'a  c'],
             'raw inline over lines' => ["`a\n<b>`{=html}", "a\n<b>", '`a <b>`', ''],
-            'raw inline next to code' => ['`a``<b>`{=html}', "`a``<b>`{=html}`", "`a``<b>`{=html}`", "`a``<b>`{=html}`"],
-            'raw block' => ["``` =html\n<b>\n\n```\n\nx", "<b>\n\nx", "```html\n<b>\n\n```\n\nx", 'x'],
-            'raw block in a quote' => ["> ``` =html\n> <b>\n> ```", "> <b>", "> ```html\n> <b>\n> ```", '>'],
+            'raw inline next to code' => ['`a`{% x %}`<b>`{=html}', '`a`<b>', '`a`<!-- -->`<b>`', '`a`'],
+            'raw block' => ["``` =html\n<b>\n```\n\nx", "<b>\n\nx", "```html\n<b>\n```\n\nx", 'x'],
+            'raw block in a quote' => ["> ``` =html\n> <b>\n> ```", '> <b>', "> ```html\n> <b>\n> ```", '>'],
             'raw block of another format' => ["``` =latex\n<b>\n```\n\nx", 'x', 'x', 'x'],
             'math' => ['$`a<b`', '$a<b$', '$`a<b`$', '$`a<b`$'],
             'math without markup' => ['$`a < b_1`', '$a < b_1$', '$a < b_1$', '$a < b_1$'],

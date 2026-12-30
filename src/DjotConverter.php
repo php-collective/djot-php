@@ -133,7 +133,7 @@ class DjotConverter
      * @param \Djot\Renderer\SoftBreakMode|null $softBreakMode How to render soft breaks (HTML renderer only)
      * @param bool $roundTripMode Add data attributes for Djot→HTML→Djot round-trips (HTML renderer only)
      * @param \Djot\Parser\BlockParser|null $parser Pre-configured parser (ignores warnings/strict/significantNewlines/nestedBlocksInLists/blocksInterruptParagraphs/nestedListsWithoutBlankLine if set)
-     * @param \Djot\Renderer\RendererInterface|null $renderer Pre-configured renderer (ignores xhtml/safeMode/softBreakMode/roundTripMode/sections if set)
+     * @param \Djot\Renderer\RendererInterface|null $renderer Pre-configured renderer (ignores xhtml/softBreakMode/roundTripMode/sections if set)
      * @param bool $nestedBlocksInLists Allow nested blocks in list items without blank lines (deprecated; prefer blocksInterruptParagraphs + nestedListsWithoutBlankLine)
      * @param bool $blocksInterruptParagraphs Allow top-level block elements to interrupt paragraphs without a blank line
      * @param bool $nestedListsWithoutBlankLine Allow sublists to nest in list items without a blank line
@@ -186,6 +186,9 @@ class DjotConverter
         // Use provided renderer or create one from parameters
         if ($renderer !== null) {
             $this->renderer = $renderer;
+            if ($safeMode instanceof SafeMode || $safeMode === true) {
+                $this->setSafeMode($safeMode);
+            }
         } else {
             $this->renderer = new HtmlRenderer($xhtml);
 
@@ -365,7 +368,9 @@ class DjotConverter
     }
 
     /**
-     * Enable or disable safe mode (HtmlRenderer only)
+     * Enable or disable safe mode of the HTML or Markdown renderer
+     *
+     * Other renderers have no safe mode: plain text and ANSI output never hold HTML.
      *
      * @param \Djot\SafeMode|bool|null $safeMode True for defaults, SafeMode for custom, null/false to disable
      */
@@ -373,7 +378,7 @@ class DjotConverter
     {
         $this->borrowedHtmlEligible = false;
 
-        if (!$this->renderer instanceof HtmlRenderer) {
+        if (!$this->renderer instanceof HtmlRenderer && !$this->renderer instanceof MarkdownRenderer) {
             return $this;
         }
 

@@ -51,6 +51,7 @@ use Djot\Node\Inline\Text;
 use Djot\Node\Node;
 use Djot\Renderer\Utility\AbbreviationBudgetTrait;
 use Djot\Renderer\Utility\EventDispatcherTrait;
+use Djot\SafeMode;
 use Djot\Util\StringUtil;
 use Djot\Util\UrlSafety;
 use WeakMap;
@@ -182,6 +183,8 @@ class MarkdownRenderer implements RendererInterface
      */
     private bool $joinCodeLines = false;
 
+    protected ?SafeMode $safeMode = null;
+
     /**
      * @var \WeakMap<\Djot\Node\Inline\Text|\Djot\Node\Inline\Symbol, list<int>>|null
      */
@@ -192,6 +195,22 @@ class MarkdownRenderer implements RendererInterface
      *
      * @param \Djot\Renderer\SoftBreakMode $mode Newline (default) or Space
      */
+
+    /**
+     * Safe mode decides about raw HTML and URL schemes. Text needs no safe mode, it is always escaped.
+     */
+    public function setSafeMode(?SafeMode $safeMode): self
+    {
+        $this->safeMode = $safeMode;
+
+        return $this;
+    }
+
+    public function getSafeMode(): ?SafeMode
+    {
+        return $this->safeMode;
+    }
+
     public function setSoftBreakMode(SoftBreakMode $mode): self
     {
         $this->softBreakMode = $mode;
@@ -281,6 +300,15 @@ class MarkdownRenderer implements RendererInterface
             $this->endsWithCode = $result === '' && $precededByCode;
 
             return $result;
+        }
+
+        if ($this->safeMode?->getRawHtmlMode() === SafeMode::RAW_HTML_ESCAPE) {
+            // As code, so no part of the HTML is read as Markdown either.
+            if ($node instanceof RawInline && $node->getFormat() === 'html' && $node->getContent() !== '') {
+                $node = new Code($node->getContent());
+            } elseif ($node instanceof RawBlock && $node->getFormat() === 'html' && trim($node->getContent()) !== '') {
+                $node = new CodeBlock($node->getContent(), 'html');
+            }
         }
 
         $this->codeFollowsCode = $node instanceof Code && $precededByCode;
@@ -1095,7 +1123,7 @@ class MarkdownRenderer implements RendererInterface
     {
         $content = $this->joinCodeLines(StringUtil::stripControlCharacters($node->getContent()));
         // An empty comment keeps the fences of two adjacent code spans from joining into one run.
-        $separator = $this->codeFollowsCode ? '<!-- -->' : (strpbrk($content, " \t\n<") !== false ? self::CODE_START : '');
+        $separator = $this->codeFollowsCode ? '<!-- -->' : (preg_match('/[^\w.\/:=-]/', $content) === 1 ? self::CODE_START : '');
 
         $backticks = StringUtil::findSafeCodeFence($content, 1);
 
@@ -1303,7 +1331,7 @@ class MarkdownRenderer implements RendererInterface
             $this->inLinkText = $outerLinkText;
             $this->urlBreaks = $outerBreaks;
         }
-        $url = UrlSafety::sanitize($node->getDestination() ?? '');
+        $url = $this->sanitizeUrl($node->getDestination() ?? '');
 
         if ($url === '' && $node instanceof Mention) {
             $prefix = $node->getKind() === Mention::KIND_TAG ? '#' : '@';
@@ -1340,10 +1368,17 @@ class MarkdownRenderer implements RendererInterface
         return $this->attributeTitleBytes > $this->attributeTitleBudget ? null : $title;
     }
 
+    private function sanitizeUrl(string $url): string
+    {
+        $url = UrlSafety::sanitize($url);
+
+        return $this->safeMode !== null ? $this->safeMode->sanitizeUrl($url) : $url;
+    }
+
     protected function renderImage(Image $node): string
     {
         $alt = $this->escapeImageAlt($node->getAlt());
-        $src = UrlSafety::sanitize($node->getSource());
+        $src = $this->sanitizeUrl($node->getSource());
 
         return '![' . $this->escapeCaret($alt) . '](' . $this->destination($src, $this->title($node)) . ')';
     }
@@ -1478,6 +1513,14 @@ class MarkdownRenderer implements RendererInterface
     {
         $content = $node->getContent();
 
+        // A reader without math takes this as text with markup. GitHub reads the form with code as math too.
+        if ($this->safeMode !== null) {
+            $content = StringUtil::stripControlCharacters($content);
+            if (preg_match('/`|<[A-Za-z\/!?]|\]\s*[(\[:]|\n[ \t\n]*[<>~#*+_=|:\[\d-]/', $content) === 1) {
+                return '$' . $this->renderCode(new Code($content)) . '$';
+            }
+        }
+
         if ($node->isDisplay()) {
             return '$$' . $content . '$$';
         }
@@ -1487,7 +1530,7 @@ class MarkdownRenderer implements RendererInterface
 
     protected function renderRawBlock(RawBlock $node): string
     {
-        if ($node->getFormat() === 'html') {
+        if ($node->getFormat() === 'html' && $this->allowsRawHtml()) {
             $content = $node->getContent();
 
             return trim($content, "\n") === '' ? '' : $content . "\n\n";
@@ -1496,9 +1539,14 @@ class MarkdownRenderer implements RendererInterface
         return '';
     }
 
+    private function allowsRawHtml(): bool
+    {
+        return $this->safeMode === null || $this->safeMode->getRawHtmlMode() === SafeMode::RAW_HTML_ALLOW;
+    }
+
     protected function renderRawInline(RawInline $node): string
     {
-        if ($node->getFormat() === 'html') {
+        if ($node->getFormat() === 'html' && $this->allowsRawHtml()) {
             return $node->getContent();
         }
 
