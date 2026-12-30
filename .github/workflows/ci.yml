@@ -8,12 +8,17 @@ on:
 
 jobs:
   tests:
-    runs-on: ubuntu-latest
+    runs-on: ${{ matrix.os || 'ubuntu-latest' }}
     strategy:
       matrix:
         php: ['8.2', '8.5']
+        include:
+          # libxml before 2.14 reads HTML differently.
+          - php: '8.4'
+            os: ubuntu-24.04
+            suffix: ' (old libxml)'
 
-    name: PHP ${{ matrix.php }}
+    name: PHP ${{ matrix.php }}${{ matrix.suffix }}
 
     steps:
       - uses: actions/checkout@v6

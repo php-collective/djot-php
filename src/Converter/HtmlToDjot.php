@@ -203,6 +203,7 @@ class HtmlToDjot
      */
     protected function loadHtml(string $prefix, string $html, string $suffix): DOMDocument
     {
+        $html = $this->escapeTextareaMarkup($html);
         $doc = $this->parseHtml($prefix . $html . $suffix, $tooDeep);
         foreach ([self::MAX_HTML_DEPTH, 0] as $depth) {
             if (!$tooDeep) {
@@ -212,6 +213,24 @@ class HtmlToDjot
         }
 
         return $doc;
+    }
+
+    /**
+     * The content of a textarea is text, but libxml before 2.14 reads tags in it as elements.
+     */
+    protected function escapeTextareaMarkup(string $html): string
+    {
+        if (stripos($html, '<textarea') === false) {
+            return $html;
+        }
+
+        return preg_replace_callback(
+            '/<!--.*?(?:-->|$)(*SKIP)(*FAIL)'
+            . '|<(script|style|title|xmp)\b[^<>]*>(?:[^<]++|<(?!\/?\1\b))*+<\/\1\b(*SKIP)(*FAIL)'
+            . '|(<textarea\b(?:[^<>"\']|"[^"<]*"|\'[^\'<]*\')*+>)((?:[^<]++|<(?!\/?textarea\b))*+)(?=<\/textarea\b)/is',
+            static fn (array $match): string => $match[2] . str_replace('<', '&lt;', $match[3]),
+            $html,
+        ) ?? $html;
     }
 
     protected function parseHtml(string $markup, ?bool &$tooDeep): DOMDocument
