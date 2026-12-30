@@ -107,6 +107,8 @@ class HeadingIdTracker
      */
     public function trackId(string $id): void
     {
+        // Reserve what the renderer writes.
+        $id = StringUtil::scrubInvalidUtf8($id);
         if ($id !== '' && !isset($this->usedIds[$id])) {
             $this->usedIds[$id] = 0;
         }
@@ -298,7 +300,7 @@ class HeadingIdTracker
         // If heading has explicit id attribute, use it
         $idAttr = $node->getFoldedAttribute('id');
         if ($idAttr !== null) {
-            $id = $idAttr;
+            $id = StringUtil::scrubInvalidUtf8($idAttr);
             // Track explicit IDs so auto-generated IDs don't conflict
             if (!isset($this->usedIds[$id])) {
                 $this->usedIds[$id] = 0;

@@ -6536,7 +6536,7 @@ class BlockParser
     {
         if ($this->collectWarnings) {
             $this->anchorLinks[] = [
-                'fragment' => $fragment,
+                'fragment' => StringUtil::scrubInvalidUtf8($fragment),
                 'line' => $line,
                 'column' => $column,
             ];
@@ -6588,7 +6588,7 @@ class BlockParser
         if ($node->hasAttribute('id')) {
             $id = $node->getAttribute('id');
             if ($id !== null && $id !== '') {
-                $ids[$id] = true;
+                $ids[StringUtil::scrubInvalidUtf8($id)] = true;
             }
         }
 

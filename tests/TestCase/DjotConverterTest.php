@@ -3978,4 +3978,18 @@ DJOT;
             $html,
         );
     }
+
+    public function testExplicitIdWithInvalidUtf8IsReservedAsWritten(): void
+    {
+        $converter = new DjotConverter(warnings: true);
+        $html = $converter->convert("{#a\xE9}\np\n\n# a\u{FFFD}\n\n[a\u{FFFD}][] [x](#a\xE9)");
+
+        $this->assertStringContainsString("<p id=\"a\u{FFFD}\">", $html);
+        $this->assertStringContainsString("<section id=\"a\u{FFFD}-1\">", $html);
+        $this->assertStringContainsString("<a href=\"#a\u{FFFD}-1\">a\u{FFFD}</a>", $html);
+        $this->assertSame([], $converter->getWarnings());
+
+        $converter->convert("# a\xE9\n\n[x](#a\xE9)");
+        $this->assertSame([], $converter->getWarnings());
+    }
 }
