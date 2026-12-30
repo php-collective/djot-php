@@ -391,7 +391,9 @@ class MarkdownToDjot
                     $line,
                     $definition,
                 ) === 1
-                && $this->balancedDestination($definition[2]);
+                // Validity only matters with a title or a line below.
+                && (($definition[3] === '' && ($i + 1 >= $lineCount || trim($lines[$i + 1]) === ''))
+                    || $this->balancedDestination($definition[2]));
             // Djot takes a reference title from an attribute block, not from the definition.
             $definedTitle = $isReferenceDefinition ? $definition[3] : '';
             $titleLine = $isReferenceDefinition && $definedTitle === '' && $i + 1 < $lineCount
@@ -969,7 +971,7 @@ class MarkdownToDjot
             return true;
         }
         $depth = 0;
-        $parentheses = (string)preg_replace('/\\\\.|[^()]++/', '', $destination);
+        $parentheses = (string)preg_replace('/\\\\.|[^()\\\\]++/', '', $destination);
         for ($at = 0, $length = strlen($parentheses); $at < $length; $at++) {
             $depth += $parentheses[$at] === '(' ? 1 : -1;
             if ($depth < 0) {
