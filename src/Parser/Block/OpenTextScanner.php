@@ -10,8 +10,9 @@ use Djot\Parser\Utility\AttributeParser;
 use Djot\Parser\Utility\IndentationHelper;
 
 /**
- * Follows the block structure of a quote's inner lines to tell whether they leave a paragraph
- * or heading open, which is what lets an unmarked line continue the quote (djot.js `isLazy`).
+ * Follows the block structure of the lines of a quote, list item, definition body or note to tell
+ * whether they leave a paragraph or heading open, which is what lets a line without the
+ * container's marker or indentation continue it (djot.js `isLazy`).
  *
  * Works line by line on a stack of open containers and one open leaf block, as djot.js does.
  * It builds no nodes and has no side effects. Which lines open a block must stay in sync with
@@ -31,9 +32,10 @@ final class OpenTextScanner
     /**
      * Open containers, outermost first: quote, div, item, term (a definition list item) or footnote.
      * `indent` is the marker's column and `width` the indentation taken off the lines below it, both
-     * counted from the content of the container around it; `length` is a div's fence length.
+     * counted from the content of the container around it; `length` is a div's fence length and
+     * `line` the index of the marker's line.
      *
-     * @var list<array{type: string, indent: int, width: int, length: int}>
+     * @var list<array{type: string, indent: int, width: int, length: int, line: int}>
      */
     private array $containers = [];
 
@@ -78,9 +80,18 @@ final class OpenTextScanner
     private int $readOffset = 0;
 
     /**
-     * Count of lines scanned.
+     * Index of the first line not scanned yet.
      */
     private int $scanned = 0;
+
+    private int $lastBlank = -1;
+
+    private int $maxContainers = 0;
+
+    /**
+     * Total width of the open containers while they are all list items and terms, else null.
+     */
+    private ?int $flatWidth = 0;
 
     /**
      * @param \Djot\Parser\Block\FencedBlockParser $fences
@@ -88,7 +99,6 @@ final class OpenTextScanner
      * @param \Closure(string): bool $isOneLineBlock Whether a line is a table row, thematic break or closed attribute block.
      * @param \Closure(string, bool): bool $interruptsText Whether a line ends the paragraph above it, which starts on a list marker's line or not.
      * @param \Closure(string, array{depth: int, inQuote: bool, quoteChar: string, pendingEscape: bool}): array{depth: int, inQuote: bool, quoteChar: string, pendingEscape: bool} $scanBraces
-     * @param int $maxContainers Content nested deeper than this is literal text.
      */
     public function __construct(
         private readonly FencedBlockParser $fences,
@@ -96,32 +106,106 @@ final class OpenTextScanner
         private readonly Closure $isOneLineBlock,
         private readonly Closure $interruptsText,
         private readonly Closure $scanBraces,
-        private readonly int $maxContainers,
     ) {
     }
 
     /**
-     * Whether $lines leave a paragraph or heading open that an unmarked line can continue.
-     * Lines seen by an earlier call are not read again.
+     * A scanner that starts at line $start, inside a definition body if $inDefinition.
+     *
+     * @param int $start
+     * @param int $maxContainers Content nested deeper than this is literal text.
+     * @param bool $inDefinition
+     */
+    public function startingAt(int $start, int $maxContainers, bool $inDefinition = false): self
+    {
+        $scanner = clone $this;
+        $scanner->scanned = $start;
+        $scanner->maxContainers = $maxContainers;
+        if ($inDefinition) {
+            $scanner->open('term', 0, 2);
+        }
+
+        return $scanner;
+    }
+
+    /**
+     * Read the lines before index $end. Lines read by an earlier call are not read again.
      *
      * @param array<string> $lines
-     * @param string $next The unmarked line, which opens no block.
+     * @param int $end
      */
-    public function takesLazyLine(array $lines, string $next): bool
+    public function scanTo(array $lines, int $end): void
     {
-        for ($count = count($lines); $this->scanned < $count; $this->scanned++) {
+        for (; $this->scanned < $end; $this->scanned++) {
             $this->scanLine($lines);
         }
+    }
+
+    public function hasOpenText(): bool
+    {
+        return $this->leaf === 'text' || $this->leaf === 'heading';
+    }
+
+    public function isInHeading(): bool
+    {
+        return $this->leaf === 'heading';
+    }
+
+    public function isInCode(): bool
+    {
+        return $this->leaf === 'code';
+    }
+
+    public function isVerbatim(): bool
+    {
+        return $this->leaf === 'code' || $this->leaf === 'comment';
+    }
+
+    /**
+     * Whether a fence, comment or div is open that a blank line does not end.
+     */
+    public function holdsBlankLine(): bool
+    {
+        foreach ($this->containers as $container) {
+            if ($container['type'] === 'quote' || $container['type'] === 'div') {
+                return $container['type'] === 'div';
+            }
+        }
+
+        return $this->isVerbatim();
+    }
+
+    /**
+     * Whether the lines before index $end leave a paragraph or heading open that a lazy line can continue.
+     *
+     * @param array<string> $lines
+     * @param string $next The lazy line, which opens no block.
+     * @param int|null $end Index of the first line not to read, or null to read them all.
+     */
+    public function takesLazyLine(array $lines, string $next, ?int $end = null): bool
+    {
+        $this->scanTo($lines, $end ?? count($lines));
         if ($this->leaf === 'attributes' && $this->fences->parseFencedCommentOpener($next) !== null) {
             // After the quote an indented `%%%` would open a comment and hide the text below it.
             $this->startText(0);
         }
 
-        return $this->leaf === 'text' || $this->leaf === 'heading';
+        return $this->hasOpenText();
     }
 
     /**
-     * Take a lazy line, which changes nothing that is open.
+     * Pass over a lazy line the container took. It changes nothing that is open, unless it ends a heading.
+     */
+    public function skipLine(bool $endsHeading = false): void
+    {
+        if ($endsHeading) {
+            $this->startText(0);
+        }
+        $this->scanned++;
+    }
+
+    /**
+     * Take a lazy line of a quote.
      *
      * @param string $line
      * @param int $lead Indentation of the quote's first line.
@@ -163,7 +247,14 @@ final class OpenTextScanner
         $pos = strspn($line, " \t");
         $matched = 0;
         $reachesContent = true;
-        foreach ($this->containers as $container) {
+        $containers = $this->containers;
+        if ($this->flatWidth !== null && ($pos === $end || strspn($line, ' ', 0, $this->flatWidth + 1) > $this->flatWidth - 1) && $containers !== []) {
+            // Indented past every marker, so there is no need to look at each container.
+            $matched = count($containers);
+            $base = min($this->flatWidth, $pos);
+            $containers = [];
+        }
+        foreach ($containers as $index => $container) {
             if ($container['type'] === 'quote') {
                 if (!$this->isQuoteMarker($line, $pos)) {
                     break;
@@ -184,6 +275,12 @@ final class OpenTextScanner
                 if ($pos < $end && $indent <= $container['indent']) {
                     break;
                 }
+                if ($pos < $end && $indent < $container['width'] && $container['type'] === 'item' && $container['line'] < $this->lastBlank) {
+                    // The least indented line below a blank line sets how much the item takes off.
+                    $container['width'] = $indent;
+                    array_splice($this->containers, $index, 1, [$container]);
+                    $this->measure();
+                }
                 $reachesContent = $indent >= $container['width'];
                 $base = $this->skipColumns($line, $base, $pos, $container['width']);
             }
@@ -192,13 +289,16 @@ final class OpenTextScanner
 
         $inside = $matched === count($this->containers);
         if ($inside && ($this->leaf === 'code' || $this->leaf === 'comment')) {
-            if (($line[$pos] ?? '') === $this->fenceChar && $this->closesFence(substr($line, $pos))) {
+            if ($pos === $end) {
+                $this->lastBlank = $this->scanned;
+            } elseif ($line[$pos] === $this->fenceChar && $this->closesFence(substr($line, $pos))) {
                 $this->leaf = null;
             }
 
             return;
         }
         if ($pos === $end || trim($line) === '') {
+            $this->lastBlank = $this->scanned;
             $this->closeTo($matched);
 
             return;
@@ -251,7 +351,9 @@ final class OpenTextScanner
                 $closed = $this->attributeState === 'done' && trim(substr($line, $stop + 1)) === '';
                 $this->leaf = null;
                 if (!$closed) {
-                    $this->startText($pos);
+                    $first = $this->readLine;
+                    $this->startText($this->readOffset, $this->textStart);
+                    $this->readLine = $first;
                 }
             }
 
@@ -283,6 +385,8 @@ final class OpenTextScanner
     {
         $end = strlen($line);
         $opened = false;
+        // Columns between where a marker line's content is stripped to and where it starts.
+        $offset = 0;
         $inside = $matched === count($this->containers);
         // The container whose first content the line is.
         $startedBy = $inside && $this->leaf === 'empty' ? $this->containers[$matched - 1]['type'] : '';
@@ -300,7 +404,7 @@ final class OpenTextScanner
                     $this->closeTo($matched);
                     $opened = true;
                 }
-                $this->containers[] = ['type' => 'quote', 'indent' => $indent, 'width' => 0, 'length' => 0];
+                $this->open('quote', $indent, 0);
                 $this->captionDepth = null;
                 $matched++;
                 $startedBy = 'quote';
@@ -340,8 +444,19 @@ final class OpenTextScanner
             $leaf = $this->leafOpenedBy($rest, $indent, $keepsAbbreviation);
             if ($leaf !== null) {
                 $this->closeTo($matched);
-                $this->leaf = $leaf === 'none' ? null : $leaf;
-                $this->leafIndent = $indent;
+                $this->leaf = match ($leaf) {
+                    'none' => null,
+                    'rejected' => 'attributes',
+                    default => $leaf,
+                };
+                $this->leafIndent = match ($leaf) {
+                    'rejected' => PHP_INT_MAX,
+                    'attributes' => $indent + $offset,
+                    default => $indent,
+                };
+                $this->textStart = $startedBy;
+                $this->readLine = $this->scanned;
+                $this->readOffset = $pos;
                 $this->captionDepth = $char === '|' ? $matched : null;
 
                 return;
@@ -356,7 +471,7 @@ final class OpenTextScanner
             }
             [$type, $markerLength, $width, $length] = $container;
             $this->closeTo($matched);
-            $this->containers[] = ['type' => $type, 'indent' => $indent, 'width' => $type === 'div' ? 0 : $indent + $width, 'length' => $length];
+            $this->open($type, $indent, $type === 'div' ? 0 : $indent + $width, $length);
             $this->captionDepth = null;
             $matched++;
             $opened = true;
@@ -369,6 +484,7 @@ final class OpenTextScanner
             $pos += $markerLength;
             $pos += strspn($line, " \t", $pos);
             $base = $type === 'term' || $this->startsList(substr($line, $pos)) ? $strip : $pos;
+            $offset = max(0, $base - $strip);
             if ($pos === $end) {
                 $this->leaf = $type === 'footnote' ? null : 'empty';
 
@@ -397,7 +513,8 @@ final class OpenTextScanner
     }
 
     /**
-     * The leaf block $rest opens, 'none' for one that is over with its line, or null.
+     * The leaf block $rest opens, 'none' for one that is over with its line, 'rejected' for a line
+     * that only looks like one, or null.
      *
      * @param string $rest
      * @param int $indent
@@ -432,7 +549,8 @@ final class OpenTextScanner
                 return preg_match('/^\[(?!\^[^\]])[^\]]*\]:(?:[ \t]+\S*)?[ \t]*$/', $rest) === 1 ? 'reference' : null;
             case '{':
                 if (($this->isOneLineBlock)($rest)) {
-                    return 'none';
+                    // Attributes the block parser does not take become text with the next line of the block.
+                    return preg_match('/^\{\s*[.#a-zA-Z%}]/', $rest) === 1 ? 'none' : 'rejected';
                 }
                 // Only some unclosed attribute lines end a paragraph or heading above them.
                 if (($this->leaf === 'text' || $this->leaf === 'heading') && !AttributeParser::opensUnclosedBlock($rest)) {
@@ -547,8 +665,28 @@ final class OpenTextScanner
                 $this->captionDepth = null;
             }
             array_splice($this->containers, $count);
+            $this->measure();
         }
         $this->leaf = null;
+    }
+
+    private function open(string $type, int $indent, int $width, int $length = 0): void
+    {
+        $this->containers[] = ['type' => $type, 'indent' => $indent, 'width' => $width, 'length' => $length, 'line' => $this->scanned];
+        $this->flatWidth = $this->flatWidth !== null && ($type === 'item' || $type === 'term') ? $this->flatWidth + $width : null;
+    }
+
+    private function measure(): void
+    {
+        $this->flatWidth = 0;
+        foreach ($this->containers as $container) {
+            if ($container['type'] !== 'item' && $container['type'] !== 'term') {
+                $this->flatWidth = null;
+
+                return;
+            }
+            $this->flatWidth += $container['width'];
+        }
     }
 
     private function isQuoteMarker(string $line, int $pos): bool

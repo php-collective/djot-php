@@ -1,0 +1,99 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Djot\Test\TestCase\Parser;
+
+use Djot\DjotConverter;
+use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\TestCase;
+
+/**
+ * Lines without the indentation of a list item, definition body or note continue it only while
+ * its text is open.
+ */
+class ContainerLazyLineTest extends TestCase
+{
+    #[DataProvider('provideLazyLines')]
+    public function testLazyLine(string $djot, string $expected): void
+    {
+        $this->assertSame($expected, (new DjotConverter())->convert($djot));
+    }
+
+    /**
+     * @return array<string, array{string, string}>
+     */
+    public static function provideLazyLines(): array
+    {
+        return [
+            'thematic break after a nested list' => [
+                "- x\n\n  - a\n  ---\noutside",
+                "<ul>\n<li>\nx\n<ul>\n<li>\na\n</li>\n</ul>\n<hr>\n</li>\n</ul>\n<p>outside</p>\n",
+            ],
+            'fence after a nested list' => [
+                "- x\n\n  - a\n  ~~~\n  code\n  ~~~\noutside",
+                "<ul>\n<li>\nx\n<ul>\n<li>\na\n</li>\n</ul>\n<pre><code>code\n</code></pre>\n</li>\n</ul>\n<p>outside</p>\n",
+            ],
+            'thematic break after a list two levels deep' => [
+                "- x\n\n  - y\n\n    - a\n    ---\n  out\nafter",
+                "<ul>\n<li>\nx\n<ul>\n<li>\ny\n<ul>\n<li>\na\n</li>\n</ul>\n<hr>\n</li>\n</ul>\nout\nafter\n</li>\n</ul>\n",
+            ],
+            'fence in a closed list item of a definition' => [
+                ": t\n\n  - first\n\n    ~~~\n    body\n  - next\nlazy",
+                "<dl>\n<dt>t</dt>\n<dd>\n<ul>\n<li>\n<p>first</p>\n<pre><code>body\n</code></pre>\n</li>\n<li>\n<p>next\nlazy</p>\n</li>\n</ul>\n</dd>\n</dl>\n",
+            ],
+            'heading before a list with a fence in a definition' => [
+                ": t\n\n  # h\n\n  - first\n\n    ~~~\n    body\n  - next\nlazy",
+                "<dl>\n<dt>t</dt>\n<dd>\n<h1 id=\"h\">h</h1>\n<ul>\n<li>\n<p>first</p>\n<pre><code>body\n</code></pre>\n</li>\n<li>\n<p>next\nlazy</p>\n</li>\n</ul>\n</dd>\n</dl>\n",
+            ],
+            'fence line in a reference URL of a definition' => [
+                ": t\n\n  [r]: url\n    ~~~\n  [r][]\nlazy",
+                "<dl>\n<dt>t</dt>\n<dd>\n<p><a href=\"url~~~\">r</a>\nlazy</p>\n</dd>\n</dl>\n",
+            ],
+            'list and break in a nested definition' => [
+                ": t\n\n  : u\n\n    - a\n    ---\n  outside\nafter",
+                "<dl>\n<dt>t</dt>\n<dd>\n<dl>\n<dt>u</dt>\n<dd>\n<ul>\n<li>\na\n</li>\n</ul>\n<hr>\n</dd>\n</dl>\n<p>outside\nafter</p>\n</dd>\n</dl>\n",
+            ],
+            'quote marker without a space in a definition' => [
+                ": t\n\n  definition\n>5 units",
+                "<dl>\n<dt>t</dt>\n<dd>\n<p>definition\n&gt;5 units</p>\n</dd>\n</dl>\n",
+            ],
+            'braced inline line in a definition' => [
+                ": t\n\n  a\n{+b+}",
+                "<dl>\n<dt>t</dt>\n<dd>\n<p>a\n<ins>b</ins></p>\n</dd>\n</dl>\n",
+            ],
+            'unclosed attribute line after a definition' => [
+                ": t\n\n  a\n{%b",
+                "<dl>\n<dt>t</dt>\n<dd>\n<p>a</p>\n</dd>\n</dl>\n<p>{%b</p>\n",
+            ],
+            'abbreviation definition below a definition paragraph' => [
+                ": t\n\n  a\n*[AB]: x",
+                "<dl>\n<dt>t</dt>\n<dd>\n<p>a\n*[<abbr title=\"x\">AB</abbr>]: x</p>\n</dd>\n</dl>\n",
+            ],
+            'fence of a marker-line sublist' => [
+                "- - ~~~\n a\nlazy",
+                "<ul>\n<li>\n<ul>\n<li>\n<pre><code></code></pre>\n</li>\n</ul>\na\nlazy\n</li>\n</ul>\n",
+            ],
+            'fence in a list indented less than the item content' => [
+                "- a\n\n 1. ~~~\n  #h\nb",
+                "<ul>\n<li>\na\n<ol>\n<li>\n<pre><code>#h\n</code></pre>\n</li>\n</ol>\n</li>\n</ul>\n<p>b</p>\n",
+            ],
+            'indented comment marker below a less indented paragraph' => [
+                "1. a\n\n b\n  %%%\nlazy",
+                "<ol>\n<li>\n<p>a</p>\n<p>b\n%%%\nlazy</p>\n</li>\n</ol>\n",
+            ],
+            'heading in a footnote' => [
+                "[^n]: # h\nlazy\n\nref[^n]",
+                "<p>ref<a id=\"fnref1\" href=\"#fn1\" role=\"doc-noteref\"><sup>1</sup></a></p>\n<section role=\"doc-endnotes\">\n<hr>\n<ol>\n<li id=\"fn1\">\n<h1 id=\"h-lazy\">h\nlazy</h1>\n<p><a href=\"#fnref1\" role=\"doc-backlink\">↩︎</a></p>\n</li>\n</ol>\n</section>\n",
+            ],
+            'list after a fence in a footnote' => [
+                "[^n]: a\n\n  - ~~~\n    b\n  - c\nlazy\n\nref[^n]",
+                "<p>ref<a id=\"fnref1\" href=\"#fn1\" role=\"doc-noteref\"><sup>1</sup></a></p>\n<section role=\"doc-endnotes\">\n<hr>\n<ol>\n<li id=\"fn1\">\n<p>a</p>\n<ul>\n<li>\n<pre><code>b\n</code></pre>\n</li>\n<li>\nc\nlazy\n</li>\n</ul>\n<p><a href=\"#fnref1\" role=\"doc-backlink\">↩︎</a></p>\n</li>\n</ol>\n</section>\n",
+            ],
+            'unclosed attribute line after a footnote' => [
+                "[^n]: a\n{.c\n\nref[^n]",
+                "<p>{.c</p>\n<p>ref<a id=\"fnref1\" href=\"#fn1\" role=\"doc-noteref\"><sup>1</sup></a></p>\n<section role=\"doc-endnotes\">\n<hr>\n<ol>\n<li id=\"fn1\">\n<p>a<a href=\"#fnref1\" role=\"doc-backlink\">↩︎</a></p>\n</li>\n</ol>\n</section>\n",
+            ],
+        ];
+    }
+}

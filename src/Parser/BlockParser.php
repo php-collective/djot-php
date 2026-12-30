@@ -94,6 +94,8 @@ class BlockParser
 
     private int $nestingDepth = 0;
 
+    private ?OpenTextScanner $scanner = null;
+
     /**
      * Line index of row 0 while tryParseTable() parses a dedented slice of its rows.
      */
@@ -599,6 +601,8 @@ class BlockParser
         } finally {
             $this->collectingReferences = false;
             $this->deferredReferences = [];
+            // It holds closures over this parser.
+            $this->scanner = null;
         }
     }
 
@@ -2007,11 +2011,11 @@ class BlockParser
     }
 
     /**
-     * A scanner for the inner lines of a block quote in the container being parsed.
+     * A scanner for the lines of a container that starts in the block being parsed.
      */
-    private function openTextScanner(): OpenTextScanner
+    private function openTextScanner(int $start = 0, bool $inDefinition = false): OpenTextScanner
     {
-        return new OpenTextScanner(
+        $this->scanner ??= new OpenTextScanner(
             $this->fencedBlockParser,
             $this->listParser,
             $this->leavesNoParagraph(...),
@@ -2019,193 +2023,9 @@ class BlockParser
                 ? $this->allowsImmediateNestedBlock(ltrim($line, " \t"), [$line], 0)
                 : $this->startsNewBlock($line, [$line], 0),
             $this->scanBraceState(...),
-            self::MAX_NESTING_DEPTH - $this->nestingDepth,
         );
-    }
 
-    /**
-     * Whether collected container lines leave a paragraph open, as far as the container tracker can tell.
-     *
-     * @param array<string> $innerLines
-     * @param int $trackedLines Count of inner lines already tracked, advanced in place.
-     * @param array{inFence:bool,fenceChar:string,fenceLength:int,inComment:bool,commentLength:int,paragraphOpen:bool,headingOpen:bool} $state
-     * @param array<array{type: string, indent: int, length: int}>|null $containers Null once the container tracker gave up.
-     *
-     * @return bool|null Null when a line left a container in a way only the block parsers can judge.
-     */
-    private function containersLeaveParagraphOpen(array $innerLines, int &$trackedLines, array &$state, ?array &$containers): ?bool
-    {
-        for ($count = count($innerLines); $containers !== null && $trackedLines < $count; $trackedLines++) {
-            if (!$this->trackBlockQuoteLine($innerLines[$trackedLines], $state, $containers)) {
-                $containers = null;
-            }
-        }
-
-        return $containers !== null ? $state['paragraphOpen'] : null;
-    }
-
-    /**
-     * Track what one inner line of a block quote leaves open inside nested containers.
-     *
-     * Looks behind list markers and nested ">" prefixes, so a fence or div opened
-     * in a quoted list item is seen to open and to close.
-     *
-     * @param string $line Inner content line (after the "> " marker is stripped).
-     * @param array{inFence:bool,fenceChar:string,fenceLength:int,inComment:bool,commentLength:int,paragraphOpen:bool,headingOpen:bool} $state
-     * @param array<array{type: string, indent: int, length: int}> $containers Open list items, nested quotes, divs and a
-     *     trailing reference definition, outermost first. `length` is a div's fence length.
-     *
-     * @return bool False when the line leaves a container in a way only the block parsers can judge.
-     */
-    private function trackBlockQuoteLine(string $line, array &$state, array &$containers): bool
-    {
-        $length = strlen($line);
-        $pos = strspn($line, " \t");
-        // A reference definition is always innermost; it only holds indented lines of its own.
-        $reference = $containers !== [] && $containers[count($containers) - 1]['type'] === 'reference'
-            ? array_pop($containers)
-            : null;
-        $verbatim = $state['inFence'] || $state['inComment'];
-        $written = 0;
-        foreach ($containers as $index => $container) {
-            if ($container['type'] === 'quote') {
-                if ($this->isQuotePrefixAt($line, $pos)) {
-                    $pos++;
-                    $written = $pos + 1;
-                    $pos += strspn($line, " \t", $pos);
-
-                    continue;
-                }
-                // A blank line ends a quote and whatever it holds.
-                if ($pos === $length) {
-                    array_splice($containers, $index);
-                    $state['inFence'] = false;
-                    $state['inComment'] = false;
-                    $state['paragraphOpen'] = false;
-
-                    return true;
-                }
-                // A lazy line continues the open paragraph and leaves the quotes open.
-                if (!$verbatim && $state['paragraphOpen'] && !$this->endsLazyContinuation(substr($line, $written))) {
-                    return true;
-                }
-            } elseif ($container['type'] !== 'item' || $pos === $length || $pos > $container['indent']) {
-                continue;
-            }
-            // With no paragraph to continue, a line opening a block outside a quote, or
-            // a marker in the item's own column, the container ends and the line starts over.
-            $endsContainer = !$verbatim && (
-                !$state['paragraphOpen']
-                || $container['type'] === 'quote'
-                || ($pos === $container['indent']
-                    && $this->listParser->parseListItemMarker(substr($line, $pos)) !== null)
-            );
-            if ($endsContainer) {
-                array_splice($containers, $index);
-                $state['paragraphOpen'] = false;
-
-                break;
-            }
-
-            // A dedented closer still ends a div that encloses the list.
-            return $container['type'] === 'item' && !$verbatim
-                && $this->closeBlockQuoteDiv(substr($line, $pos), $state, $containers, $index - 1);
-        }
-
-        $rest = substr($line, $pos);
-        if (
-            $reference !== null && $pos > $reference['indent'] && $rest !== ''
-            && !preg_match('/^\[[^\]]*\]:(?=[ \t]|$)/', $rest) && !$this->startsNewBlock($rest)
-        ) {
-            $containers[] = $reference;
-
-            return true;
-        }
-        if ($state['inFence'] || $state['inComment'] || $rest === '') {
-            $this->trackBlockQuoteLazyState($rest, $state);
-
-            return true;
-        }
-        if ($this->closeBlockQuoteDiv($rest, $state, $containers, count($containers) - 1)) {
-            return true;
-        }
-        if ($state['paragraphOpen']) {
-            return !$this->startsNewBlock($rest);
-        }
-
-        // Content nested past the parser's depth cap is literal text, so stop opening containers there.
-        $remaining = self::MAX_NESTING_DEPTH - $this->nestingDepth - count($containers);
-        while ($remaining-- > 0) {
-            if ($this->isQuotePrefixAt($line, $pos)) {
-                $containers[] = ['type' => 'quote', 'indent' => $pos, 'length' => 0];
-                $pos++;
-                $pos += strspn($line, " \t", $pos);
-                if ($pos === $length) {
-                    return true;
-                }
-
-                continue;
-            }
-            $rest = substr($line, $pos);
-            $divInfo = $this->fencedBlockParser->parseDivFenceOpener($rest);
-            if ($divInfo !== null) {
-                $containers[] = ['type' => 'div', 'indent' => $pos, 'length' => $divInfo['length']];
-
-                return true;
-            }
-            if (preg_match('/^\[[^\]]*\]:(?:[ \t]+\S*)?[ \t]*$/', $rest)) {
-                // A footnote definition holds blocks of its own, and the list parser reads a
-                // definition's indented lines its own way; leave both to the flat tracker.
-                if (str_starts_with($rest, '[^') || in_array('item', array_column($containers, 'type'), true)) {
-                    return false;
-                }
-                $containers[] = ['type' => 'reference', 'indent' => $pos, 'length' => 0];
-
-                return true;
-            }
-            if ($this->leavesNoParagraph($rest)) {
-                return true;
-            }
-            $marker = $this->listParser->parseListItemMarker($rest);
-            if ($marker === null) {
-                break;
-            }
-            $containers[] = ['type' => 'item', 'indent' => $pos, 'length' => 0];
-            $pos = $length - strlen($marker['content']);
-            $pos += strspn($line, " \t", $pos);
-            if ($pos === $length) {
-                return true;
-            }
-        }
-
-        $rest = substr($line, $pos);
-        // Blocks end a heading where they would not end a paragraph; leave it to the flat tracker.
-        if (preg_match('/^#{1,6}(?:[ \t]|$)/', $rest)) {
-            return false;
-        }
-        $this->trackBlockQuoteLazyState($rest, $state);
-
-        return true;
-    }
-
-    /**
-     * Close the div at $index when the line is its closer.
-     *
-     * @param string $content
-     * @param array{inFence:bool,fenceChar:string,fenceLength:int,inComment:bool,commentLength:int,paragraphOpen:bool,headingOpen:bool} $state
-     * @param array<array{type: string, indent: int, length: int}> $containers
-     * @param int $index
-     */
-    private function closeBlockQuoteDiv(string $content, array &$state, array &$containers, int $index): bool
-    {
-        $div = $containers[$index] ?? null;
-        if ($div === null || $div['type'] !== 'div' || !$this->fencedBlockParser->isDivFenceCloser($content, $div['length'])) {
-            return false;
-        }
-        array_splice($containers, $index);
-        $state['paragraphOpen'] = false;
-
-        return true;
+        return $this->scanner->startingAt($start, self::MAX_NESTING_DEPTH - $this->nestingDepth, $inDefinition);
     }
 
     /**
@@ -2480,165 +2300,6 @@ class BlockParser
     }
 
     /**
-     * @param string $content
-     * @param array{inFence:bool,fenceChar:string,fenceLength:int,inComment:bool,commentLength:int,paragraphOpen:bool,headingOpen:bool} $state
-     * @param array<int> $divFences
-     * @param int $quoteDepth
-     * @param int $level Containers already opened on this line.
-     * @param int|null $breakRun Length of the line's trailing run of `-`, `*`, space and tab; every
-     *   nested call sees a suffix of the line, so this tells in O(1) whether a suffix can be a thematic break.
-     */
-    private function trackDefinitionLazyState(
-        string $content,
-        array &$state,
-        array &$divFences,
-        int &$quoteDepth,
-        int $level = 0,
-        ?int $breakRun = null,
-    ): void {
-        $breakRun ??= strlen($content) - strlen(rtrim($content, "-* \t"));
-        if ($state['headingOpen'] && !$state['inFence'] && !$state['inComment']) {
-            // A heading takes lazy continuation lines, so it leaves a paragraph
-            // open below, and headingOpen stays set across those plain lines
-            // (as in the div-body scanner). A fence after the heading or its
-            // continuation lines still opens a code block; any other block
-            // start ends the heading too.
-            // An unclosed attribute line may close on a later line, which this scan cannot see.
-            if (
-                IndentationHelper::isBlankLine($content)
-                || ($this->startsHeadingBlock($content) && !AttributeParser::opensUnclosedBlock(ltrim($content, " \t")))
-            ) {
-                $state['headingOpen'] = false;
-                // A brace line the attribute parser rejects goes on as paragraph text.
-                if (
-                    !str_starts_with(ltrim($content, " \t"), '{')
-                    || $this->isSingleLineBlockAttribute(ltrim($content, ' '))
-                ) {
-                    $state['paragraphOpen'] = false;
-                }
-            }
-        }
-        if ($state['inFence'] || $state['inComment']) {
-            for ($depth = 0; $depth < $quoteDepth; $depth++) {
-                if (!preg_match('/^>[ \t]?(.*)$/', $content, $matches)) {
-                    $state['inFence'] = false;
-                    $state['inComment'] = false;
-                    $state['paragraphOpen'] = false;
-                    $quoteDepth = 0;
-
-                    break;
-                }
-                $content = $matches[1];
-            }
-        }
-        if (!$state['paragraphOpen'] && !$state['inFence'] && !$state['inComment']) {
-            $quoteDepth = 0;
-        }
-        if ($state['paragraphOpen'] && $quoteDepth > 0 && !$state['inFence'] && !$state['inComment']) {
-            // A paragraph inside block quotes: a line of bare markers closes it.
-            $inner = ltrim($content, " \t");
-            $markers = 0;
-            while ($markers < $quoteDepth && preg_match('/^>(?:[ \t]+|$)(.*)$/', $inner, $matches)) {
-                $inner = $matches[1];
-                $markers++;
-            }
-            if (trim($inner) === '') {
-                $state['paragraphOpen'] = false;
-                $quoteDepth = 0;
-
-                return;
-            }
-            if ($markers > 0 || !$this->startsNewBlock(ltrim($content, " \t"))) {
-                return;
-            }
-            $quoteDepth = 0;
-        }
-        if (!$state['inFence'] && !$state['inComment']) {
-            // Content nested past the parser's depth cap is literal text.
-            if ($level >= self::MAX_NESTING_DEPTH - $this->nestingDepth) {
-                $state['paragraphOpen'] = $state['paragraphOpen'] || !IndentationHelper::isBlankLine($content);
-
-                return;
-            }
-            // Headings and attribute lines dedent spaces only; a tab keeps them text.
-            $spaceTrimmed = ltrim($content, ' ');
-            // Indentation does not change which block a line opens.
-            $content = ltrim($content, " \t");
-            $divFence = $divFences !== [] ? $divFences[count($divFences) - 1] : null;
-            if ($divFence !== null && $this->fencedBlockParser->isDivFenceCloser($content, $divFence)) {
-                array_pop($divFences);
-                $state['paragraphOpen'] = false;
-
-                return;
-            }
-            if (!$state['paragraphOpen'] || $this->startsNewBlock($content)) {
-                $divInfo = $this->fencedBlockParser->parseDivFenceOpener($content);
-                if ($divInfo !== null) {
-                    $divFences[] = $divInfo['length'];
-                    $state['paragraphOpen'] = false;
-
-                    return;
-                }
-                // A footnote body continues like the item's own content.
-                if (str_starts_with($content, '[^') && preg_match('/^\[\^[^\]]+\]:(?:[ \t]+(.*))?$/', $content, $matches)) {
-                    $this->trackDefinitionLazyState($matches[1] ?? '', $state, $divFences, $quoteDepth, $level + 1, $breakRun);
-
-                    return;
-                }
-                // A heading takes lazy continuation lines, so an unindented
-                // plain line still belongs to it; headingOpen lets a fence
-                // right after the heading open a code block instead. Nested
-                // containers are not tracked closely enough to end such a fence.
-                if ($level === 0 && preg_match(self::HEADING_PATTERN, $spaceTrimmed) === 1) {
-                    $state['paragraphOpen'] = true;
-                    $state['headingOpen'] = true;
-
-                    return;
-                }
-                // These blocks contain no paragraph for an unindented line to extend.
-                if (
-                    $this->tableParser->isTableRow($content)
-                    || (strlen($content) <= $breakRun && preg_match('/^(?:[-*][ \t]*){3,}$/', $content))
-                    || (str_starts_with($content, '[') && preg_match('/^\[[^\]]*\]:(?:[ \t]+\S*)?[ \t]*$/', $content))
-                ) {
-                    $state['paragraphOpen'] = false;
-
-                    return;
-                }
-                if (str_starts_with($content, '{')) {
-                    $attrEnd = AttributeParser::findEnd($content);
-                    if (
-                        $attrEnd !== null && trim(substr($content, $attrEnd + 1)) === ''
-                        && AttributeParser::isValid(substr($content, 1, $attrEnd - 1))
-                    ) {
-                        $state['paragraphOpen'] = false;
-
-                        return;
-                    }
-                }
-                if (preg_match('/^>[ \t]?(.*)$/', $content, $matches)) {
-                    $this->trackDefinitionLazyState($matches[1], $state, $divFences, $quoteDepth, $level + 1, $breakRun);
-                    if ($state['inFence'] || $state['inComment'] || $state['paragraphOpen']) {
-                        $quoteDepth++;
-                    }
-
-                    return;
-                }
-                $marker = $this->listParser->parseListItemMarker($content);
-                if ($marker !== null) {
-                    $this->trackDefinitionLazyState($marker['content'], $state, $divFences, $quoteDepth, $level + 1, $breakRun);
-
-                    return;
-                }
-            }
-        }
-        $this->trackBlockQuoteLazyState($content, $state);
-        if (!$state['inFence'] && !$state['inComment']) {
-            $quoteDepth = 0;
-        }
-    }
-
-    /**
      * @param \Djot\Node\Node $parent
      * @param array<string> $lines
      * @param int $start
@@ -2709,6 +2370,7 @@ class BlockParser
         // Per body line: true when it still carries its source indentation.
         $bodyRaw = [];
         $bodyContentIndent = 0;
+        $scanner = $this->openTextScanner();
 
         while ($i < $count) {
             $currentLine = $lines[$i];
@@ -2745,17 +2407,6 @@ class BlockParser
                     $subIndent = $currentIndent;
                     $sawBlankLine = false;
                     $brokeForParentContent = false;
-                    $subState = [
-                        'inFence' => false,
-                        'fenceChar' => '',
-                        'fenceLength' => 0,
-                        'inComment' => false,
-                        'commentLength' => 0,
-                        'paragraphOpen' => false,
-                        'headingOpen' => false,
-                    ];
-                    $subContainers = [];
-                    $subTrackedLines = 0;
                     while ($i < $count) {
                         $subLine = $lines[$i];
                         if (IndentationHelper::isBlankLine($subLine)) {
@@ -2799,9 +2450,10 @@ class BlockParser
                             }
                             // Only an open paragraph takes a lazy line; after a fence or
                             // other block without one the line belongs outside the list.
-                            if ($this->containersLeaveParagraphOpen($subLines, $subTrackedLines, $subState, $subContainers) === false) {
+                            if (!$scanner->takesLazyLine($lines, $subLine, $i)) {
                                 break;
                             }
+                            $scanner->skipLine();
                             // Otherwise it's lazy continuation at base level - include in nested content
                             $subLines[] = $trimmedLine;
                             $subLineMap[] = $this->sourceLineFor($lineMap, $i);
@@ -2909,44 +2561,28 @@ class BlockParser
             if ($markerLineSublist && $contentColumn > $contentIndent) {
                 $itemLines[0] = str_repeat(' ', $contentColumn - $contentIndent) . $itemContent;
             }
-            $itemState = [
-                'inFence' => false,
-                'fenceChar' => '',
-                'fenceLength' => 0,
-                'inComment' => false,
-                'commentLength' => 0,
-                'paragraphOpen' => false,
-                'headingOpen' => false,
-            ];
-            $itemDivFences = [];
-            $itemQuoteDepth = 0;
-            $this->trackDefinitionLazyState($itemContent, $itemState, $itemDivFences, $itemQuoteDepth);
-            $plainParagraph = $itemState['paragraphOpen'] && !$this->opensBlock($itemContent);
+            // It reads the source lines from the marker on.
+            $scanner = $this->openTextScanner($i - 1);
+            $plainParagraph = !$this->opensBlock($itemContent);
             $paragraphCodeWidth = $plainParagraph
                 ? $this->codeSpanDelimiterAfterListLine($itemContent)
                 : 0;
-            // The open paragraph of a note or list item on the marker line, which an
-            // under-indented block line closes.
-            $itemNoteOpen = $itemState['paragraphOpen']
-                && (str_starts_with($itemContent, '[^') || $this->listParser->parseListItemMarker($itemContent) !== null);
-
             while ($i < $count) {
                 $nextLine = $lines[$i];
 
                 if (IndentationHelper::isBlankLine($nextLine)) {
-                    if (!$itemState['inFence'] && !$itemState['inComment'] && $itemDivFences === []) {
+                    $scanner->scanTo($lines, $i);
+                    if (!$scanner->holdsBlankLine()) {
                         break;
                     }
                     // Keep the spaces past the content column: a raw or code block shows them.
                     $itemLines[] = IndentationHelper::stripLeadingIndent($nextLine, $contentIndent);
                     $itemLineMap[] = $this->sourceLineFor($lineMap, $i);
-                    $this->trackDefinitionLazyState('', $itemState, $itemDivFences, $itemQuoteDepth);
-                    if (!$itemState['paragraphOpen']) {
-                        $plainParagraph = false;
-                        $paragraphCodeWidth = 0;
-                    }
+                    $plainParagraph = false;
+                    $paragraphCodeWidth = 0;
                     $hasNonMarkerContinuation = true;
                     $i++;
+                    $scanner->scanTo($lines, $i);
 
                     continue;
                 }
@@ -2954,9 +2590,12 @@ class BlockParser
                 $nextIndent = IndentationHelper::getLeadingSpaces($nextLine);
                 $nextTrimmed = ltrim($nextLine);
                 // An unindented line is lazy text only when it opens no block.
-                if ($nextIndent <= $baseIndent && (!$itemState['paragraphOpen'] || $this->endsLazyContinuation($nextLine))) {
+                $lazy = $nextIndent <= $baseIndent;
+                if ($lazy && ($this->endsLazyContinuation($nextLine) || !$scanner->takesLazyLine($lines, $nextLine, $i))) {
                     break;
                 }
+
+                $scanner->scanTo($lines, $i);
 
                 // Check if next line starts a new list item at same level (base indent)
                 if ($nextIndent === $baseIndent) {
@@ -2976,13 +2615,13 @@ class BlockParser
                     }
                 }
 
-                $attributeInsideCode = $itemState['paragraphOpen']
+                $attributeInsideCode = $scanner->hasOpenText()
                     && $paragraphCodeWidth > 0
                     && $nextIndent >= $contentIndent
                     && preg_match('/^\{([^{}]+)\}\s*$/', $nextTrimmed);
                 // Check for list item attributes (must be at content indent, be a standalone attribute block)
                 if (
-                    !$itemState['inFence'] && !$itemState['inComment']
+                    !$scanner->isVerbatim()
                     && $nextIndent >= $contentIndent
                     && preg_match('/^\{([^{}]+)\}\s*$/', $nextTrimmed, $attrMatch)
                     && !$attributeInsideCode
@@ -2996,14 +2635,10 @@ class BlockParser
                 // Unless nested blocks in lists are enabled, indented block markers
                 // are treated as plain continuation text here.
                 if ($nextIndent >= $contentIndent) {
-                    // A note marked at the content column needs deeper lines.
-                    if ($itemNoteOpen && $nextIndent === $contentIndent && $this->opensBlock($nextLine)) {
-                        $itemState['paragraphOpen'] = false;
-                    }
                     // If the active list-nesting mode treats this indented line
                     // as a nested block, break out so normal nesting handles it.
                     if (
-                        !$itemState['inFence'] && !$itemState['inComment'] && $itemDivFences === []
+                        !$scanner->holdsBlankLine()
                         && $this->allowsImmediateNestedBlock($nextTrimmed, $lines, $i)
                     ) {
                         break;
@@ -3016,19 +2651,17 @@ class BlockParser
                     $itemLineMap[] = $this->sourceLineFor($lineMap, $i);
                 } else {
                     // Lazy continuation (not properly indented but not at base level either)
-                    if ($itemNoteOpen && $this->opensBlock($nextLine)) {
-                        $itemState['paragraphOpen'] = false;
-                    }
                     $itemLines[] = $nextTrimmed;
                     $itemLineMap[] = $this->sourceLineFor($lineMap, $i);
                 }
                 $tracked = $itemLines[count($itemLines) - 1];
-                $wasOpen = $itemState['paragraphOpen'];
-                $this->trackDefinitionLazyState($tracked, $itemState, $itemDivFences, $itemQuoteDepth);
-                if ($attributeInsideCode) {
-                    $itemState['paragraphOpen'] = true;
+                $wasOpen = $scanner->hasOpenText();
+                if ($lazy) {
+                    $scanner->skipLine();
+                } else {
+                    $scanner->scanTo($lines, $i + 1);
                 }
-                if ($itemState['paragraphOpen']) {
+                if ($scanner->hasOpenText()) {
                     if (!$wasOpen) {
                         $plainParagraph = !$this->opensBlock($tracked);
                     }
@@ -3046,8 +2679,6 @@ class BlockParser
                     $plainParagraph = false;
                     $paragraphCodeWidth = 0;
                 }
-                $itemNoteOpen = $itemState['paragraphOpen'] && (str_starts_with($tracked, '[^')
-                    || ($itemNoteOpen && $wasOpen && !$this->opensBlock($tracked)));
                 $hasNonMarkerContinuation = true;
                 $i++;
             }
@@ -3069,24 +2700,11 @@ class BlockParser
                 $gathered = [];
                 $gatheredLineMap = [];
                 $consumedThrough = $i;
-                $gatherState = [
-                    'inFence' => false,
-                    'fenceChar' => '',
-                    'fenceLength' => 0,
-                    'inComment' => false,
-                    'commentLength' => 0,
-                    'paragraphOpen' => false,
-                    'headingOpen' => false,
-                ];
-                $gatherDivFences = [];
-                $gatherQuoteDepth = 0;
-                $this->trackDefinitionLazyState($itemContent, $gatherState, $gatherDivFences, $gatherQuoteDepth);
                 while ($j < $count) {
                     $subLine = $lines[$j];
                     if (IndentationHelper::isBlankLine($subLine)) {
                         $gathered[] = '';
                         $gatheredLineMap[] = $this->sourceLineFor($lineMap, $j);
-                        $this->trackDefinitionLazyState('', $gatherState, $gatherDivFences, $gatherQuoteDepth);
                         $j++;
 
                         continue;
@@ -3095,12 +2713,14 @@ class BlockParser
                     if ($lineIndent < $contentIndent) {
                         // A lazy line continues the inner item's open paragraph.
                         if (
-                            !$gatherState['paragraphOpen'] || $gathered === [] || $gathered[array_key_last($gathered)] === ''
+                            $gathered === [] || $gathered[array_key_last($gathered)] === ''
                             || ($lineIndent <= $baseIndent ? $this->endsLazyContinuation($subLine) : $this->opensBlock($subLine))
                             || preg_match('/^:(?: |$)/', ltrim($subLine)) === 1
+                            || !$scanner->takesLazyLine($lines, $subLine, $j)
                         ) {
                             break;
                         }
+                        $scanner->skipLine();
                         $gathered[] = ltrim($subLine);
                         $gatheredLineMap[] = $this->sourceLineFor($lineMap, $j);
                         $j++;
@@ -3125,7 +2745,6 @@ class BlockParser
                     }
                     $gathered[] = IndentationHelper::stripLeadingIndent($subLine, $contentIndent);
                     $gatheredLineMap[] = $this->sourceLineFor($lineMap, $j);
-                    $this->trackDefinitionLazyState(ltrim($gathered[array_key_last($gathered)]), $gatherState, $gatherDivFences, $gatherQuoteDepth);
                     $j++;
                     $consumedThrough = $j;
                 }
@@ -3412,6 +3031,7 @@ class BlockParser
             }
             $list->appendChild($listItem);
         }
+        unset($scanner);
         if ($this->parseListItemBody($bodyItem, $bodyLines, $bodyLineMap, $bodyRaw, $bodyContentIndent)) {
             $list->setTight(false);
         }
@@ -3666,6 +3286,30 @@ class BlockParser
         return $body['raw'];
     }
 
+    /**
+     * Whether an unindented line ends a definition body instead of continuing its paragraph.
+     */
+    private function endsDefinitionBody(string $line): bool
+    {
+        if (str_starts_with($line, '^ ') || str_starts_with($line, '*[')) {
+            return false;
+        }
+
+        return $this->endsLazyContinuation($line) || $this->opensUnfinishedAttributes($line);
+    }
+
+    private function opensUnfinishedAttributes(string $line): bool
+    {
+        $state = 'scan';
+
+        return str_starts_with($line, '{') && AttributeParser::scanLine($line, 1, $state) === null;
+    }
+
+    private function mayHoldFence(string $line): bool
+    {
+        return str_contains($line, '```') || str_contains($line, '~~~');
+    }
+
     private static function stripOneSpace(string $line): string
     {
         return $line !== '' && ($line[0] === ' ' || $line[0] === "\t") ? substr($line, 1) : $line;
@@ -3887,32 +3531,22 @@ class BlockParser
                 $defLineMap[] = $terms[array_key_last($terms)]['sourceLine'];
             }
 
-            $lazyState = [
-                'inFence' => false,
-                'fenceChar' => '',
-                'fenceLength' => 0,
-                'inComment' => false,
-                'commentLength' => 0,
-                'paragraphOpen' => false,
-                'headingOpen' => false,
-            ];
-            if ($codeFenceInfo !== null) {
-                $this->trackBlockQuoteLazyState($codeFenceInfo, $lazyState);
-            }
-            $divFences = [];
-            $quoteDepth = 0;
-            if ($blockStartLine !== null) {
-                $this->trackDefinitionLazyState(substr($blockStartLine, 2), $lazyState, $divFences, $quoteDepth);
-            }
+            // A block on the marker line is read with its marker.
+            $scanner = $codeFenceInfo !== null || $blockStartLine !== null
+                ? $this->openTextScanner($i - 1)
+                : $this->openTextScanner($i, true);
+            // Only a fence makes blank lines count, so other bodies are not scanned for them.
+            $mayHoldFence = $codeFenceInfo !== null || $this->mayHoldFence($blockStartLine ?? '');
 
             while ($i < $count) {
                 $defLine = $lines[$i];
 
                 if (IndentationHelper::isBlankLine($defLine)) {
-                    $lazyState['paragraphOpen'] = false;
-                    $lazyState['headingOpen'] = false;
+                    if ($mayHoldFence) {
+                        $scanner->scanTo($lines, $i);
+                    }
                     // Spaces past the body indent are part of a code block.
-                    $defLines[] = $lazyState['inFence'] ? $defLine : '';
+                    $defLines[] = $scanner->isInCode() ? $defLine : '';
                     $defLineMap[] = $this->sourceLineFor($lineMap, $i);
                     $i++;
 
@@ -3923,17 +3557,15 @@ class BlockParser
                 // Must match the term loop's check, which accepts any number of spaces.
                 if (preg_match('/^:[ \t]+\+$/', $defLine)) {
                     if ($defLines !== []) {
-                        $allDefBlocks[] = ['lines' => $defLines, 'map' => $defLineMap, 'openFence' => $lazyState['inFence']];
+                        if ($mayHoldFence) {
+                            $scanner->scanTo($lines, $i);
+                        }
+                        $allDefBlocks[] = ['lines' => $defLines, 'map' => $defLineMap, 'openFence' => $scanner->isInCode()];
                         $defLines = [];
                         $defLineMap = [];
                     }
-                    // A fence or comment left open ends with its description.
-                    $lazyState['paragraphOpen'] = false;
-                    $lazyState['headingOpen'] = false;
-                    $lazyState['inFence'] = false;
-                    $lazyState['inComment'] = false;
-                    $divFences = [];
-                    $quoteDepth = 0;
+                    $scanner = $this->openTextScanner($i + 1, true);
+                    $mayHoldFence = false;
                     $i++;
 
                     continue;
@@ -3947,18 +3579,15 @@ class BlockParser
                 // Definition content is indented past the `:` marker. The lines keep
                 // their indent until the body's common indent is known.
                 if ($defLine[0] === ' ' || $defLine[0] === "\t") {
-                    $this->trackDefinitionLazyState($this->stripDefinitionIndent($defLine), $lazyState, $divFences, $quoteDepth);
+                    $mayHoldFence = $mayHoldFence || $this->mayHoldFence($defLine);
                     $defLines[] = $defLine;
                     $defLineMap[] = $this->sourceLineFor($lineMap, $i);
                     $i++;
                 } elseif (
-                    $lazyState['paragraphOpen'] && !$this->isBlockElementStart($defLine)
-                    && !preg_match('/^\[([^\]]*)\]:(?=[ \t]|$)|^\{/', $defLine)
+                    !$this->endsDefinitionBody($defLine)
+                    && $scanner->takesLazyLine($lines, $defLine, $i)
                 ) {
-                    // A lazy line that interrupts a heading starts a paragraph.
-                    if ($lazyState['headingOpen'] && $this->startsHeadingBlock($defLine)) {
-                        $lazyState['headingOpen'] = false;
-                    }
+                    $scanner->skipLine($scanner->isInHeading() && $this->startsHeadingBlock($defLine));
                     $defLines[] = $defLine;
                     $defLineMap[] = $this->sourceLineFor($lineMap, $i);
                     $i++;
@@ -3969,7 +3598,10 @@ class BlockParser
 
             // Add final block
             if ($defLines !== []) {
-                $allDefBlocks[] = ['lines' => $defLines, 'map' => $defLineMap, 'openFence' => $lazyState['inFence']];
+                if ($mayHoldFence) {
+                    $scanner->scanTo($lines, $i);
+                }
+                $allDefBlocks[] = ['lines' => $defLines, 'map' => $defLineMap, 'openFence' => $scanner->isInCode()];
             }
 
             // Create definition node(s)
@@ -5160,12 +4792,9 @@ class BlockParser
 
         $contentLines = [];
         $contentLineMap = [];
-        // What the lazy-line tracker reads: the lines without that column shift.
-        $trackLines = [];
         if (trim($content) !== '') {
             // A list opened on the marker line keeps its column, which decides
             // what the lines below it continue.
-            $trackLines[] = $content;
             $column = strlen($lines[$start]) - strlen($content);
             if ($column > $baseIndent && $this->listParser->parseListItemMarker($content) !== null) {
                 $content = str_repeat(' ', $column - $baseIndent) . $content;
@@ -5173,17 +4802,7 @@ class BlockParser
             $contentLines[] = $content;
             $contentLineMap[] = $start;
         }
-        $state = [
-            'inFence' => false,
-            'fenceChar' => '',
-            'fenceLength' => 0,
-            'inComment' => false,
-            'commentLength' => 0,
-            'paragraphOpen' => false,
-            'headingOpen' => false,
-        ];
-        $containers = [];
-        $trackedLines = 0;
+        $scanner = $this->openTextScanner($start);
         $count = count($lines);
         $j = $start + 1;
         $end = $j;
@@ -5192,7 +4811,6 @@ class BlockParser
             if (IndentationHelper::isBlankLine($nextLine)) {
                 // Add blank line to preserve structure
                 $contentLines[] = '';
-                $trackLines[] = '';
                 $contentLineMap[] = $j;
                 $j++;
 
@@ -5201,16 +4819,13 @@ class BlockParser
             // An indented line belongs to the note; up to two spaces (or a tab) are stripped.
             if (preg_match('/^(?:[ ]{1,' . $baseIndent . '}|\t)(.*)$/', $nextLine, $contMatch)) {
                 $contentLines[] = $contMatch[1];
-                $trackLines[] = $contMatch[1];
             } elseif (
-                $this->containersLeaveParagraphOpen($trackLines, $trackedLines, $state, $containers) === true
-                && !$this->opensBlock($nextLine)
+                !$this->endsLazyContinuation($nextLine) && !$this->opensUnfinishedAttributes($nextLine)
+                && $scanner->takesLazyLine($lines, $nextLine, $j)
             ) {
-                // An open paragraph takes a line that omits the indentation. The line
-                // leaves it open, so the tracker has nothing to learn from it.
+                // An open paragraph takes a line that omits the indentation.
                 $contentLines[] = ltrim($nextLine, " \t");
-                $trackLines[] = ltrim($nextLine, " \t");
-                $trackedLines++;
+                $scanner->skipLine();
             } else {
                 break;
             }
