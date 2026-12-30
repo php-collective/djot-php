@@ -211,6 +211,11 @@ class AttributeBlockContinuationTest extends TestCase
         $this->assertSame("<p>{#a--! it’s a test\nabc</p>\n", (new DjotConverter())->convert("{#a--! it's a test\nabc\n"));
     }
 
+    public function testClosedBlockWithInvalidAttributeIsParagraph(): void
+    {
+        $this->assertSame("<p>{#a\nx=“q”y}\nx</p>\n", (new DjotConverter())->convert("{#a\n x=\"q\"y}\nx\n"));
+    }
+
     public function testCustomBlockPatternSeesUnclosedAttributeOpener(): void
     {
         $converter = new DjotConverter();

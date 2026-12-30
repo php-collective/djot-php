@@ -468,6 +468,14 @@ class HtmlToDjotRoundTripFixesTest extends TestCase
         $this->assertSame("<ul>\n<li id=\"t\">\n<p title=\"a {x} b\">x</p>\n</li>\n</ul>\n", $rendered);
     }
 
+    public function testMultilineItemAttributesBeforeBlockStayInsideItem(): void
+    {
+        $djot = (new HtmlToDjot())->convert('<ul><li class="c" title="p&#10;q"><blockquote><p>x</p></blockquote></li></ul>');
+
+        $this->assertSame("- \n\n  {.c title=\"p\n   q\"}\n  > x\n", $djot);
+        $this->assertStringContainsString("<li>\n<blockquote class=\"c\" title=\"p q\">", (new DjotConverter())->convert($djot));
+    }
+
     public function testAttributedParagraphDoesNotLoosenItem(): void
     {
         $html = '<ul><li>a<dl><dt>t</dt><dd><p>d</p></dd></dl><p id="x">abc</p></li></ul>';

@@ -68,6 +68,7 @@ final class InlineWarningSourcePositionTest extends TestCase
             'second paragraph line' => ["{.a\n[x](#bad)\n", 2, 1],
             'block quote' => ["> {.a\n> [x](#bad)\n", 2, 3],
             'reference link' => ["text\n[x][r]\n\n[r]: #bad\n", 2, 1],
+            'reference defined first' => ["[r]: #bad\n\ntext [x][r]\n", 3, 6],
         ];
     }
 
