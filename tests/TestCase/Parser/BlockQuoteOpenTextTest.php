@@ -1,0 +1,103 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Djot\Test\TestCase\Parser;
+
+use Djot\DjotConverter;
+use Djot\Node\Block\Div;
+use Djot\Node\Node;
+use Djot\Parser\BlockParser;
+use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\TestCase;
+
+/**
+ * An unmarked line continues a block quote only while the quote leaves a paragraph or heading open.
+ */
+class BlockQuoteOpenTextTest extends TestCase
+{
+    #[DataProvider('quoteProvider')]
+    public function testUnmarkedLine(string $djot, string $expected): void
+    {
+        $this->assertSame($expected, (new DjotConverter())->convert($djot));
+    }
+
+    /**
+     * @return array<string, array{string, string}>
+     */
+    public static function quoteProvider(): array
+    {
+        $heading = '<h1 id="h">h</h1>';
+        $fence = '<pre><code></code></pre>';
+        $list = "<ul>\n<li>\nb\n</li>\n</ul>";
+
+        return [
+            'fence after a heading' => ["> # h\n> ~~~\nx", "<blockquote>\n$heading\n$fence\n</blockquote>\n<p>x</p>\n"],
+            'fence after a heading, indented quote' => ["  > # h\n  > ~~~\nx", "<blockquote>\n$heading\n$fence\n</blockquote>\n<p>x</p>\n"],
+            'fence after a heading, tab before the marker' => ["> # h\n\t> ~~~\nx", "<blockquote>\n$heading\n$fence\n</blockquote>\n<p>x</p>\n"],
+            'fence after a list item' => ["> - b\n> ~~~\nx", "<blockquote>\n$list\n$fence\n</blockquote>\n<p>x</p>\n"],
+            'fence at the column of an indented item' => [
+                ">   2) y\n>   ~~~\nz",
+                "<blockquote>\n<ol start=\"2\">\n<li>\ny\n</li>\n</ol>\n$fence\n</blockquote>\n<p>z</p>\n",
+            ],
+            'indented comment marker under an indented quote' => [" > hi\n %%%\ntail", "<blockquote>\n<p>hi\n%%%\ntail</p>\n</blockquote>\n"],
+            'indented comment marker after an indented item' => [
+                " >   - a\n  %%%\nx",
+                "<blockquote>\n<ul>\n<li>\na\n%%%\nx\n</li>\n</ul>\n</blockquote>\n",
+            ],
+            'comment marker below an empty definition term' => [
+                "> :\n>    %%%\nx",
+                "<blockquote>\n<dl>\n<dt>%%%\nx</dt>\n<dd>\n</dd>\n</dl>\n</blockquote>\n",
+            ],
+            'attribute line between heading and fence' => [
+                "> # h\n> {.c}\n> ~~~\nx",
+                "<blockquote>\n$heading\n<pre class=\"c\"><code></code></pre>\n</blockquote>\n<p>x</p>\n",
+            ],
+            'comment line between heading and fence' => ["> # h\n> {%%}\n> ~~~\nx", "<blockquote>\n$heading\n$fence\n</blockquote>\n<p>x</p>\n"],
+            'attributes over two lines' => ["> # h\n> {.c\n>  .d}\nx", "<blockquote>\n$heading\n</blockquote>\n<p>x</p>\n"],
+            'open attribute line' => ["> {.c\nx", "<blockquote>\n<p>{.c</p>\n</blockquote>\n<p>x</p>\n"],
+            'attribute line that turned into text' => ["> {.c\n> y\nx", "<blockquote>\n<p>{.c\ny\nx</p>\n</blockquote>\n"],
+            'indented comment marker after an open attribute line' => ["> {.c\n %%%\nx", "<blockquote>\n<p>{.c\n%%%\nx</p>\n</blockquote>\n"],
+            'heading in a list item' => [
+                "> - # h\nx",
+                "<blockquote>\n<ul>\n<li>\n<h1 id=\"h-x\">h\nx</h1>\n</li>\n</ul>\n</blockquote>\n",
+            ],
+            'fence line inside a paragraph is text' => ["> a\n> ~~~\nx", "<blockquote>\n<p>a\n~~~\nx</p>\n</blockquote>\n"],
+            'closed fence, then text' => ["> - ~~~\n>   c\n>   ~~~\n> a\nx", "<blockquote>\n<ul>\n<li>\n<pre><code>c\n</code></pre>\n</li>\n</ul>\n<p>a\nx</p>\n</blockquote>\n"],
+            'table' => ["> | a |\nx", "<blockquote>\n<table>\n<tr>\n<td>a</td>\n</tr>\n</table>\n</blockquote>\n<p>x</p>\n"],
+            'comment marker as a definition term' => [
+                "> : %%%\nx",
+                "<blockquote>\n<dl>\n<dt>%%%\nx</dt>\n<dd>\n</dd>\n</dl>\n</blockquote>\n",
+            ],
+            'open brace keeps a comment marker in the paragraph' => ["> a{b\n> %%%\nx", "<blockquote>\n<p>a{b\n%%%\nx</p>\n</blockquote>\n"],
+        ];
+    }
+
+    public function testNestedBlockOptionOpensAFenceInAnItem(): void
+    {
+        $converter = new DjotConverter(nestedBlocksInLists: true);
+
+        $this->assertSame(
+            "<blockquote>\n<ul>\n<li>\nb\n<pre><code></code></pre>\n</li>\n</ul>\n</blockquote>\n<p>x</p>\n",
+            $converter->convert("> - b\n>   ~~~\nx"),
+        );
+    }
+
+    public function testCustomBlocksRunOncePerQuote(): void
+    {
+        $converter = new DjotConverter();
+        $calls = 0;
+        $converter->getParser()->addBlockPattern(
+            '/^!!! /',
+            function (array $lines, int $start, Node $parent, BlockParser $parser) use (&$calls): int {
+                $calls++;
+                $parent->appendChild(new Div());
+
+                return 1;
+            },
+        );
+        $converter->convert("> > !!! a\n> > b\nc\n> d\ne\n");
+
+        $this->assertSame(1, $calls);
+    }
+}

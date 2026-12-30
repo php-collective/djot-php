@@ -36,6 +36,7 @@ use Djot\Node\Inline\Text;
 use Djot\Node\Node;
 use Djot\Parser\Block\FencedBlockParser;
 use Djot\Parser\Block\ListParser;
+use Djot\Parser\Block\OpenTextScanner;
 use Djot\Parser\Block\TableParser;
 use Djot\Parser\Utility\AttributeParser;
 use Djot\Parser\Utility\IndentationHelper;
@@ -946,11 +947,11 @@ class BlockParser
             // "Indentation is only significant for list item or footnote
             // nesting"), so parse these openers on the lines shifted left.
             if ($lead > 0 && str_contains('#>|:^[', $marker)) {
-                // A heading reads its own indentation, so it needs no shifted copy of the lines.
-                $view = $marker === '#' ? $lines : $this->dedentedLines($lines, $lead, $dedented);
+                // Headings and quotes read their own indentation, so they need no shifted copy of the lines.
+                $view = $marker === '#' || $marker === '>' ? $lines : $this->dedentedLines($lines, $lead, $dedented);
                 $consumed = match ($marker) {
                     '#' => $this->tryParseHeading($parent, $lines, $i),
-                    '>' => $this->tryParseBlockQuote($parent, $view, $i, $lineMap),
+                    '>' => $this->tryParseBlockQuote($parent, $lines, $i, $lineMap),
                     '|' => $this->tryParseTable($parent, $view, $i),
                     ':' => $this->tryParseList($parent, $view, $i, $lineMap),
                     '[' => $this->tryParseFootnoteDefinition($view, $i, $parent, $lineMap),
@@ -1873,7 +1874,8 @@ class BlockParser
      */
     protected function tryParseBlockQuote(Node $parent, array $lines, int $start, ?array $lineMap = null): ?int
     {
-        $line = $lines[$start];
+        // Space indentation before a quote is insignificant.
+        $line = ltrim($lines[$start], ' ');
 
         // Fast early exit: block quotes start with >
         if (!isset($line[0]) || $line[0] !== '>') {
@@ -1895,19 +1897,7 @@ class BlockParser
 
         $innerLines = [];
         $innerLineMap = [];
-        $lazyState = [
-            'inFence' => false,
-            'fenceChar' => '',
-            'fenceLength' => 0,
-            'inComment' => false,
-            'commentLength' => 0,
-            'paragraphOpen' => false,
-            'headingOpen' => false,
-        ];
-
-        $nestedState = $lazyState;
-        $containers = [];
-        $trackedLines = 0;
+        $scanner = null;
 
         if (preg_match('/^>[ \t](.*)$/', $line, $matches)) {
             $innerLines[] = $matches[1];
@@ -1938,15 +1928,11 @@ class BlockParser
                 $innerLineMap[] = $this->sourceLineFor($lineMap, $i);
                 $i++;
             } elseif (
-                $this->blockQuoteParagraphOpen($innerLines, $trackedLines, $lazyState, $nestedState, $containers)
-                && !$this->endsLazyContinuation($currentLine)
+                !$this->endsLazyContinuation($currentLine)
+                && ($scanner ??= $this->openTextScanner())->takesLazyLine($innerLines, $currentLine)
             ) {
-                // Lazy continuation only extends an OPEN paragraph (djot rule), and
-                // only with a line that opens no block of its own. A non-">" line
-                // inside an open code fence/comment, or after a block that left no
-                // open paragraph (a just-opened div, a closed fence), terminates the
-                // quote instead of being swallowed.
-                $innerLines[] = $currentLine;
+                // The line keeps its own indentation, so an indented `%%%` stays text.
+                $innerLines[] = $scanner->addLazyLine($currentLine);
                 $innerLineMap[] = $this->sourceLineFor($lineMap, $i);
                 $i++;
             } else {
@@ -1954,6 +1940,7 @@ class BlockParser
             }
         }
 
+        $scanner = null;
         $this->parseBlocks($blockQuote, $innerLines, 0, $innerLineMap);
 
         // Apply the saved attributes to the blockquote
@@ -1966,34 +1953,20 @@ class BlockParser
     }
 
     /**
-     * Whether the quote's inner lines leave a paragraph an unquoted line may continue.
-     *
-     * Runs on demand: most quotes never meet an unquoted line. The container
-     * tracker answers while every line stays inside the containers it opened;
-     * after the first line that does not, the flat tracker's answer stands.
-     *
-     * @param array<string> $innerLines
-     * @param int $trackedLines Count of inner lines already tracked, advanced in place.
-     * @param array{inFence:bool,fenceChar:string,fenceLength:int,inComment:bool,commentLength:int,paragraphOpen:bool,headingOpen:bool} $flatState
-     * @param array{inFence:bool,fenceChar:string,fenceLength:int,inComment:bool,commentLength:int,paragraphOpen:bool,headingOpen:bool} $state
-     * @param array<array{type: string, indent: int, length: int}>|null $containers Null once the container tracker gave up.
+     * A scanner for the inner lines of a block quote in the container being parsed.
      */
-    private function blockQuoteParagraphOpen(
-        array $innerLines,
-        int &$trackedLines,
-        array &$flatState,
-        array &$state,
-        ?array &$containers,
-    ): bool {
-        for ($count = count($innerLines); $trackedLines < $count; $trackedLines++) {
-            $line = $innerLines[$trackedLines];
-            $this->trackBlockQuoteLazyState($line, $flatState);
-            if ($containers !== null && !$this->trackBlockQuoteLine($line, $state, $containers)) {
-                $containers = null;
-            }
-        }
-
-        return $containers !== null ? $state['paragraphOpen'] : $flatState['paragraphOpen'];
+    private function openTextScanner(): OpenTextScanner
+    {
+        return new OpenTextScanner(
+            $this->fencedBlockParser,
+            $this->listParser,
+            $this->leavesNoParagraph(...),
+            fn (string $line, bool $leadsItem): bool => $leadsItem
+                ? $this->allowsImmediateNestedBlock(ltrim($line, " \t"), [$line], 0)
+                : $this->startsNewBlock($line, [$line], 0),
+            $this->scanBraceState(...),
+            self::MAX_NESTING_DEPTH - $this->nestingDepth,
+        );
     }
 
     /**
