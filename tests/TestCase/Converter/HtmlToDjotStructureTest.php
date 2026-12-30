@@ -166,11 +166,22 @@ class HtmlToDjotStructureTest extends TestCase
         $this->assertSame("- a\n- _b_ *c*\n- d\n", $converter->convert('<ul><li>a</li> <i>b</i> <b>c</b> <li>d</li></ul>'));
     }
 
+    public function testCharactersThatHoldTheByteOfALineBreak(): void
+    {
+        $converter = new HtmlToDjot();
+
+        // U+2205 and U+00C5 end in the byte 0x85.
+        $this->assertSame("$`A = \u{2205}`\n", $converter->convert("<span class=\"math inline\">\\(A = \u{2205}\\)</span>"));
+        $this->assertSame("- \u{2205} a\n\n  \u{C5} b\n", $converter->convert("<ul><li>\u{2205} a<p>\u{C5} b</p></li></ul>"));
+        $this->assertSame("| a |\n^ \u{2205} x\n", $converter->convert("<table><caption>\u{2205} x</caption><tr><td>a</td></tr></table>"));
+    }
+
     public function testListStartAtTheIntegerLimit(): void
     {
         $djot = (new HtmlToDjot())->convert('<ol start="' . PHP_INT_MAX . '"><li>a</li><li>b</li></ol>');
 
-        $this->assertSame((PHP_INT_MAX - 2) . ". a\n" . (PHP_INT_MAX - 1) . ". b\n", $djot);
+        $this->assertSame((PHP_INT_MAX - 1) . ". a\n" . PHP_INT_MAX . ". b\n", $djot);
+        $this->assertSame(PHP_INT_MAX . ". a\n", (new HtmlToDjot())->convert('<ol start="' . PHP_INT_MAX . '"><li>a</li></ol>'));
     }
 
     /**

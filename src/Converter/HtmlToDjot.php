@@ -36,6 +36,13 @@ use RuntimeException;
 class HtmlToDjot
 {
     /**
+     * Not `\R`, which also matches the byte 0x85 inside UTF-8 characters
+     *
+     * @var string
+     */
+    protected const LINE_END = '/\r\n|[\r\n]/';
+
+    /**
      * Elements whose content is no flow of blocks and inline text
      *
      * @var array<string>
@@ -2051,7 +2058,7 @@ class HtmlToDjot
                 $itemCount++;
             }
         }
-        $counter = min($counter, PHP_INT_MAX - $itemCount);
+        $counter = min($counter, PHP_INT_MAX - max(0, $itemCount - 1));
         // Attributes above a nested list make the outer one loose, so its numbers show the style if they can.
         $type = ListNumber::supports($type, $counter, $itemCount) ? $type : '';
         if ($this->listDepth > 1) {
@@ -2171,7 +2178,7 @@ class HtmlToDjot
                     }
                 } else {
                     $firstPart = array_shift($contentParts);
-                    $firstPartLines = preg_split('/\R/', $firstPart) ?: [''];
+                    $firstPartLines = preg_split(self::LINE_END, $firstPart) ?: [''];
                     $firstLine = array_shift($firstPartLines);
                     // A continuation line that is one brace span would read as item
                     // attributes after a paragraph on the marker line, as on master.
@@ -2240,7 +2247,7 @@ class HtmlToDjot
                     $output .= "\n" . $indent . "  {}\n";
                 }
 
-                $counter++;
+                $counter += $isLast ? 0 : 1;
             }
         }
 
@@ -2405,7 +2412,7 @@ class HtmlToDjot
 
     protected function indentListItemPart(string $content, string $indent): string
     {
-        $lines = preg_split('/\R/', $content) ?: [];
+        $lines = preg_split(self::LINE_END, $content) ?: [];
         $output = [];
 
         foreach ($lines as $line) {
@@ -2907,7 +2914,7 @@ class HtmlToDjot
         }
         $attributes->setAttribute('class', implode(' ', array_slice($classes, 2)));
 
-        return $this->renderMath((string)preg_replace('/\R/', ' ', $match[1]), $classes[1] === 'display') . $this->formatInlineAttributes($attributes);
+        return $this->renderMath((string)preg_replace(self::LINE_END, ' ', $match[1]), $classes[1] === 'display') . $this->formatInlineAttributes($attributes);
     }
 
     /**
@@ -3248,7 +3255,7 @@ class HtmlToDjot
 
     protected function formatCaptionText(string $captionText, ?DOMElement $caption = null): string
     {
-        $lines = preg_split('/\R/', $captionText) ?: [];
+        $lines = preg_split(self::LINE_END, $captionText) ?: [];
         $lines = array_values(array_filter($lines, static fn (string $line): bool => trim($line) !== ''));
         if ($lines === []) {
             return '';
