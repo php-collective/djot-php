@@ -1430,6 +1430,14 @@ DJOT;
                 "- parent\n  - ~~~\n    code\n    ~~~\n  more\n  - Title\n    ===\n",
                 "- parent\n\n  - ~~~\n    code\n    ~~~\n  more\n\n  - # Title\n",
             ],
+            'setext heading after a nested thematic break and a paragraph' => [
+                "- parent\n  - first\n\n  * * *\n   more\n  - Title\n    ===\n",
+                "- parent\n\n  - first\n\n  * * *\n   more\n\n  - # Title\n",
+            ],
+            'setext heading on an outer sibling after a closed nested item' => [
+                "- parent\n  - ~~~\n    code\n    ~~~\n  more\n- Title\n  ===\n",
+                "- parent\n\n  - ~~~\n    code\n    ~~~\n  more\n- # Title\n",
+            ],
             'indented list marker at the root is code' => ["    - example\n    *literal*\n", "```\n- example\n*literal*\n```\n"],
             'quote outside the list item' => ["- item\n\n  > Title\n> ---\n", "- item\n\n  > Title\n> ---\n"],
             'pre element in a block quote' => ["> <pre>\n>\n> Title\n> ---\n> </pre>\n", "> <pre>\n>\n> Title\n> ---\n> </pre>\n"],

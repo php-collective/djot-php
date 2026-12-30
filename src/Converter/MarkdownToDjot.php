@@ -158,8 +158,8 @@ class MarkdownToDjot
         $containerHtmlBlock = false;
         $quoteParagraph = false;
         $containerHeadingEnd = -2;
-        // Indentation of the last list marker line
-        $markerColumn = 0;
+        // Marker columns of the open list items, outermost first
+        $markerColumns = [];
         // Task box gaps are only touched where no line can be code: no fence, code span or HTML
         // anywhere in the document, and only top-level items (see taskBoxGap()).
         $mayNormalize = preg_match('/`|~~~|<[A-Za-z\/!?]/', $markdown) !== 1;
@@ -192,7 +192,8 @@ class MarkdownToDjot
                         $result[] = '';
                     }
                     if ($isList) {
-                        $prevIndent = $markerColumn = $indent;
+                        $prevIndent = $indent;
+                        $this->openMarker($markerColumns, $indent);
                     }
                     for (; $i <= $close; $i++) {
                         $result[] = trim($lines[$i]) === '' ? $emptyCodeLine . $lines[$i] : $lines[$i];
@@ -288,12 +289,15 @@ class MarkdownToDjot
 
             $wasInList = $inList;
             $lineColumn = $this->column(substr($line, 0, strspn($line, " \t")), 0);
-            // A line back at an outer item that no paragraph continues closed the lists below it.
-            if (!$inParagraph && $lineColumn <= $markerColumn && preg_match('/^(?:[-+*]|\d{1,9}[.)])(?:\s|$)/', $trimmed) !== 1) {
-                $markerColumn = -1;
+            $isMarkerLine = preg_match('/^(?:[-+*]|\d{1,9}[.)])(?:\s|$)/', $trimmed) === 1
+                && preg_match(self::THEMATIC_BREAK, $line) !== 1;
+            // A line that no paragraph continues closes the items whose marker is not left of it.
+            while (!$isMarkerLine && !$inParagraph && $markerColumns !== [] && end($markerColumns) >= $lineColumn) {
+                array_pop($markerColumns);
             }
-            $previousMarkerColumn = $markerColumn;
-            if (preg_match('/^(?:[-+*]|\d{1,9}[.)])(?:\s|$)/', $trimmed) === 1 && preg_match(self::THEMATIC_BREAK, $line) !== 1) {
+            $siblingItem = false;
+            if ($isMarkerLine) {
+                $siblingItem = $this->openMarker($markerColumns, $lineColumn);
                 if (
                     (!$inList || $lineColumn < $outerItemColumn)
                     && preg_match('/^\s*(?:[-+*]|\d{1,9}[.)])( *)/', $line, $marker) === 1
@@ -301,10 +305,10 @@ class MarkdownToDjot
                     $outerItemColumn = strlen($marker[0]) - strlen($marker[1]) + (strlen($marker[1]) > 4 ? 1 : max(1, strlen($marker[1])));
                 }
                 $inList = true;
-                $markerColumn = $lineColumn;
                 $inFencedItem = false;
             } elseif ($currentIndent === 0 && !$inParagraph) {
                 $inList = false;
+                $markerColumns = [];
             }
 
             if (!$isLiteral && !$inHtmlBlock) {
@@ -374,7 +378,7 @@ class MarkdownToDjot
                     $prevLineType !== 'blank' && $i !== $containerHeadingEnd + 1
                     && ($isQuote ? $prevLineType !== 'blockquote' : preg_match('/^\s*(?:[-+*]|\d{1,9}[.)])\s/', $line) === 1)
                     // Only a deeper list needs one, not a sibling item.
-                    && ($isQuote || !$wasInList || $lineColumn > $previousMarkerColumn)
+                    && ($isQuote || !$wasInList || !$siblingItem)
                 ) {
                     $result[] = '';
                 }
@@ -953,6 +957,25 @@ class MarkdownToDjot
         }
 
         return [$last, $heading, str_contains($prefixes[0], '>')];
+    }
+
+    /**
+     * Record a list marker at $column and return whether it continues an open list as a sibling item.
+     *
+     * @param array<int, int> $markerColumns
+     * @param int $column
+     */
+    protected function openMarker(array &$markerColumns, int $column): bool
+    {
+        while ($markerColumns !== [] && end($markerColumns) > $column) {
+            array_pop($markerColumns);
+        }
+        if ($markerColumns !== [] && end($markerColumns) === $column) {
+            return true;
+        }
+        $markerColumns[] = $column;
+
+        return false;
     }
 
     /**
