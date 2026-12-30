@@ -1331,7 +1331,8 @@ class InlineParser
         foreach ($this->customPatterns as $pattern => $callback) {
             // Cache the anchored pattern (use \G to match at offset position)
             if (!isset($this->anchoredPatternCache[$pattern])) {
-                $this->anchoredPatternCache[$pattern] = '/\G' . substr($pattern, 1, -1) . '/';
+                // Without NO_START_OPT the JIT searches the rest of the text for a required character at every position.
+                $this->anchoredPatternCache[$pattern] = '/(*NO_START_OPT)' . substr($pattern, 1, -1) . '/A';
             }
 
             // Use offset parameter to avoid substr() allocation

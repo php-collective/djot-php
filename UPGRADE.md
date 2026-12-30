@@ -39,6 +39,9 @@ Nothing changes in how lists nest if you use `nestedListsWithoutBlankLine`, `blo
 - A block attribute that spans lines ends the heading, quote or list item above it, also when its first line is only `{` or has an open quoted value. In `# h`, `{title="a`, ` b"}`, `text`, the last line is now its own paragraph and no longer part of the heading.
 - Braces after a table row that are no attributes are text, and the line is a paragraph: `|a|{-gone-}`. Before, the braces and their content were lost.
 - An `id` inside a table caption is reserved: a heading that would get the same id takes the next free one.
+- An invalid UTF-8 byte is written as U+FFFD in HTML. Before, the whole text, code, URL or attribute value was empty.
+- References to one definition stop after 10 MB of copied URLs and attributes, or 16 times the source if that is more. Further ones have no `href`.
+- A custom inline pattern with alternatives, such as `/foo|bar/`, matches only at the current position. Before, a later match could repeat or drop text.
 
 ### Behavior changes: parser options
 

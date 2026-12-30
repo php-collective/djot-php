@@ -1244,4 +1244,17 @@ DJOT;
         $converter->addExtension(new CodeGroupExtension());
         $this->assertStringContainsString("*b* `&lt;b&gt;`{=html}\n", $converter->convert($djot));
     }
+
+    public function testManyDisallowedNodesKeepTheirOrder(): void
+    {
+        $djot = str_repeat(':a: x *b* [^c] ', 3);
+        $this->assertSame(
+            '<p>' . rtrim(str_repeat(':a: x <strong>b</strong> [^c] ', 3)) . "</p>\n",
+            (new DjotConverter(profile: Profile::comment()))->convert($djot),
+        );
+        $this->assertSame(
+            '<p>' . rtrim(str_repeat(' x <strong>b</strong>  ', 3)) . "</p>\n",
+            (new DjotConverter(profile: Profile::comment()->onDisallowed(Profile::ACTION_STRIP)))->convert($djot),
+        );
+    }
 }

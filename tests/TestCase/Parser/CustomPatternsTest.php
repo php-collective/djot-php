@@ -8,6 +8,7 @@ use Djot\DjotConverter;
 use Djot\Node\Block\Div;
 use Djot\Node\Block\Heading;
 use Djot\Node\Block\Paragraph;
+use Djot\Node\Inline\Code;
 use Djot\Node\Inline\Link;
 use Djot\Node\Inline\Span;
 use Djot\Node\Inline\Strong;
@@ -805,5 +806,13 @@ class CustomPatternsTest extends TestCase
         $converter->getParser()->getInlineParser()->addInlinePattern('/--_/', fn () => new Text('[X]'));
 
         $this->assertSame("<p>{[X]</p>\n", $converter->convert('{--_'));
+    }
+
+    public function testEveryAlternativeOfAPatternMatchesOnlyAtItsPosition(): void
+    {
+        $converter = new DjotConverter();
+        $converter->getParser()->getInlineParser()->addInlinePattern('/foo|bar/', static fn (string $match): Code => new Code($match));
+
+        $this->assertSame("<p>a <code>bar</code> b <code>foo</code> c</p>\n", $converter->convert('a bar b foo c'));
     }
 }

@@ -90,10 +90,13 @@ class ProfileFilter
 
     protected function filterChildren(Node $parent, Profile $profile, int $depth): void
     {
-        // Get a copy of children since we may modify during iteration
-        $children = $parent->getChildren();
+        // Each child is the last one while it is handled, so replacing or removing it needs no search.
+        $children = array_values($parent->getChildren());
+        $parent->removeChildren($children);
 
         foreach ($children as $child) {
+            $parent->appendChild($child);
+
             // Check nesting depth
             $maxNesting = $profile->getMaxNesting();
             if ($maxNesting > 0 && $depth > $maxNesting) {
@@ -290,6 +293,7 @@ class ProfileFilter
     protected function cleanupEmptyContainers(Node $parent): void
     {
         $children = $parent->getChildren();
+        $empty = [];
 
         foreach ($children as $child) {
             // Recursively clean up children first
@@ -305,9 +309,10 @@ class ProfileFilter
 
             // Check if this node is now empty and should be removed
             if ($this->isEmptyContainer($child)) {
-                $parent->removeChild($child);
+                $empty[] = $child;
             }
         }
+        $parent->removeChildren($empty);
     }
 
     /**

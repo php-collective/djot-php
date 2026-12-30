@@ -85,8 +85,8 @@ abstract class Node
      */
     public function replaceChildNode(Node $oldChild, Node $newChild): bool
     {
-        $index = array_search($oldChild, $this->children, true);
-        if ($index === false) {
+        $index = $this->indexOfChild($oldChild);
+        if ($index === null) {
             return false;
         }
 
@@ -125,15 +125,30 @@ abstract class Node
      */
     public function removeChild(Node $child): bool
     {
-        $index = array_search($child, $this->children, true);
-        if ($index === false) {
+        $index = $this->indexOfChild($child);
+        if ($index === null) {
             return false;
         }
 
-        array_splice($this->children, (int)$index, 1);
+        if ($index === array_key_last($this->children)) {
+            array_pop($this->children);
+        } else {
+            array_splice($this->children, $index, 1);
+        }
         $child->parent = null;
 
         return true;
+    }
+
+    private function indexOfChild(Node $child): ?int
+    {
+        $last = array_key_last($this->children);
+        if ($last !== null && $this->children[$last] === $child) {
+            return (int)$last;
+        }
+        $index = array_search($child, $this->children, true);
+
+        return $index === false ? null : (int)$index;
     }
 
     /**
