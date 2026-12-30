@@ -837,7 +837,8 @@ $renderer->setTableCellSeparator(' | ');
 
 **Behavior:**
 - Strips all formatting (emphasis, strong, etc.)
-- Preserves text content from links and images (alt text)
+- Renders links as their address, and images as their alt text
+- Marks task items with `[x]` or `[ ]`
 - Renders lists with configurable prefixes
 - Renders tables with configurable separators
 - Strips raw HTML and comments

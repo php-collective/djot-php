@@ -1410,7 +1410,7 @@ DJOT;
 
     public function testNestedGroupsKeepTheirSource(): void
     {
-        $inner = "::: code-group\n``` js\ny\n```\n\n[a](/u) *b*\n:::";
+        $inner = "::: code-group\n``` js\ny\n```\n\n[a](/u) *b* &lt;\n:::";
         $tabs = ":::: tabs\n::: tab\n### L\n\n- [b](/u)\n:::\n::::";
         $converter = new DjotConverter();
         $converter->getHtmlRenderer()->setRoundTripMode(true);

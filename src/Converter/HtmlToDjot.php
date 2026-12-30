@@ -36,11 +36,34 @@ use RuntimeException;
 class HtmlToDjot
 {
     /**
+     * Not `\R`, which also matches the byte 0x85 inside UTF-8 characters
+     *
+     * @var string
+     */
+    protected const LINE_END = '/\r\n|[\r\n]/';
+
+    /**
+     * Elements whose content is no flow of blocks and inline text
+     *
+     * @var array<string>
+     */
+    protected const OPAQUE_ELEMENTS = [
+        'pre', 'code', 'script', 'style', 'noscript', 'template', 'textarea', 'select', 'svg', 'math',
+        'head',
+        'picture', 'video', 'audio', 'object', 'iframe', 'canvas', 'ruby',
+    ];
+
+    /**
      * Nesting depth past which imported HTML is flattened to text, well below libxml's limit of 256.
      *
      * @var int
      */
     protected const MAX_HTML_DEPTH = 128;
+
+    /**
+     * @var int
+     */
+    protected const MAX_ATTRIBUTES = 1000;
 
     /**
      * Code block content, kept out of the text until cleanup() is done. Each block
@@ -150,7 +173,7 @@ class HtmlToDjot
         $this->abbreviationDefinitions = [];
         $this->abbreviationMap = [];
 
-        $html = $this->escapeTextareaMarkup($html);
+        $html = $this->escapeTextareaMarkup($this->cleanInput($html));
 
         // Wrap in root element if needed
         if (!preg_match('/<(html|body|div)[^>]*>/i', $html)) {
@@ -162,8 +185,10 @@ class HtmlToDjot
 
         // Extract abbreviation definitions from template element (round-trip support)
         $this->extractAbbreviationDefinitions($doc);
+        $this->moveStrayContent($doc);
+        $this->splitInlineAroundBlocks($doc);
 
-        $djot = $this->processNode($doc);
+        $djot = $this->processBlock($doc);
 
         // Prepend abbreviation definitions at the start
         if ($this->abbreviationDefinitions !== []) {
@@ -198,6 +223,330 @@ class HtmlToDjot
     }
 
     /**
+     * Remove what makes libxml drop the rest of the document or take quadratic time.
+     */
+    protected function cleanInput(string $html): string
+    {
+        $html = str_replace(["\0", "\u{FFFE}", "\u{FFFF}"], '', $html);
+        $html = $this->decodeDeclaredCharset($html);
+        if (preg_match('//u', $html) !== 1) {
+            // Read invalid bytes as ISO-8859-1, as libxml does in text.
+            $html = (string)preg_replace_callback(
+                '/(?:[\x00-\x7F]++|[\xC2-\xDF][\x80-\xBF]|\xE0[\xA0-\xBF][\x80-\xBF]|[\xE1-\xEC\xEE\xEF][\x80-\xBF]{2}|\xED[\x80-\x9F][\x80-\xBF]'
+                . '|\xF0[\x90-\xBF][\x80-\xBF]{2}|[\xF1-\xF3][\x80-\xBF]{3}|\xF4[\x80-\x8F][\x80-\xBF]{2})++(*SKIP)(*FAIL)|[\x80-\xFF]/',
+                $this->decodeLatin1Byte(...),
+                $html,
+            );
+        }
+
+        // A tag this long is no real markup; the attributes past the limit are dropped.
+        return preg_replace_callback(
+            '/<[a-z](?:[^<>"\']++|"[^"]*+"|\'[^\']*+\')*+/i',
+            static function (array $match): string {
+                if (strlen($match[0]) < 2 * self::MAX_ATTRIBUTES) {
+                    return $match[0];
+                }
+                $attribute = '/[\s\/]++[^\s\/=]++(?:\s*+=\s*+(?:"[^"]*+"|\'[^\']*+\'|[^\s"\']++))?+/';
+                $count = preg_match_all($attribute, $match[0], $attributes, PREG_OFFSET_CAPTURE);
+
+                return $count > self::MAX_ATTRIBUTES ? substr($match[0], 0, $attributes[0][self::MAX_ATTRIBUTES][1]) : $match[0];
+            },
+            $html,
+        ) ?? $html;
+    }
+
+    /**
+     * Read the charset of a `<meta>` here, since libxml follows it only before 2.14.
+     */
+    protected function decodeDeclaredCharset(string $html): string
+    {
+        if (stripos($html, '<meta') === false || stripos($html, 'charset') === false) {
+            return $html;
+        }
+
+        $charset = null;
+        $renamed = $this->replaceMarkup($html, static function (array $match) use (&$charset): string {
+            $attribute = '/[\s\/]++([^\s\/=>]++)(?:\s*+=\s*+("[^"]*+"|\'[^\']*+\'|[^\s"\'>]++))?+/';
+            if (preg_match('/^<meta[\s\/]/i', $match[0]) !== 1 || !preg_match_all($attribute, $match[0], $found, PREG_SET_ORDER | PREG_OFFSET_CAPTURE)) {
+                return $match[0];
+            }
+            $values = [];
+            foreach ($found as $set) {
+                $values += [strtolower($set[1][0]) => $set[2] ?? ['', 0]];
+            }
+            $text = static fn (string $name): string => html_entity_decode(trim($values[$name][0] ?? '', '"\''), ENT_QUOTES | ENT_HTML5);
+            $source = isset($values['charset']) ? 'charset' : 'content';
+            $pattern = $source === 'charset' ? '/^[\s"\']*+\K[\w:.-]++/' : '/charset\s*+=\s*+["\']?+\s*+\K[\w:.-]++/i';
+            if (
+                ($source === 'content' && strtolower(trim($text('http-equiv'))) !== 'content-type')
+                || preg_match($pattern, $text($source), $declared) !== 1
+            ) {
+                return $match[0];
+            }
+            $charset ??= $declared[0];
+            $value = $source === 'charset' ? '"utf-8"' : '"text/html; charset=utf-8"';
+
+            return substr_replace($match[0], $value, $values[$source][1], strlen($values[$source][0]));
+        });
+        if ($charset === null || preg_match('/^utf-?8$/i', $charset) === 1) {
+            return $renamed;
+        }
+
+        // Valid UTF-8 is no other charset, except for the 7-bit ones that switch with an escape byte.
+        $isEscaped = preg_match('/^(?:cs)?iso-?2022/i', $charset) === 1 && str_contains($html, "\x1B");
+        if (!$isEscaped && preg_match('//u', $html) === 1) {
+            return $renamed;
+        }
+        $decoded = function_exists('iconv') ? @iconv($charset, 'UTF-8', $renamed) : false;
+        if ($decoded === false && preg_match('/^(?:iso-?8859-?1|latin-?1)$/i', $charset) === 1) {
+            return (string)preg_replace_callback('/[\x80-\xFF]/', $this->decodeLatin1Byte(...), $renamed);
+        }
+
+        return $decoded === false ? $renamed : $decoded;
+    }
+
+    /**
+     * @param array<int, string> $match
+     */
+    protected function decodeLatin1Byte(array $match): string
+    {
+        return chr(0xC0 | ord($match[0]) >> 6) . chr(0x80 | ord($match[0]) & 0x3F);
+    }
+
+    /**
+     * Put content where Djot can hold it: what sits in a table outside its cells goes before the table, as in
+     * browsers, and what sits in a definition list outside its terms and descriptions into a description.
+     */
+    protected function moveStrayContent(DOMDocument $doc): void
+    {
+        $xpath = new DOMXPath($doc);
+        $found = $xpath->query('//table|//thead|//tbody|//tfoot|//tr|//dl');
+        foreach ($found === false ? [] : iterator_to_array($found) as $node) {
+            if (!$node instanceof DOMElement) {
+                continue;
+            }
+            if (strtolower($node->tagName) === 'dl') {
+                $this->moveIntoDescriptions($node);
+            } else {
+                $this->moveBeforeTable($node);
+            }
+        }
+    }
+
+    protected function moveBeforeTable(DOMElement $node): void
+    {
+        $table = $node;
+        while ($table instanceof DOMElement && strtolower($table->tagName) !== 'table') {
+            $table = $table->parentNode;
+        }
+        if (!$table instanceof DOMElement) {
+            return;
+        }
+        $parts = ['caption', 'colgroup', 'col', 'thead', 'tbody', 'tfoot', 'tr', 'td', 'th'];
+        $this->unwrapAround($node, $parts);
+        foreach (iterator_to_array($node->childNodes) as $child) {
+            if ($this->isStray($child, $parts)) {
+                $table->parentNode?->insertBefore($child, $table);
+            }
+        }
+    }
+
+    protected function moveIntoDescriptions(DOMElement $list): void
+    {
+        $this->unwrapAround($list, ['dt', 'dd']);
+        $description = null;
+        foreach (iterator_to_array($list->childNodes) as $child) {
+            $tag = $child instanceof DOMElement ? strtolower($child->tagName) : '';
+            if ($this->isStray($child, ['dt', 'dd'])) {
+                if (trim($child->textContent) === '' && !($child instanceof DOMElement && ($tag === 'img' || $child->getElementsByTagName('img')->length > 0))) {
+                    continue;
+                }
+                $description ??= $this->insertDescription($list, $child);
+                $description?->appendChild($child);
+            } elseif ($tag !== '') {
+                $description = null;
+            }
+            if ($tag !== 'dt') {
+                continue;
+            }
+            // A term is one line of text.
+            foreach (iterator_to_array($child->childNodes) as $content) {
+                $isBlock = $content instanceof DOMElement
+                    && in_array(strtolower($content->tagName), ['ul', 'ol', 'dl', 'table', 'blockquote', 'pre', 'figure'], true);
+                if ($description === null && $isBlock) {
+                    $description = $this->insertDescription($list, $child->nextSibling);
+                }
+                $description?->appendChild($content);
+            }
+        }
+    }
+
+    protected function insertDescription(DOMElement $list, ?DOMNode $before): ?DOMElement
+    {
+        $description = $list->ownerDocument?->createElement('dd') ?: null;
+        if ($description !== null) {
+            $list->insertBefore($description, $before);
+        }
+
+        return $description;
+    }
+
+    /**
+     * Take away a `<form>` around rows, or a `<div>` around a term and its description.
+     *
+     * @param \DOMElement $node
+     * @param array<string> $parts
+     */
+    protected function unwrapAround(DOMElement $node, array $parts): void
+    {
+        foreach (iterator_to_array($node->childNodes) as $child) {
+            if (!$child instanceof DOMElement || !$this->isStray($child, $parts)) {
+                continue;
+            }
+            foreach ($child->childNodes as $inner) {
+                if ($inner instanceof DOMElement && in_array(strtolower($inner->tagName), $parts, true)) {
+                    while ($child->firstChild !== null) {
+                        $node->insertBefore($child->firstChild, $child);
+                    }
+                    $node->removeChild($child);
+
+                    break;
+                }
+            }
+        }
+    }
+
+    /**
+     * @param \DOMNode $node
+     * @param array<string> $parts
+     */
+    protected function isStray(DOMNode $node, array $parts): bool
+    {
+        return $node instanceof DOMElement
+            ? !in_array(strtolower($node->tagName), [...$parts, 'script', 'style', 'noscript', 'template'], true)
+            : $node instanceof DOMText && trim($node->textContent) !== '';
+    }
+
+    /**
+     * Turn `<a><h2>T</h2><p>p</p></a>` into `<h2><a>T</a></h2><p><a>p</a></p>`, for every inline element:
+     * Djot has no inline markup around blocks.
+     *
+     * @return bool Whether $node is or holds a block
+     */
+    protected function splitInlineAroundBlocks(DOMNode $node): bool
+    {
+        $tag = $node instanceof DOMElement ? strtolower($node->tagName) : '';
+        if (in_array($tag, self::OPAQUE_ELEMENTS, true)) {
+            return $tag === 'pre';
+        }
+        $holdsBlock = false;
+        foreach (iterator_to_array($node->childNodes) as $child) {
+            if ($child instanceof DOMElement) {
+                $holdsBlock = $this->splitInlineAroundBlocks($child) || $holdsBlock;
+            }
+        }
+        if ($tag === '' || $this->isBlockTag($tag)) {
+            return $holdsBlock || $tag !== '';
+        }
+        $parent = $node->parentNode;
+        if (!$holdsBlock || $parent === null) {
+            return $holdsBlock;
+        }
+        foreach ($node->attributes as $attribute) {
+            if (str_starts_with($attribute->name, 'data-djot-')) {
+                return true;
+            }
+        }
+        $wrapper = $node->cloneNode(false);
+        $isWrapped = $wrapper instanceof DOMElement && $this->wrapInlineRuns($node, $wrapper);
+        // Code cannot be a link, so the link follows it with its URL as the text.
+        $link = !$isWrapped && $tag === 'a' && $wrapper instanceof DOMElement && trim($wrapper->getAttribute('href')) !== ''
+            && $this->holdsPreformattedText($node) ? $wrapper : null;
+        while ($node->firstChild !== null) {
+            $parent->insertBefore($node->firstChild, $node);
+        }
+        $paragraph = $link === null ? null : $node->ownerDocument?->createElement('p');
+        if ($link !== null && $paragraph instanceof DOMElement) {
+            $link->appendChild(new DOMText(trim($link->getAttribute('href'))));
+            $paragraph->appendChild($link);
+            $parent->insertBefore($paragraph, $node);
+        }
+        $parent->removeChild($node);
+
+        return true;
+    }
+
+    protected function holdsPreformattedText(DOMElement $node): bool
+    {
+        foreach ($node->getElementsByTagName('pre') as $pre) {
+            if (trim($pre->textContent) !== '') {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * Put a copy of $wrapper around each run of inline content in $node, inside its blocks.
+     *
+     * @return bool Whether there was any
+     */
+    protected function wrapInlineRuns(DOMElement $node, DOMElement $wrapper): bool
+    {
+        $isWrapped = false;
+        $run = [];
+        foreach (iterator_to_array($node->childNodes) as $child) {
+            $tag = $child instanceof DOMElement ? strtolower($child->tagName) : '';
+            if (!$this->isBlockTag($tag) && !in_array($tag, ['pre', 'script', 'style', 'template'], true)) {
+                $run[] = $child;
+
+                continue;
+            }
+            $isWrapped = $this->wrapRun($run, $wrapper) || $isWrapped;
+            $run = [];
+            if ($child instanceof DOMElement && !in_array($tag, self::OPAQUE_ELEMENTS, true)) {
+                $isWrapped = $this->wrapInlineRuns($child, $wrapper) || $isWrapped;
+            }
+        }
+
+        return $this->wrapRun($run, $wrapper) || $isWrapped;
+    }
+
+    /**
+     * @param array<\DOMNode> $run
+     * @param \DOMElement $wrapper
+     */
+    protected function wrapRun(array $run, DOMElement $wrapper): bool
+    {
+        // An empty link would show its URL.
+        $hasContent = false;
+        foreach ($run as $child) {
+            $hasContent = $hasContent
+                || ($child instanceof DOMText && trim($child->textContent) !== '')
+                || ($child instanceof DOMElement && (trim($child->textContent) !== '' || $child->tagName === 'img' || $child->getElementsByTagName('img')->length > 0));
+        }
+        $copy = $wrapper->cloneNode(false);
+        if (!$hasContent || !$copy instanceof DOMElement) {
+            return false;
+        }
+        $run[0]->parentNode?->insertBefore($copy, $run[0]);
+        foreach ($run as $child) {
+            $copy->appendChild($child);
+        }
+        // An ID names one element.
+        $wrapper->removeAttribute('id');
+
+        return true;
+    }
+
+    protected function isBlockTag(string $tag): bool
+    {
+        return in_array($tag, $this->blockElements, true)
+            || in_array($tag, ['html', 'body', 'dt', 'dd', 'caption', 'figcaption', 'thead', 'tbody', 'tfoot', 'tr', 'th', 'td', 'summary'], true);
+    }
+
+    /**
      * Parse HTML without losing content past libxml's nesting limit.
      *
      * libxml stops at depth 256 and drops the rest of the document. When that
@@ -227,7 +576,23 @@ class HtmlToDjot
             return $html;
         }
 
-        // Every tag is matched, so that a textarea in a comment, a script or an attribute value is not taken for one.
+        return $this->replaceMarkup(
+            $html,
+            static fn (array $match): string => strtolower($match[2] ?? '') === 'textarea' && $match[4] !== ''
+                ? $match[1] . str_replace('<', '&lt;', $match[3]) . $match[4]
+                : $match[0],
+        );
+    }
+
+    /**
+     * Call back for every comment, tag and element with raw text: the start tag, its name, the text and the end tag.
+     *
+     * @param string $html
+     * @param callable(array<int, string>): string $callback
+     */
+    protected function replaceMarkup(string $html, callable $callback): string
+    {
+        // Every tag is matched, so that a tag in a comment, a script or an attribute value is not taken for one.
         // A slash before the end closes the tag, unless it belongs to an unquoted value.
         $attributes = '(?:[^=>\/]++|\/(?!>)|=\s*+(?:"[^"]*+"|\'[^\']*+\'|[^\s"\'>][^\s>]*+)?+)*+';
 
@@ -235,9 +600,7 @@ class HtmlToDjot
             '/<!--(?:[^-]++|-(?!->))*+(?:-->|\z)|<!\[CDATA\[(?:[^\]]++|\](?!\]>))*+'
             . '|(<(script|style|title|xmp|iframe|textarea)(?=[\s\/>])' . $attributes . '(?:>|\z))((?:[^<]++|<(?!\/\2[\s\/>]))*+)(<\/\2|\z)'
             . '|<\/?[a-z]' . $attributes . '\/?+(?:>|\z)/is',
-            static fn (array $match): string => strtolower($match[2] ?? '') === 'textarea' && $match[4] !== ''
-                ? $match[1] . str_replace('<', '&lt;', $match[3]) . $match[4]
-                : $match[0],
+            $callback,
             $html,
         ) ?? $html;
     }
@@ -482,8 +845,8 @@ class HtmlToDjot
     protected function needsInlineSeparator(string $left, string $right): bool
     {
         $last = substr($left, -1);
-        // `$` right before a code span opens inline math (`$`x``), `!` before a link an image.
-        if (($last === '$' && $right[0] === '`') || ($last === '!' && $right[0] === '[')) {
+        // `$` right before a code span opens inline math (`$`x``), or makes display math of it; `!` before a link an image.
+        if (($last === '$' && preg_match('/^\$?`/', $right) === 1) || ($last === '!' && $right[0] === '[')) {
             $backslashes = 0;
             for ($i = strlen($left) - 2; $i >= 0 && $left[$i] === '\\'; $i--) {
                 $backslashes++;
@@ -527,7 +890,7 @@ class HtmlToDjot
 
             if ($child instanceof DOMElement) {
                 $tagName = strtolower($child->tagName);
-                $isBlock = in_array($tagName, $this->blockElements, true);
+                $isBlock = in_array($tagName, $this->blockElements, true) || $tagName === 'html' || $tagName === 'body';
             }
 
             if ($isBlock) {
@@ -1087,8 +1450,10 @@ class HtmlToDjot
             return '';
         }
 
+        $first = $this->firstContent($node);
+        $startsWithBlock = $first instanceof DOMElement && $this->isBlockTag(strtolower($first->tagName));
         // A table cell is one line, and escapes its pipes itself.
-        if ($content[0] !== '|' || !$this->isInsideTableCell($node)) {
+        if (!$startsWithBlock && ($content[0] !== '|' || !$this->isInsideTableCell($node))) {
             $content = $this->escapeBlockStart($content);
         }
 
@@ -1142,11 +1507,35 @@ class HtmlToDjot
 
         $attrs = $this->formatInlineAttributes($node);
 
-        if (preg_match('/^\s|\s$/u', $content) === 1 && strlen($open) === 1) {
-            return '{' . $open . $content . $close . '}' . $attrs;
+        if (strlen($open) === 1 && (preg_match('/^\s|\s$/u', $content) === 1 || $this->isInsideSameMarkup($node))) {
+            return BracedMarkup::escape('{' . $open . $content . $close . '}') . $attrs;
         }
 
-        return $open . $content . $close . $attrs;
+        return BracedMarkup::escape($open . $content . $close) . $attrs;
+    }
+
+    /**
+     * Whether the same markup is open further out, as in `*a [*b*](u)*`, where Djot would end it early.
+     */
+    protected function isInsideSameMarkup(DOMElement $node): bool
+    {
+        $same = static fn (DOMNode $other): bool => $other instanceof DOMElement && match (strtolower($node->tagName)) {
+            'b', 'strong' => in_array(strtolower($other->tagName), ['b', 'strong'], true),
+            'i', 'em' => in_array(strtolower($other->tagName), ['i', 'em'], true),
+            default => strcasecmp($other->tagName, $node->tagName) === 0,
+        };
+        $parent = $node->parentNode;
+        if ($parent === null || $same($parent)) {
+            return false;
+        }
+        while ($parent instanceof DOMElement && !$this->isBlockTag(strtolower($parent->tagName))) {
+            if ($same($parent)) {
+                return true;
+            }
+            $parent = $parent->parentNode;
+        }
+
+        return false;
     }
 
     protected function significantInlineContent(DOMElement $node): string
@@ -1305,9 +1694,7 @@ class HtmlToDjot
             return null;
         }
 
-        $source = html_entity_decode($node->getAttribute('data-djot-src'), ENT_QUOTES | ENT_HTML5, 'UTF-8');
-
-        $source = rtrim($source, "\n");
+        $source = rtrim($node->getAttribute('data-djot-src'), "\n");
 
         return $this->holdCodeBlock($source) . "\n\n";
     }
@@ -1537,11 +1924,13 @@ class HtmlToDjot
     protected function processHr(DOMNode $node): string
     {
         $char = '-';
-        if ($node instanceof DOMElement && $node->hasAttribute('data-char')) {
-            $char = $node->getAttribute('data-char');
+        $attrs = '';
+        if ($node instanceof DOMElement) {
+            $char = $node->getAttribute('data-char') ?: $char;
+            $attrs = $this->formatBlockAttributes($node, ['data-char']);
         }
 
-        return "\n\n" . str_repeat($char, 3) . "\n\n";
+        return "\n\n" . $attrs . str_repeat($char, 3) . "\n\n";
     }
 
     protected function processBlockquote(DOMElement $node): string
@@ -1668,8 +2057,11 @@ class HtmlToDjot
     {
         $delimiter = $isDisplay ? '$$' : '$';
         $backticks = StringUtil::findSafeCodeFence($content, 1);
+        // TeX ignores the space.
+        $left = str_starts_with($content, '`') ? ' ' : '';
+        $right = str_ends_with($content, '`') ? ' ' : '';
 
-        return $delimiter . $backticks . $content . $backticks . $delimiter;
+        return $delimiter . $backticks . $left . $content . $right . $backticks;
     }
 
     protected function extractMathText(DOMNode $node): string
@@ -1695,6 +2087,7 @@ class HtmlToDjot
 
     protected function processList(DOMElement $node): string
     {
+        $this->adoptStrayContent($node);
         $this->listDepth++;
         $isOrdered = strtolower($node->tagName) === 'ol';
         $isTaskList = $node->getAttribute('class') === 'task-list';
@@ -1707,6 +2100,7 @@ class HtmlToDjot
         }
 
         $marker = $this->listMarker($node);
+        $type = $isOrdered && $this->listDepth > 1 ? $node->getAttribute('type') : '';
 
         // Add leading newline for top-level lists to ensure blank line before
         if ($this->listDepth === 1) {
@@ -1731,17 +2125,26 @@ class HtmlToDjot
         $isLoose = $this->isLooseList($node);
         $renderedItems = 0;
         $itemCount = 0;
-        // Whether a blank line so far makes the list loose; one after a nested list does not.
-        $looseShown = false;
-        // Djot counts a blank line toward looseness only between two blocks that are
-        // not lists; a definition or nested list on either side does not count.
-        $lastUnit = 'list';
         foreach ($node->childNodes as $child) {
             if ($child instanceof DOMElement && strtolower($child->tagName) === 'li' && !$child->hasAttribute('data-djot-inline-footnote')) {
                 $itemCount++;
             }
         }
-
+        $counter = min($counter, PHP_INT_MAX - max(0, $itemCount - 1));
+        // Attributes above a nested list make the outer one loose, so its numbers show the style if they can.
+        $type = ListNumber::supports($type, $counter, $itemCount) ? $type : '';
+        if ($this->listDepth > 1) {
+            $nestedAttrs = $this->getElementAttributes($node, ['start', 'data-marker', $type === '' ? '' : 'type', $isTaskList ? 'class' : '']);
+            if ($nestedAttrs !== '') {
+                $indent = str_repeat('  ', $this->listDepth - 1);
+                $output .= $indent . '{' . $this->blockAttributeLines($nestedAttrs, $indent) . "}\n";
+            }
+        }
+        // Whether a blank line so far makes the list loose; one after a nested list does not.
+        $looseShown = false;
+        // Djot counts a blank line toward looseness only between two blocks that are
+        // not lists; a definition or nested list on either side does not count.
+        $lastUnit = 'list';
         foreach ($node->childNodes as $child) {
             if ($child instanceof DOMElement && strtolower($child->tagName) === 'li') {
                 if ($child->hasAttribute('data-djot-inline-footnote')) {
@@ -1764,7 +2167,9 @@ class HtmlToDjot
                     $checkbox = $isChecked ? '[x] ' : '[ ] ';
                 }
 
-                $prefix = $isOrdered ? $counter . $marker . ' ' : $marker . ' ' . $checkbox;
+                $number = ListNumber::format($type, $counter);
+                $number = $marker === '()' ? '(' . $number . ')' : $number . $marker;
+                $prefix = $isOrdered ? $number . ' ' : $marker . ' ' . $checkbox;
 
                 // Process list item content; from the first nested list on, parts are written after the rest
                 $contentParts = [];
@@ -1845,7 +2250,7 @@ class HtmlToDjot
                     }
                 } else {
                     $firstPart = array_shift($contentParts);
-                    $firstPartLines = preg_split('/\R/', $firstPart) ?: [''];
+                    $firstPartLines = preg_split(self::LINE_END, $firstPart) ?: [''];
                     $firstLine = array_shift($firstPartLines);
                     // A continuation line that is one brace span would read as item
                     // attributes after a paragraph on the marker line, as on master.
@@ -1871,7 +2276,9 @@ class HtmlToDjot
                         $output .= $indent . $prefix . "\n" . $continuation . '{' . $this->blockAttributeLines($liAttrs, $continuation) . "}\n\n";
                         $output .= $this->indentListItemPart($firstPart, $continuation) . "\n";
                     } elseif ($offMarker || (!$firstIsInline && $this->isListItemBlockPart($firstPart))) {
-                        $output .= $indent . $prefix . "\n\n";
+                        // Without the blank line a tight list stays tight.
+                        $needsBlank = $isLoose || $liAttrs !== '' || preg_match('/^(?:[>|#\x01]|`{3}|:{3}|\{[^-_=+*~^"\'][^\n]*\n[^{])/', $firstPart) !== 1;
+                        $output .= $indent . $prefix . ($needsBlank ? "\n\n" : "\n");
                         if ($liAttrs !== '') {
                             $output .= $continuation . '{' . $this->blockAttributeLines($liAttrs, $continuation) . "}\n";
                         }
@@ -1912,7 +2319,7 @@ class HtmlToDjot
                     $output .= "\n" . $indent . "  {}\n";
                 }
 
-                $counter++;
+                $counter += $isLast ? 0 : 1;
             }
         }
 
@@ -1920,6 +2327,54 @@ class HtmlToDjot
 
         // Add trailing newline for top-level lists
         return $output . ($this->listDepth === 0 ? "\n" : '');
+    }
+
+    /**
+     * Move what sits in the list outside its items into items: a nested list into the item before it,
+     * as old editors mean it, anything else into its own.
+     */
+    protected function adoptStrayContent(DOMElement $list): void
+    {
+        $item = null;
+        foreach (iterator_to_array($list->childNodes) as $child) {
+            $tag = $child instanceof DOMElement ? strtolower($child->tagName) : '';
+            if ($tag === 'li') {
+                $item = $child;
+
+                continue;
+            }
+            if (in_array($tag, ['script', 'style', 'noscript', 'template'], true) || ($tag === '' && !$child instanceof DOMText)) {
+                continue;
+            }
+            if ($tag === '' && trim($child->textContent) === '') {
+                // It may stand between two words.
+                if ($item?->hasAttribute('data-djot-stray') === true) {
+                    $item->appendChild($child);
+                }
+
+                continue;
+            }
+            if ($item === null || ($tag !== 'ul' && $tag !== 'ol')) {
+                $stray = $item !== null && $item->hasAttribute('data-djot-stray') ? $item : null;
+                $isInline = !in_array($tag, $this->blockElements, true);
+                if ($stray === null || !$isInline) {
+                    $item = $list->ownerDocument?->createElement('li') ?: null;
+                    if ($item === null) {
+                        return;
+                    }
+                    $list->insertBefore($item, $child);
+                    if ($isInline) {
+                        $item->setAttribute('data-djot-stray', '1');
+                    }
+                }
+            }
+            $item->appendChild($child);
+        }
+        foreach ($list->childNodes as $child) {
+            if ($child instanceof DOMElement) {
+                $child->removeAttribute('data-djot-stray');
+            }
+        }
     }
 
     /**
@@ -2029,7 +2484,7 @@ class HtmlToDjot
 
     protected function indentListItemPart(string $content, string $indent): string
     {
-        $lines = preg_split('/\R/', $content) ?: [];
+        $lines = preg_split(self::LINE_END, $content) ?: [];
         $output = [];
 
         foreach ($lines as $line) {
@@ -2050,6 +2505,27 @@ class HtmlToDjot
                 && strtolower($child->tagName) === 'input'
                 && $child->getAttribute('type') === 'checkbox'
             ) {
+                return $child;
+            }
+        }
+
+        // A loose item holds it at the start of its paragraph.
+        $first = $this->firstContent($li);
+        $input = $first instanceof DOMElement && in_array(strtolower($first->tagName), ['p', 'label'], true) ? $this->firstContent($first) : null;
+        if ($input instanceof DOMElement && strtolower($input->tagName) === 'label') {
+            $input = $this->firstContent($input);
+        }
+
+        return $input instanceof DOMElement && strtolower($input->tagName) === 'input' && $input->getAttribute('type') === 'checkbox' ? $input : null;
+    }
+
+    /**
+     * The first child that is no blank text or comment.
+     */
+    protected function firstContent(DOMElement $node): ?DOMNode
+    {
+        foreach ($node->childNodes as $child) {
+            if ($child instanceof DOMElement || ($child instanceof DOMText && trim($child->textContent) !== '')) {
                 return $child;
             }
         }
@@ -2402,7 +2878,7 @@ class HtmlToDjot
                         // Multiple dd elements for same term - use continuation marker
                         $output .= ": +\n\n";
                     }
-                    $content = trim($this->processChildren($child));
+                    $content = trim($this->processBlock($child));
                     // Indent definition content
                     $lines = explode("\n", $content);
                     foreach ($lines as $line) {
@@ -2463,6 +2939,11 @@ class HtmlToDjot
             return $this->processRawInline($node);
         }
 
+        $math = $this->processMathSpan($node);
+        if ($math !== null) {
+            return $math;
+        }
+
         $content = $this->processChildren($node);
 
         if ($node->hasAttribute('data-tag')) {
@@ -2481,6 +2962,31 @@ class HtmlToDjot
         }
 
         return $content;
+    }
+
+    /**
+     * The math that HtmlRenderer writes as `<span class="math inline">\(x\)</span>`, null for any other span.
+     */
+    protected function processMathSpan(DOMElement $node): ?string
+    {
+        $classes = $this->getElementClassList($node);
+        $delimiters = ['inline' => '\\\\\((.+)\\\\\)', 'display' => '\\\\\[(.+)\\\\\]'][$classes[1] ?? ''] ?? null;
+        if ($delimiters === null || $classes[0] !== 'math') {
+            return null;
+        }
+        foreach ($node->childNodes as $child) {
+            if (!$child instanceof DOMText) {
+                return null;
+            }
+        }
+        $isMath = preg_match('/^' . $delimiters . '$/Ds', $node->textContent, $match) === 1 && trim($match[1]) !== '';
+        $attributes = $node->cloneNode(false);
+        if (!$isMath || !$attributes instanceof DOMElement) {
+            return null;
+        }
+        $attributes->setAttribute('class', implode(' ', array_slice($classes, 2)));
+
+        return $this->renderMath((string)preg_replace(self::LINE_END, ' ', $match[1]), $classes[1] === 'display') . $this->formatInlineAttributes($attributes);
     }
 
     /**
@@ -2652,11 +3158,15 @@ class HtmlToDjot
         $caption = $this->findFirstDirectChildByTagName($node, 'figcaption');
 
         if ($this->hasOnlySupportedFigureContent($node) && $img instanceof DOMElement) {
-            $output .= $this->processImage($img) . "\n";
+            $attrs = $this->figureAttributes($node, $img);
+            $output .= $this->processImage($img) . ($attrs === '' ? '' : '{' . $attrs . '}') . "\n";
         } elseif ($this->hasOnlySupportedFigureContent($node) && $blockquote instanceof DOMElement) {
-            $output .= $this->processBlockquote($blockquote);
+            $attrs = $this->figureAttributes($node, $blockquote);
+            if ($attrs !== '') {
+                $output .= "\n{" . $this->blockAttributeLines($attrs) . "}\n";
+            }
             // Remove the trailing blank line since caption follows immediately
-            $output = rtrim($output) . "\n";
+            $output .= trim($this->processBlockquote($blockquote)) . "\n";
         } else {
             return $this->processGenericFigureContent($node);
         }
@@ -2666,6 +3176,21 @@ class HtmlToDjot
         }
 
         return $output . "\n\n";
+    }
+
+    /**
+     * The attributes of a figure without those its image or quote sets too: Djot reads them from there.
+     */
+    protected function figureAttributes(DOMElement $figure, DOMElement $content): string
+    {
+        $own = [];
+        foreach ($content->attributes as $attribute) {
+            if ($attribute->name !== 'class') {
+                $own[] = $attribute->name;
+            }
+        }
+
+        return $this->getElementAttributes($figure, $own);
     }
 
     protected function hasOnlySupportedFigureContent(DOMElement $node): bool
@@ -2802,7 +3327,7 @@ class HtmlToDjot
 
     protected function formatCaptionText(string $captionText, ?DOMElement $caption = null): string
     {
-        $lines = preg_split('/\R/', $captionText) ?: [];
+        $lines = preg_split(self::LINE_END, $captionText) ?: [];
         $lines = array_values(array_filter($lines, static fn (string $line): bool => trim($line) !== ''));
         if ($lines === []) {
             return '';

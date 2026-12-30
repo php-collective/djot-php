@@ -45,13 +45,10 @@ final class StringUtil
      */
     public static function findSafeCodeFence(string $content, int $minTicks = 1): string
     {
-        $backticks = str_repeat('`', $minTicks);
+        preg_match_all('/`++/', $content, $runs);
+        $longest = $runs[0] === [] ? 0 : max(array_map('strlen', $runs[0]));
 
-        while (str_contains($content, $backticks)) {
-            $backticks .= '`';
-        }
-
-        return $backticks;
+        return str_repeat('`', max($minTicks, $longest + 1));
     }
 
     /**

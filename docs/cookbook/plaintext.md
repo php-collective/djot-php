@@ -38,8 +38,11 @@ Output:
 ```
 Welcome
 
-This is bold and italic text with a link.
+This is bold and italic text with a https://example.com.
 ```
+
+A link with an address renders as the address, not as its text. To print the text, or both, use a
+`render.link` listener as in the example with URLs further down.
 
 Control characters in the document text (C0 except tab and newline, DEL, and
 C1) are removed from the output, so text rendered for a terminal cannot carry

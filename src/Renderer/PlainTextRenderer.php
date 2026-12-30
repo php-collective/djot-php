@@ -279,6 +279,9 @@ class PlainTextRenderer implements RendererInterface
                 } else {
                     $text .= $this->listItemPrefix;
                 }
+                if ($child->isTask()) {
+                    $text .= $child->getChecked() ? '[x] ' : '[ ] ';
+                }
                 $text .= trim($this->renderChildren($child)) . "\n";
             }
         }

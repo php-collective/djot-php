@@ -4,6 +4,9 @@ declare(strict_types=1);
 
 namespace Djot\Converter;
 
+use Closure;
+use Djot\Util\StringUtil;
+
 /**
  * Converts BBCode markup to Djot
  *
@@ -11,6 +14,25 @@ namespace Djot\Converter;
  */
 class BbcodeToDjot
 {
+    /**
+     * Quotes and lists nested deeper lose their tags; each level is a prefix on every line.
+     *
+     * @var int
+     */
+    protected const MAX_DEPTH = 100;
+
+    /**
+     * Code and link destinations, by the placeholder that keeps them from every other conversion
+     *
+     * @var array<string, string>
+     */
+    protected array $literals = [];
+
+    /**
+     * Start of the placeholders, which is not in the source
+     */
+    protected string $literalKey = '';
+
     /**
      * Convert BBCode to Djot markup
      */
@@ -22,197 +44,339 @@ class BbcodeToDjot
         $djot = str_replace("\r\n", "\n", $djot);
         $djot = str_replace("\r", "\n", $djot);
 
-        // Links and images first (before basic formatting escapes brackets)
-        $djot = $this->convertLinks($djot);
-        $djot = $this->convertImages($djot);
-
-        // Basic formatting
-        $djot = $this->convertBasicFormatting($djot);
-
-        // Code blocks and inline code
+        $this->literals = [];
+        do {
+            $this->literalKey = "\x02L" . bin2hex(random_bytes(6)) . 'x';
+        } while (str_contains($djot, $this->literalKey));
         $djot = $this->convertCode($djot);
-
-        // Quotes
-        $djot = $this->convertQuotes($djot);
-
-        // Lists
-        $djot = $this->convertLists($djot);
+        $djot = $this->convertImages($djot);
+        $djot = $this->convertLinks($djot);
+        $djot = $this->escapeText($djot);
+        $djot = $this->convertBasicFormatting($djot);
+        $djot = $this->convertContainers($djot);
 
         // Other elements
         $djot = $this->convertOther($djot);
 
         // Clean up
         $djot = $this->cleanup($djot);
+        $djot = preg_replace_callback(
+            '/\{([-_])[^{}]*\1\}/',
+            static fn (array $match): string => BracedMarkup::escape($match[0]),
+            $djot,
+        ) ?? $djot;
 
-        return $djot;
+        return $this->restoreLiterals($djot);
+    }
+
+    protected function holdLiteral(string $djot): string
+    {
+        $placeholder = $this->literalKey . count($this->literals) . "\x02";
+        // Not strtr(), which reads all literals each time.
+        $this->literals[$placeholder] = (string)preg_replace_callback(
+            '/\x02L\w+\x02/',
+            fn (array $match): string => $this->literals[$match[0]] ?? $match[0],
+            $djot,
+        );
+
+        return $placeholder;
+    }
+
+    /**
+     * Put the literals back; a code block inside a quote or list item gets its prefix on every line.
+     */
+    protected function restoreLiterals(string $djot): string
+    {
+        $djot = preg_replace_callback(
+            '/^((?:[ >]|[-+*] |[0-9a-zA-Z]+\. )*)(\x02L\w+\x02)$/m',
+            function (array $match): string {
+                $prefix = (string)preg_replace('/[^>]/', ' ', $match[1]);
+
+                return $match[1] . str_replace("\n", "\n" . $prefix, $this->literals[$match[2]] ?? $match[2]);
+            },
+            $djot,
+        ) ?? $djot;
+
+        return strtr($djot, $this->literals);
+    }
+
+    /**
+     * BBCode has no `_`, `*` or backtick markup, so they are text, apart from the `[*]` of a list.
+     */
+    protected function escapeText(string $text): string
+    {
+        return preg_replace('/(?<!\[)(?<!\[\/)(?:(?<=\S)\*|\*(?=\S))|[_`]/', '\\\\$0', $text) ?? $text;
+    }
+
+    /**
+     * $text between $mark, which needs braces next to a space.
+     */
+    protected function wrapInline(string $text, string $mark): string
+    {
+        if (trim($text) === '') {
+            return $text;
+        }
+
+        return preg_match('/^\s|\s$/', $text) === 1 ? '{' . $mark . $text . $mark . '}' : $mark . $text . $mark;
     }
 
     protected function convertBasicFormatting(string $text): string
     {
-        // Bold [b]...[/b] -> *...*
-        $text = preg_replace('/\[b\](.*?)\[\/b\]/is', '*$1*', $text) ?? $text;
+        $text = $this->replaceTags($text, 'b', fn (string $content): string => $this->wrapInline($content, '*'));
+        $text = $this->replaceTags($text, 'i', fn (string $content): string => $this->wrapInline($content, '_'));
+        // An insertion is the closest to an underline.
+        $text = $this->replaceTags($text, 'u', static fn (string $content): string => '{+' . $content . '+}');
+        $text = $this->replaceTags($text, 's', static fn (string $content): string => '{-' . $content . '-}');
 
-        // Italic [i]...[/i] -> _..._
-        $text = preg_replace('/\[i\](.*?)\[\/i\]/is', '_$1_', $text) ?? $text;
+        // No equivalent in Djot
+        return $this->stripTags($text, ['size', 'color', 'font']);
+    }
 
-        // Underline [u]...[/u] -> {+...+} (using insert as closest equivalent)
-        $text = preg_replace('/\[u\](.*?)\[\/u\]/is', '{+$1+}', $text) ?? $text;
-
-        // Strikethrough [s]...[/s] -> {-...-}
-        $text = preg_replace('/\[s\](.*?)\[\/s\]/is', '{-$1-}', $text) ?? $text;
-
-        // Size [size=X]...[/size] - no direct equivalent, strip tags
-        $text = preg_replace('/\[size=[^\]]*\](.*?)\[\/size\]/is', '$1', $text) ?? $text;
-
-        // Color [color=X]...[/color] - no direct equivalent, strip tags
-        $text = preg_replace('/\[color=[^\]]*\](.*?)\[\/color\]/is', '$1', $text) ?? $text;
-
-        // Font [font=X]...[/font] - no direct equivalent, strip tags
-        $text = preg_replace('/\[font=[^\]]*\](.*?)\[\/font\]/is', '$1', $text) ?? $text;
+    /**
+     * @param string $text
+     * @param array<string> $names
+     */
+    protected function stripTags(string $text, array $names): string
+    {
+        foreach ($names as $name) {
+            $text = $this->replaceTags($text, $name, static fn (string $content): string => $content);
+        }
 
         return $text;
     }
 
     protected function convertLinks(string $text): string
     {
-        // [url=http://...]text[/url] -> [text](url)
-        $text = preg_replace(
-            '/\[url=([^\]]+)\](.*?)\[\/url\]/is',
-            '[$2]($1)',
+        // [url=http://...]text[/url] -> [text](url), [url]http://...[/url] -> <url>
+        $text = $this->replaceTags(
+            $text,
+            'url',
+            fn (string $content, string $url): string => $url === '' ? $this->holdLiteral('<' . $content . '>') : $this->link($content, $url),
+        );
+
+        // [email=address]text[/email] -> [text](mailto:...), [email]...[/email] -> <mailto:...>
+        $text = $this->replaceTags(
+            $text,
+            'email',
+            fn (string $content, string $address): string => $address === ''
+                ? $this->holdLiteral('<mailto:' . $content . '>')
+                : $this->link($content, 'mailto:' . trim($address, " \"'")),
+        );
+
+        // Only the ID, the tag itself is converted later
+        $text = preg_replace_callback(
+            '/(?<=\[youtube\])[a-zA-Z0-9_-]+(?=\[\/youtube\])/i',
+            fn (array $match): string => $this->holdLiteral($match[0]),
             $text,
         ) ?? $text;
 
-        // [url]http://...[/url] -> <url> (autolink)
-        $text = preg_replace(
-            '/\[url\](.*?)\[\/url\]/is',
-            '<$1>',
-            $text,
-        ) ?? $text;
-
-        // [email]...[/email] -> <mailto:...>
-        $text = preg_replace(
-            '/\[email\](.*?)\[\/email\]/is',
-            '<mailto:$1>',
-            $text,
-        ) ?? $text;
+        $text = $this->holdBareUrls($text, true);
 
         return $text;
+    }
+
+    /**
+     * Hold the brackets as well: `[b]` with the text `b` would be a tag.
+     */
+    protected function link(string $text, string $url): string
+    {
+        return $this->holdLiteral('[') . $this->holdBareUrls($text, false) . $this->holdLiteral('](' . $url . ')');
+    }
+
+    /**
+     * Keep the `_` of URLs in the text; a link cannot hold another link.
+     */
+    protected function holdBareUrls(string $text, bool $asLink): string
+    {
+        $part = '[^\s\[\]<>()\x02]++';
+
+        return preg_replace_callback(
+            '/\bhttps?:\/\/(?:' . $part . '|\((?:' . $part . '|\((?:' . $part . ')?\))*+\))++/i',
+            function (array $match) use ($asLink): string {
+                $url = rtrim($match[0], '.,;:!?\'"');
+                if (!str_contains($url, '_')) {
+                    return $match[0];
+                }
+
+                return $this->holdLiteral($asLink ? '<' . $url . '>' : str_replace('_', '\\_', $url)) . substr($match[0], strlen($url));
+            },
+            $text,
+        ) ?? $text;
     }
 
     protected function convertImages(string $text): string
     {
-        // [img]url[/img] -> ![](url)
-        $text = preg_replace(
-            '/\[img\](.*?)\[\/img\]/is',
-            '![]($1)',
-            $text,
-        ) ?? $text;
-
-        // [img=WxH]url[/img] -> ![](url)
-        $text = preg_replace(
-            '/\[img=[^\]]*\](.*?)\[\/img\]/is',
-            '![]($1)',
-            $text,
-        ) ?? $text;
-
-        return $text;
+        // [img]url[/img] and [img=WxH]url[/img] -> ![](url)
+        return $this->replaceTags($text, 'img', fn (string $url): string => '![](' . $this->holdLiteral($url) . ')');
     }
 
     protected function convertCode(string $text): string
     {
-        // [code=lang]...[/code] -> ```lang\n...\n```
-        $text = preg_replace_callback(
-            '/\[code=([^\]]+)\](.*?)\[\/code\]/is',
-            // Neutralize a leading `=` in the [code=..] language so untrusted
-            // Bbcode cannot mint a Djot `=html` raw-HTML block (live HTML under
-            // the default renderer). `[code= =html]` -> inert ```html block.
-            fn ($m) => "\n\n```" . ltrim(ltrim(strtolower(trim($m[1])), '=')) . "\n" . trim($m[2]) . "\n```\n\n",
+        // [code=lang]...[/code] and [code]...[/code] -> ```lang\n...\n```
+        // [c]...[/c] and [icode]...[/icode] -> `...`
+        return $this->replaceTags(
             $text,
-        ) ?? $text;
-
-        // [code]...[/code] -> ```\n...\n```
-        $text = preg_replace_callback(
-            '/\[code\](.*?)\[\/code\]/is',
-            fn ($m) => "\n\n```\n" . trim($m[1]) . "\n```\n\n",
-            $text,
-        ) ?? $text;
-
-        // Inline [c]...[/c] or [icode]...[/icode] -> `...`
-        $text = preg_replace('/\[c\](.*?)\[\/c\]/is', '`$1`', $text) ?? $text;
-        $text = preg_replace('/\[icode\](.*?)\[\/icode\]/is', '`$1`', $text) ?? $text;
-
-        return $text;
-    }
-
-    protected function convertQuotes(string $text): string
-    {
-        // Use depth tracking to handle nested quotes properly
-        return $this->parseQuotesWithDepth($text);
+            'code|c|icode',
+            fn (string $code, string $language, string $tag): string => $tag === 'code'
+                ? $this->codeBlock($code, strtolower($language))
+                : $this->holdLiteral($this->codeSpan($code)),
+        );
     }
 
     /**
-     * Parse BBCode quotes with proper nesting support.
+     * Replace each `[tag]...[/tag]` and `[tag=argument]...[/tag]` with what $replace makes of the content, the
+     * argument and the tag. The first end tag counts, and a tag without one stays.
      *
-     * Uses depth tracking to correctly match opening and closing tags,
-     * then recursively processes nested quotes.
+     * Not a regex: `.*?` searches the rest of the text again for every open tag.
+     *
+     * @param string $text
+     * @param string $names Tag names, separated by `|`
+     * @param \Closure(string, string, string): string $replace
      */
-    protected function parseQuotesWithDepth(string $text): string
+    protected function replaceTags(string $text, string $names, Closure $replace): string
     {
-        $length = strlen($text);
-        $i = 0;
-        // Single left-to-right pass with a stack of open-quote content buffers
-        // (O(n)). The previous version recursed on each closed quote's inner
-        // content and re-scanned it, which is O(n^2) on deeply nested
-        // `[quote]` (a converter DoS). Index 0 accumulates the top-level output;
-        // each `[quote]` pushes a level, each `[/quote]` pops one, formats it as
-        // a blockquote, and folds it into its parent -- producing the same
-        // output the recursion did for well-formed input.
-        /** @var array<int, string> $contents */
-        $contents = [''];
-        /** @var array<int, string|null> $authors */
-        $authors = [null];
-        $top = 0;
-
-        while ($i < $length) {
-            if (preg_match('/\G\[quote(?:[= ]([^\]]*))?\]/i', $text, $m, 0, $i)) {
-                $contents[] = '';
-                $authors[] = $m[1] ?? null;
-                $top++;
-                $i += strlen($m[0]);
+        if (preg_match_all('/\[(' . $names . ')(?:=([^\]]++))?\]/i', $text, $tags, PREG_SET_ORDER | PREG_OFFSET_CAPTURE) < 1) {
+            return $text;
+        }
+        $lower = strtolower($text);
+        $unclosed = [];
+        $result = '';
+        $offset = 0;
+        foreach ($tags as $tag) {
+            [$open, $at] = $tag[0];
+            $name = strtolower($tag[1][0]);
+            if ($at < $offset || isset($unclosed[$name])) {
+                continue;
+            }
+            $start = $at + strlen($open);
+            $end = strpos($lower, '[/' . $name . ']', $start);
+            if ($end === false) {
+                $unclosed[$name] = true;
 
                 continue;
             }
-
-            if (preg_match('/\G\[\/quote\]/i', $text, $m, 0, $i)) {
-                $i += strlen($m[0]);
-                if ($top > 0) {
-                    $blockquote = $this->formatAsBlockquote($contents[$top], $authors[$top]);
-                    array_pop($contents);
-                    array_pop($authors);
-                    $top--;
-                    $contents[$top] .= $blockquote;
-                }
-                // A stray `[/quote]` with no open quote is dropped.
-
-                continue;
-            }
-
-            $contents[$top] .= $text[$i];
-            $i++;
+            $result .= substr($text, $offset, $at - $offset) . $replace(substr($text, $start, $end - $start), $tag[2][0] ?? '', $name);
+            $offset = $end + strlen($name) + 3;
         }
 
-        // Unclosed quotes: format each remaining open level as a blockquote,
-        // innermost first, folding into its parent (matches the previous
-        // "content runs to end of input" behavior).
-        while ($top > 0) {
-            $blockquote = $this->formatAsBlockquote($contents[$top], $authors[$top]);
-            array_pop($contents);
-            array_pop($authors);
+        return $result . substr($text, $offset);
+    }
+
+    protected function codeBlock(string $code, string $language): string
+    {
+        $code = trim((string)preg_replace('/^(?:[ \t]*\n)+/', '', $code, 1), "\n");
+        // A leading `=` would make the fence a raw HTML block.
+        $language = ltrim(ltrim(trim($language), '='));
+        $fence = StringUtil::findSafeCodeFence($code, 3);
+
+        return "\n\n" . $this->holdLiteral($fence . $language . "\n" . rtrim($code) . "\n" . $fence) . "\n\n";
+    }
+
+    protected function codeSpan(string $code): string
+    {
+        if (trim($code) === '') {
+            return $code;
+        }
+        $mark = StringUtil::findSafeCodeFence($code);
+        $before = str_starts_with($code, '`') ? ' ' : '';
+        $after = str_ends_with($code, '`') ? ' ' : '';
+
+        return $mark . $before . $code . $after . $mark;
+    }
+
+    /**
+     * Convert [quote] and [list] in one pass, so that each can hold the other.
+     */
+    protected function convertContainers(string $text): string
+    {
+        // The open tags, outermost first: what each is, its argument, its text so far and the text before each `[*]`.
+        /** @var list<string> $types */
+        $types = [''];
+        $arguments = [''];
+        $contents = [''];
+        $items = [[]];
+        $top = 0;
+        $close = function () use (&$types, &$arguments, &$contents, &$items, &$top): string {
+            $type = (string)array_pop($types);
+            $argument = (string)array_pop($arguments);
+            $content = (string)array_pop($contents);
+            $before = array_pop($items) ?? [];
             $top--;
-            $contents[$top] .= $blockquote;
+            $contents[$top] .= $type === 'quote'
+                ? $this->formatAsBlockquote($content, $argument)
+                : $this->formatAsList($before, $content, $argument);
+
+            return $type;
+        };
+
+        $open = $ignored = ['quote' => 0, 'list' => 0];
+        $end = 0;
+        preg_match_all('/\[(\/?)(?:(quote|list)(?:[= ]([^\]]*))?|\*)\]/i', $text, $tags, PREG_SET_ORDER | PREG_OFFSET_CAPTURE);
+        foreach ($tags as $tag) {
+            [$source, $at] = $tag[0];
+            $contents[$top] .= substr($text, $end, $at - $end);
+            $end = $at + strlen($source);
+            $isClosing = ($source[1] ?? '') === '/';
+            $type = isset($tag[2]) ? strtolower($tag[2][0]) : '';
+            if ($type === '') {
+                if ($types[$top] !== 'list') {
+                    $contents[$top] .= $source;
+                } elseif (!$isClosing) {
+                    $items[$top][] = $contents[$top];
+                    $contents[$top] = '';
+                }
+            } elseif (!$isClosing && $top >= self::MAX_DEPTH) {
+                $ignored[$type]++;
+            } elseif (!$isClosing) {
+                $types[] = $type;
+                $arguments[] = $tag[3][0] ?? '';
+                $contents[] = '';
+                $items[] = [];
+                $top++;
+                $open[$type]++;
+            } elseif ($ignored[$type] > 0) {
+                $ignored[$type]--;
+            } elseif ($open[$type] > 0) {
+                // A closing tag also ends what was left open inside.
+                do {
+                    $closed = $close();
+                    $open[$closed]--;
+                } while ($closed !== $type);
+            }
+        }
+        $contents[$top] .= substr($text, $end);
+        while ($top > 0) {
+            $close();
         }
 
         return $contents[0];
+    }
+
+    /**
+     * @param array<string> $items The text before the first item, then all items but the last
+     * @param string $last
+     * @param string $type `1`, `a`, `A`, `i`, `I`, or empty for bullets
+     */
+    protected function formatAsList(array $items, string $last, string $type): string
+    {
+        if ($items === []) {
+            return "\n\n" . trim($last) . "\n\n";
+        }
+        $items[] = $last;
+        $before = trim((string)array_shift($items));
+        $type = trim($type, " \"'");
+        $isOrdered = in_array($type, ['1', 'a', 'A', 'i', 'I'], true);
+        if (!ListNumber::supports($type, 1, count($items))) {
+            $type = '1';
+        }
+
+        $output = $before === '' ? "\n\n" : "\n\n" . $before . "\n\n";
+        foreach ($items as $index => $item) {
+            $marker = $isOrdered ? ListNumber::format($type, $index + 1) . '. ' : '- ';
+            $output .= $marker . preg_replace('/\n(?=[^\n])/', "\n" . str_repeat(' ', strlen($marker)), trim($item)) . "\n";
+        }
+
+        return $output . "\n";
     }
 
     /**
@@ -299,138 +463,69 @@ class BbcodeToDjot
         return trim($output);
     }
 
-    protected function convertLists(string $text): string
-    {
-        // Ordered list [list=1]...[/list]
-        $text = preg_replace_callback(
-            '/\[list=1\](.*?)\[\/list\]/is',
-            function ($m) {
-                $content = $m[1];
-                $counter = 1;
-                $content = preg_replace_callback(
-                    '/\[\*\](.*?)(?=\[\*\]|\z)/is',
-                    function ($item) use (&$counter) {
-                        $text = trim($item[1]);
-
-                        return $counter++ . '. ' . $text . "\n";
-                    },
-                    $content,
-                );
-
-                // Ensure blank line before list for proper Djot block separation
-                return "\n\n" . $content . "\n";
-            },
-            $text,
-        ) ?? $text;
-
-        // Unordered list [list]...[/list]
-        $text = preg_replace_callback(
-            '/\[list\](.*?)\[\/list\]/is',
-            function ($m) {
-                $content = $m[1];
-                $content = preg_replace_callback(
-                    '/\[\*\](.*?)(?=\[\*\]|\z)/is',
-                    function ($item) {
-                        $text = trim($item[1]);
-
-                        return '- ' . $text . "\n";
-                    },
-                    $content,
-                );
-
-                // Ensure blank line before list for proper Djot block separation
-                return "\n\n" . $content . "\n";
-            },
-            $text,
-        ) ?? $text;
-
-        return $text;
-    }
-
     protected function convertOther(string $text): string
     {
         // [hr] -> ---
         $text = preg_replace('/\[hr\]/i', "\n---\n", $text) ?? $text;
 
-        // [center]...[/center] - no equivalent, strip tags
-        $text = preg_replace('/\[center\](.*?)\[\/center\]/is', '$1', $text) ?? $text;
-
-        // [left]...[/left] - no equivalent, strip tags
-        $text = preg_replace('/\[left\](.*?)\[\/left\]/is', '$1', $text) ?? $text;
-
-        // [right]...[/right] - no equivalent, strip tags
-        $text = preg_replace('/\[right\](.*?)\[\/right\]/is', '$1', $text) ?? $text;
+        // No equivalent in Djot
+        $text = $this->stripTags($text, ['center', 'left', 'right']);
 
         // [spoiler]...[/spoiler] -> ::: spoiler\n...\n:::
-        $text = preg_replace_callback(
-            '/\[spoiler(?:=([^\]]+))?\](.*?)\[\/spoiler\]/is',
-            function ($m) {
-                $titleAttr = !empty($m[1]) ? '{title="' . trim($m[1]) . "\"}\n" : '';
-                $content = trim($m[2]);
+        $text = $this->replaceTags($text, 'spoiler', static function (string $content, string $title): string {
+            $title = trim((string)preg_replace(['/\s+/', '/^ ?(["\'])(.*)\1 ?$/'], [' ', '$2'], $title));
+            // escapeText() has been here, so a backslash may be an escape already.
+            $title = (string)preg_replace('/"|\\\\(?![*_`])/', '\\\\$0', $title);
+            $attribute = $title === '' || $title === '0' ? '' : '{title="' . $title . "\"}\n";
 
-                return "{$titleAttr}::: spoiler\n{$content}\n:::\n";
-            },
-            $text,
-        ) ?? $text;
+            return $attribute . "::: spoiler\n" . trim($content) . "\n:::\n";
+        });
 
         // [table]...[/table] - basic table conversion
         $text = $this->convertTables($text);
 
         // [youtube]ID[/youtube] -> ![](https://youtube.com/watch?v=ID)
         $text = preg_replace(
-            '/\[youtube\]([a-zA-Z0-9_-]+)\[\/youtube\]/i',
+            '/\[youtube\](\x02L\w+\x02)\[\/youtube\]/i',
             '![YouTube Video](https://www.youtube.com/watch?v=$1)',
             $text,
         ) ?? $text;
 
-        // [sup]...[/sup] -> ^...^
-        $text = preg_replace('/\[sup\](.*?)\[\/sup\]/is', '^$1^', $text) ?? $text;
-
-        // [sub]...[/sub] -> ~...~
-        $text = preg_replace('/\[sub\](.*?)\[\/sub\]/is', '~$1~', $text) ?? $text;
+        $text = $this->replaceTags($text, 'sup', fn (string $content): string => $this->wrapInline($content, '^'));
+        $text = $this->replaceTags($text, 'sub', fn (string $content): string => $this->wrapInline($content, '~'));
 
         return $text;
     }
 
     protected function convertTables(string $text): string
     {
-        return preg_replace_callback(
-            '/\[table\](.*?)\[\/table\]/is',
-            function ($m) {
-                $content = $m[1];
-                $rows = [];
-                $isFirst = true;
+        return $this->replaceTags($text, 'table', function (string $content): string {
+            $rows = [];
+            $outside = $this->replaceTags($content, 'tr', function (string $row) use (&$rows): string {
+                $cells = [];
+                // The end tag of a cell is not always that of its start tag.
+                $row = (string)preg_replace('/\[(\/?)th\]/i', '[$1td]', $row);
+                $outside = $this->replaceTags($row, 'td', static function (string $cell) use (&$cells): string {
+                    $cells[] = str_replace('|', '\\|', trim($cell));
 
-                // Extract rows
-                preg_match_all('/\[tr\](.*?)\[\/tr\]/is', $content, $rowMatches);
-
-                foreach ($rowMatches[1] as $row) {
-                    $cells = [];
-
-                    // Extract cells (th or td)
-                    preg_match_all('/\[t[hd]\](.*?)\[\/t[hd]\]/is', $row, $cellMatches);
-
-                    foreach ($cellMatches[1] as $cell) {
-                        $cells[] = trim($cell);
-                    }
-
-                    if ($cells) {
-                        $rows[] = '| ' . implode(' | ', $cells) . ' |';
-
-                        // Add separator after first row (header)
-                        if ($isFirst) {
-                            $separator = array_fill(0, count($cells), '---');
-                            $rows[] = '| ' . implode(' | ', $separator) . ' |';
-                            $isFirst = false;
-                        }
+                    return "\n\n";
+                });
+                if ($cells !== []) {
+                    $rows[] = '| ' . implode(' | ', $cells) . ' |';
+                    // The first row is the header.
+                    if (count($rows) === 1) {
+                        $rows[] = '|' . str_repeat('---|', count($cells));
                     }
                 }
 
-                // Ensure blank line before table for proper Djot block separation
-                return "\n\n" . implode("\n", $rows) . "\n\n";
-            },
-            $text,
-        ) ?? $text;
+                return "\n\n" . $outside . "\n\n";
+            });
+            // Text outside the cells goes before the table, as browsers do with HTML.
+            $outside = (string)preg_replace('/\[\/?(?:t[rdh]|thead|tbody|tfoot)(?:[= ][^\]]*)?\]/i', "\n\n", $outside);
+
+            // Djot needs a blank line before a table.
+            return "\n\n" . trim($outside) . "\n\n" . implode("\n", $rows) . "\n\n";
+        });
     }
 
     protected function cleanup(string $text): string

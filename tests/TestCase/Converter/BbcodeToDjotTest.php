@@ -6,6 +6,7 @@ namespace Djot\Test\TestCase\Converter;
 
 use Djot\Converter\BbcodeToDjot;
 use Djot\DjotConverter;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 
 class BbcodeToDjotTest extends TestCase
@@ -273,7 +274,7 @@ BBCODE;
         $result = $this->converter->convert($bbcode);
 
         $this->assertStringContainsString('| Name | Age |', $result);
-        $this->assertStringContainsString('| --- | --- |', $result);
+        $this->assertStringContainsString('|---|---|', $result);
         $this->assertStringContainsString('| Alice | 30 |', $result);
     }
 
@@ -404,5 +405,108 @@ BBCODE;
         // A small nested case keeps its structure.
         $small = $this->converter->convert('[quote]a[quote]b[/quote]c[/quote]');
         $this->assertStringContainsString('> > b', $small);
+    }
+
+    #[DataProvider('contentProvider')]
+    public function testKeepsContentAndStructure(string $bbcode, string $djot): void
+    {
+        $this->assertSame($djot . "\n", $this->converter->convert($bbcode));
+    }
+
+    /**
+     * @return array<string, array{string, string}>
+     */
+    public static function contentProvider(): array
+    {
+        return [
+            'tags in a code block' => ['[code][b]abc[/b][/code]', "```\n[b]abc[/b]\n```"],
+            'closing tag in a code block' => ['[code]a[/b] [size=1][/code]', "```\na[/b] [size=1]\n```"],
+            'fence and blank lines in a code block' => ["[code]\n  ```\n\n\n  x[/code]", "````\n  ```\n\n\n  x\n````"],
+            'tags in inline code' => ['[c]a[b]x_y[/b][/c]', '`a[b]x_y[/b]`'],
+            'backtick in inline code' => ['[icode]a`b[/icode]', '``a`b``'],
+            'link text that is a tag name' => ['[url=/u]i[/url] and [i]x[/i]', '[i](/u) and _x_'],
+            'open code tag before a closed one' => ['[code]a [c]b[/c]', '[code]a `b`'],
+            'table header' => ['[table][tr][th]a[/th][td]b[/td][/tr][tr][td]1[/td][td]2[/td][/tr][/table]', "| a | b |\n|---|---|\n| 1 | 2 |"],
+            'address with text' => ['[email=a@b.c]m[/email]', '[m](mailto:a@b.c)'],
+            'underscores and stars' => ['snake_case_name 2*3*4', 'snake\_case\_name 2\*3\*4'],
+            'backticks' => ['`a_b`', '\`a\_b\`'],
+            'underscores in URLs' => ['[url=http://a_b_c]x_y[/url] http://a_b_c', '[x\_y](http://a_b_c) <http://a_b_c>'],
+            'assignment as link text' => ['[url=/u]a=b[/url]', '[a=b](/u)'],
+            'space inside a tag' => ['[b] a [/b]x', '{* a *}x'],
+            'pipe in a cell' => ['[table][tr][td]B|C[/td][/tr][/table]', "| B\\|C |\n|---|"],
+            'nested list' => ['[list][*]a[list=1][*]b[*]c[/list][*]d[/list]', "- a\n\n  1. b\n  2. c\n- d"],
+            'letters' => ['[list=a][*]x[*]y[/list]', "a. x\nb. y"],
+            'roman numbers' => ['[list=I][*]x[*]y[/list]', "I. x\nII. y"],
+            'list in a quote' => ['[quote][list][*]a[*]b[/list][/quote]', "> - a\n> - b"],
+            'quote in a list' => ["[list][*]a[*][quote]q\nr[/quote][/list]", "- a\n- > q\n  > r"],
+            'code in a list in a quote' => ["[quote][list][*]a[code]x\ny[/code][/list][/quote]", "> - a\n> \n>   ```\n>   x\n>   y\n>   ```"],
+        ];
+    }
+
+    #[DataProvider('longProvider')]
+    public function testLongInputStaysFast(string $tag, int $times): void
+    {
+        $seconds = function (int $times) use ($tag): float {
+            $best = INF;
+            for ($i = 0; $i < 3; $i++) {
+                $start = hrtime(true);
+                $this->converter->convert(str_repeat($tag, $times));
+                $best = min($best, (hrtime(true) - $start) / 1e9);
+            }
+
+            return $best;
+        };
+
+        // Eight times the input: linear work takes about eight times as long, quadratic 64.
+        $this->assertLessThan(32, $seconds(8 * $times) / max(0.005, $seconds($times)));
+    }
+
+    /**
+     * @return array<string, array{string, int}>
+     */
+    public static function longProvider(): array
+    {
+        return [
+            // Fewer, since every line is written with up to 100 quote markers.
+            'open quotes' => ["[quote]a\n", 500],
+            'open spoilers' => ['[spoiler]', 2000],
+            'open code' => ['[code=x]', 2000],
+            'addresses' => ['[email]a', 2000],
+            'URLs' => ['http://a_b', 2000],
+        ];
+    }
+
+    public function testBareUrlKeepsParenthesesInPairs(): void
+    {
+        $this->assertSame(
+            "<https://en.wikipedia.org/wiki/Foo_(film)>\n",
+            $this->converter->convert('https://en.wikipedia.org/wiki/Foo_(film)'),
+        );
+        $this->assertSame(
+            "(see <https://e.x/a_b>), <https://e.x/a_(b_(c))>.\n",
+            $this->converter->convert('(see https://e.x/a_b), https://e.x/a_(b_(c)).'),
+        );
+    }
+
+    public function testSpoilerTitleWithQuotes(): void
+    {
+        $djot = $this->converter->convert('[spoiler=He said "a_b" \ c]x[/spoiler]');
+
+        $this->assertStringContainsString('<div class="spoiler" title="He said &quot;a_b&quot; \ c">', (new DjotConverter())->convert($djot));
+        $this->assertStringContainsString('{title="My title"}', $this->converter->convert('[spoiler="My title"]x[/spoiler]'));
+    }
+
+    public function testTextInATableOutsideItsCellsIsKept(): void
+    {
+        $this->assertSame(
+            "intro\n\nfoo\n\n> q\n\n| a | b |\n|---|---|\n",
+            $this->converter->convert('[table]intro[tr]foo[td]a[/td][td]b[/td][/tr][quote]q[/quote][/table]'),
+        );
+        $this->assertSame("a\n", $this->converter->convert('[table][tr][td]a[/td][/table]'));
+    }
+
+    public function testTextLikeAPlaceholderStaysText(): void
+    {
+        $this->assertSame("a \x02L0\x02 `x`\n", $this->converter->convert("a \x02L0\x02 [c]x[/c]"));
     }
 }
