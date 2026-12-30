@@ -1369,6 +1369,48 @@ DJOT;
         $this->assertSame($markdown . "\n", $this->renderer->render($this->converter->parse($djot)));
     }
 
+    /**
+     * The URL escape follows the URL across text nodes, spaces of any kind and nodes that write nothing.
+     *
+     * @return array<string, array{string, string}>
+     */
+    public static function urlAcrossNodesInLinkTextProvider(): array
+    {
+        return [
+            'scheme in a span' => ['[[https]{.x}://e.x/a_b](/u)', '[https\\://e.x/a\\_b](/u)'],
+            'www in a span' => ['[[www]{.x}.e.x/a_b](/u)', '[www\\.e.x/a\\_b](/u)'],
+            'character reference after a split www' => ['[[www]{.x}.e.x/a&copy;b_c](/u)', '[www\\.e.x/a\\&copy;b\\_c](/u)'],
+            'escaped space' => ['[*see*\\ https://e.x/a_b](/u)', "[**see**\u{00A0}https\\://e.x/a\\_b](/u)"],
+            'em space' => ["[*see*\u{2003}https://e.x/a_b](/u)", "[**see**\u{2003}https\\://e.x/a\\_b](/u)"],
+            'omitted raw inline' => ['[`x`{=tex}https://e.x/a_b](/u)', '[https\\://e.x/a\\_b](/u)'],
+            'omitted raw inline after markup' => ['[*see* `x`{=tex}https://e.x/a_b](/u)', '[**see** https\\://e.x/a\\_b](/u)'],
+            'raw HTML ends the URL' => ['[https://e.x/a`<br>`{=html} b_c](/u)', '[https://e.x/a<br> b\\_c](/u)'],
+        ];
+    }
+
+    #[DataProvider('urlAcrossNodesInLinkTextProvider')]
+    public function testUrlAcrossNodesInLinkTextShowsNoEscape(string $djot, string $markdown): void
+    {
+        $this->assertSame($markdown . "\n", $this->renderer->render($this->converter->parse($djot)));
+    }
+
+    /**
+     * @return array<string, array{int}>
+     */
+    public static function longUrlProvider(): array
+    {
+        return ['16k' => [16000], '64k' => [64000]];
+    }
+
+    #[DataProvider('longUrlProvider')]
+    public function testLongUrlNextToMarkupInLinkTextShowsNoEscape(int $length): void
+    {
+        $path = str_repeat('a', $length);
+        $result = $this->renderer->render($this->converter->parse('[*see* https://e.x/' . $path . '_b](/u)'));
+
+        $this->assertSame('[**see** https\\://e.x/' . $path . "\\_b](/u)\n", $result);
+    }
+
     public function testLabelInsideAnUnresolvedLabelIsReserved(): void
     {
         $result = $this->renderer->render($this->converter->parse("a[^ä] b[^see [^fn]\n\n[^ä]: t"));
