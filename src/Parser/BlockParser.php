@@ -824,6 +824,15 @@ class BlockParser
     protected function parseBlocks(Node $parent, array $lines, int $indent, ?array $lineMap = null): void
     {
         if ($this->nestingDepth >= self::MAX_NESTING_DEPTH) {
+            // A definition body still gives its trailing attribute line to the dd.
+            $body = $this->definitionBody;
+            if (
+                $body !== null && $body['last'] !== null && $body['depth'] === $this->nestingDepth + 1
+                && $lines === $body['lines']
+            ) {
+                $this->definitionBody['trailing'] = true;
+                $lines = array_slice($lines, 0, $body['last']);
+            }
             $text = implode("\n", $lines);
             if (trim($text) !== '') {
                 $paragraph = new Paragraph();
@@ -902,6 +911,21 @@ class BlockParser
             }
             if ($attrConsumed !== null) {
                 $i += $attrConsumed;
+
+                continue;
+            }
+            // djot.js reparses a rejected multi-line attribute block as a paragraph, its `{` literal.
+            if (AttributeParser::opensUnclosedBlock(substr($line, $lead))) {
+                $sourceLine = $this->sourceLineFor($lineMap, $i);
+                $childrenBefore = ($this->trackSourceLines && $sourceLine >= 0) ? count($parent->getChildren()) : -1;
+                // Its indented lines and the line that rejected it continue that paragraph.
+                $attrLines = $lead > 0 ? $this->dedentedLines($lines, $lead, $dedented) : $lines;
+                $taken = $i + 1;
+                while (isset($attrLines[$taken]) && $this->continuesAttributeBlock($attrLines, $i, $taken)) {
+                    $taken++;
+                }
+                $i += $this->tryParseParagraph($parent, $lines, $i, $lineMap, substr_replace($line, '\\', $lead, 0), $taken - $i + 1);
+                $this->stampSourceLine($parent, $childrenBefore, $sourceLine);
 
                 continue;
             }
@@ -1156,20 +1180,24 @@ class BlockParser
             $nextLine = $lines[$i];
             $sourceLines[] = $nextLine;
 
+            if (!$this->continuesAttributeBlock($lines, $start, $i)) {
+                return null;
+            }
+
             // Check if this line ends the attribute block
             if (preg_match('/^(.*)\}\s*$/', $nextLine, $closeMatch)) {
-                $attrContent .= ' ' . $closeMatch[1];
+                $attrContent .= ' ' . ltrim($closeMatch[1]);
                 $attrStr = trim($attrContent);
-                if ($attrStr === '') {
+                if (!AttributeParser::isValid($attrStr)) {
+                    return null;
+                }
+                $withoutComments = trim(AttributeParser::removeComments($attrStr));
+                if ($withoutComments === '') {
                     return $i - $start + 1;
                 }
 
                 // Exclude _ * = + - ~ ^ which are braced inline markers (not block attributes)
-                // Exclude % which starts comments (handled by tryParseComment)
-                if (!preg_match('/^[.#a-zA-Z]/', $attrStr) || str_starts_with($attrStr, '%')) {
-                    return null;
-                }
-                if (!AttributeParser::isValid($attrStr)) {
+                if (!preg_match('/^[.#a-zA-Z]/', $withoutComments)) {
                     return null;
                 }
                 $this->parseAttributeString($attrStr);
@@ -1178,17 +1206,35 @@ class BlockParser
                 return $i - $start + 1;
             }
 
-            // Continuation line (must be indented)
-            if (preg_match('/^\s+(.*)$/', $nextLine, $contMatch)) {
-                $attrContent .= ' ' . $contMatch[1];
-                $i++;
-            } else {
-                // Not a valid continuation
-                return null;
-            }
+            $attrContent .= ' ' . ltrim($nextLine);
+            $i++;
         }
 
         return null;
+    }
+
+    /**
+     * Whether line $index is indented past the `{` that opens an attribute block on line $start,
+     * as every later line of the block, the closing one too, must be. In a definition body the
+     * unstripped lines tell, since stripping the body indent can level the two.
+     *
+     * @param array<string> $lines
+     */
+    private function continuesAttributeBlock(array $lines, int $start, int $index): bool
+    {
+        $line = $lines[$index];
+        if (IndentationHelper::isBlankLine($line)) {
+            return false;
+        }
+        $body = $this->definitionBody;
+        if (
+            $body !== null && $this->nestingDepth === $body['depth']
+            && ($lines[$start] ?? null) === ($body['lines'][$start] ?? null) && $line === ($body['lines'][$index] ?? null)
+        ) {
+            return strspn($body['raw'][$index], " \t") > strspn($body['raw'][$start], " \t");
+        }
+
+        return $line[0] === ' ' || $line[0] === "\t";
     }
 
     /**
@@ -5397,6 +5443,7 @@ class BlockParser
      * @param int $start
      * @param array<int, int>|null $lineMap
      * @param string|null $firstLine
+     * @param int $takeLines Lines it takes up to a blank line, even where one would start a block.
      */
     protected function tryParseParagraph(
         Node $parent,
@@ -5404,6 +5451,7 @@ class BlockParser
         int $start,
         ?array $lineMap = null,
         ?string $firstLine = null,
+        int $takeLines = 1,
     ): int {
         $line = $firstLine ?? $lines[$start];
         // Strip leading whitespace from first line (matching JS reference)
@@ -5421,13 +5469,17 @@ class BlockParser
         while ($i < $count) {
             $nextLine = $lines[$i];
 
-            if (IndentationHelper::isBlankLine($nextLine) || $this->isDefinitionAttributeLine($lines, $i)) {
+            if (IndentationHelper::isBlankLine($nextLine)) {
+                break;
+            }
+            $taken = $i < $start + $takeLines;
+            if (!$taken && $this->isDefinitionAttributeLine($lines, $i)) {
                 break;
             }
 
             // An unclosed brace in the content so far suppresses block
             // interruption (e.g. `text{a=x` then `# not-a-heading`).
-            if ($braceState['depth'] <= 0 && $this->startsNewBlock($nextLine, $lines, $i)) {
+            if (!$taken && $braceState['depth'] <= 0 && $this->startsNewBlock($nextLine, $lines, $i)) {
                 break;
             }
 
