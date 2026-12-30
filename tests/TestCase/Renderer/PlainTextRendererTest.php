@@ -11,6 +11,7 @@ use Djot\Node\Document;
 use Djot\Node\Inline\Symbol;
 use Djot\Renderer\PlainTextRenderer;
 use Djot\Renderer\SoftBreakMode;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 
 class PlainTextRendererTest extends TestCase
@@ -455,5 +456,37 @@ DJOT;
 
         $this->assertStringContainsString('CUSTOM HEADING', $result);
         $this->assertStringNotContainsString('Original Title', $result);
+    }
+
+    /**
+     * @return array<string, array{string, string}>
+     */
+    public static function literalCases(): array
+    {
+        return [
+            'indentation and blank lines of code' => ["```\n  x\n\n\n  y\n```\n", "  x\n\n\n  y\n"],
+            'code in a quote' => ["> a\n>\n> ```\n>   x\n> ```\n", "\"a\n\n  x\"\n"],
+            'code in a list item' => ["- ```\n    x\n\n\n    y\n  ```\n- b\n", "-   x\n\n\n  y\n- b\n"],
+            'code between paragraphs' => ["a\n\n```\n x\n```\n\nb\n", "a\n\n x\n\nb\n"],
+            'empty code' => ["a\n\n```\n```\n\nb\n", "a\n\nb\n"],
+            'link without a destination' => ["[x]()\n", "x\n"],
+        ];
+    }
+
+    #[DataProvider('literalCases')]
+    public function testLiteralContentIsKept(string $djot, string $text): void
+    {
+        $this->assertSame($text, $this->renderer->render($this->converter->parse($djot)));
+    }
+
+    public function testCodeSurvivesANestedRender(): void
+    {
+        $document = $this->converter->parse("```\n  x\n```\n\n# h\n\n```\n  y\n```\n");
+        $inner = $this->converter->parse("```\n  z\n```\n");
+        $this->renderer->on('render.heading', function (RenderEvent $event) use ($inner): void {
+            $event->setHtml($this->renderer->render($inner) . "\n");
+        });
+
+        $this->assertSame("  x\n\n  z\n\n  y\n", $this->renderer->render($document));
     }
 }

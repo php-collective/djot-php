@@ -563,4 +563,60 @@ class HtmlToDjotRoundTripFixesTest extends TestCase
 
         $this->assertSame("![a][] ![a](/2)\n\n[a]: /1\n", $djot);
     }
+
+    /**
+     * @return array<string, array{string, string}>
+     */
+    public static function orderAndAttributeCases(): array
+    {
+        return [
+            'text after a nested list' => ['<ul><li>a<ul><li>b</li></ul>c</li></ul>', "- a\n\n  - b\n\n  c\n"],
+            'text after a nested list only' => ['<ul><li><ul><li>b</li></ul>c</li></ul>', "- \n\n  - b\n\n  c\n"],
+            'text after a list nested in an ordered item' => [
+                '<ol><li>a<ul><li>b</li></ul>c</li><li>d</li></ol>',
+                "1. a\n\n  - b\n\n  c\n2. d\n",
+            ],
+            'text between nested lists' => [
+                '<ul><li>a<ul><li>b</li></ul>c<ol><li>d</li></ol>e</li></ul>',
+                "- a\n\n  - b\n\n  c\n\n  1. d\n\n  e\n",
+            ],
+            'code after a nested list' => [
+                "<ul><li><p>a</p><ul><li>b</li></ul><p>c</p><pre><code>  d\n</code></pre></li></ul>",
+                "- a\n\n  - b\n\n  c\n\n  ```\n    d\n  ```\n",
+            ],
+            'list marker in text after a nested list' => ['<ul><li>a<ul><li>b</li></ul>- c</li></ul>', "- a\n\n  - b\n\n  \\- c\n"],
+            'class on a cell' => ['<table><tr><td class="x">a</td><td>b</td></tr></table>', "|{.x} a | b |\n"],
+            'pipe in a cell attribute' => ['<table><tr><td title="a|b\\|">a</td></tr></table>', "|{title=\"a\\|b\\\\\\|\"} a |\n"],
+            'line break in a cell attribute' => ["<table><tr><td title=\"a\nb\">a</td></tr></table>", "|{title=\"a b\"} a |\n"],
+            'brace in a cell attribute' => ['<table><tr><td class="x" data-j="{1}">a</td></tr></table>', "|{.x} a |\n"],
+            'row attributes' => ["<table><tr title=\"a\nb|c\"><td>a</td></tr></table>", "| a |{title=\"a b|c\"}\n"],
+            'empty code' => ['<p><code></code>x</p>', "x\n"],
+            'exclamation mark before a link' => ['<p>a!<a href="/u">b</a></p>', "a!{}[b](/u)\n"],
+            'empty code between an exclamation mark and a link' => ['<p>a!<code></code><a href="/u">b</a></p>', "a!{}[b](/u)\n"],
+            'loose paragraph after a definition list and a nested list' => [
+                '<ul><li><dl><dt>t</dt><dd>d</dd></dl><ul><li>b</li></ul><p>c</p></li></ul>',
+                "- \n\n  : t\n\n    d\n\n  - b\n\n  c\n\n  {}\n",
+            ],
+            'empty code with an id' => ['<p><code id="i"></code>x</p>', "[]{#i}x\n"],
+        ];
+    }
+
+    #[DataProvider('orderAndAttributeCases')]
+    public function testOrderAndAttributesAreKept(string $html, string $djot): void
+    {
+        $this->assertSame($djot, (new HtmlToDjot())->convert($html));
+    }
+
+    public function testNestedListAndCellAttributesRoundTrip(): void
+    {
+        foreach (
+            [
+                "<ul>\n<li>\na\n<ul>\n<li>\nb\n</li>\n</ul>\nc\n</li>\n</ul>\n",
+                "<ol>\n<li>\n<p>a</p>\n<ul>\n<li>\n<p>b</p>\n</li>\n</ul>\n<p>c</p>\n</li>\n<li>\n<p>d</p>\n</li>\n</ol>\n",
+                "<table>\n<tr>\n<td class=\"x\" title=\"a|b\">c</td>\n<td>d</td>\n</tr>\n</table>\n",
+            ] as $html
+        ) {
+            $this->assertSame($html, (new DjotConverter())->convert((new HtmlToDjot())->convert($html)));
+        }
+    }
 }

@@ -482,12 +482,15 @@ class HtmlToDjot
     protected function needsInlineSeparator(string $left, string $right): bool
     {
         $last = substr($left, -1);
-        // `$` right before a code span opens inline math (`$`x``).
-        if ($last === '$' && $right[0] === '`') {
-            $body = substr($left, 0, -1);
+        // `$` right before a code span opens inline math (`$`x``), `!` before a link an image.
+        if (($last === '$' && $right[0] === '`') || ($last === '!' && $right[0] === '[')) {
+            $backslashes = 0;
+            for ($i = strlen($left) - 2; $i >= 0 && $left[$i] === '\\'; $i--) {
+                $backslashes++;
+            }
 
-            // An odd run of backslashes escapes the `$`.
-            return (strlen($body) - strlen(rtrim($body, '\\'))) % 2 === 0;
+            // An odd run of backslashes escapes the character.
+            return $backslashes % 2 === 0;
         }
         if ($last === '' || $last !== $right[0]) {
             return false;
@@ -1194,6 +1197,10 @@ class HtmlToDjot
         $text = $node->textContent;
         $content = str_replace(["\r\n", "\n", "\r"], ' ', $text);
         $attrs = $this->formatInlineAttributes($node);
+        if ($content === '') {
+            // Two backticks would open a code span; an empty span keeps an id or class.
+            return $attrs === '' ? '' : '[]' . $attrs;
+        }
 
         // A space directly before an initial backtick or after a final
         // backtick is always padding in Djot. Such significant spaces cannot
@@ -1759,20 +1766,24 @@ class HtmlToDjot
 
                 $prefix = $isOrdered ? $counter . $marker . ' ' : $marker . ' ' . $checkbox;
 
-                // Process list item content, separating nested lists from other content
+                // Process list item content; from the first nested list on, parts are written after the rest
                 $contentParts = [];
                 $inlineBuffer = '';
-                $nestedContent = '';
                 $firstIsInline = null;
                 $definitionLists = 0;
                 $listParts = [];
+                $nestedLists = [];
 
                 foreach ($child->childNodes as $liChild) {
                     if ($liChild instanceof DOMElement) {
                         $childTag = strtolower($liChild->tagName);
                         if ($childTag === 'ul' || $childTag === 'ol') {
-                            // Process nested list separately
-                            $nestedContent .= $this->processNode($liChild);
+                            $this->flushListItemInlineBuffer($contentParts, $inlineBuffer, $firstIsInline);
+                            $content = $this->processNode($liChild);
+                            if ($content !== '') {
+                                $contentParts[] = $content;
+                                $nestedLists[count($contentParts) - 1] = true;
+                            }
                         } elseif ($childTag === 'input' && $liChild->getAttribute('type') === 'checkbox') {
                             // Skip checkbox inputs (handled via $checkbox prefix)
                             continue;
@@ -1784,7 +1795,7 @@ class HtmlToDjot
                                 $firstIsInline ??= $childTag === 'p' && $this->formatBlockAttributes($liChild) === '';
                                 $contentParts[] = $content;
                                 if ($childTag === 'dl') {
-                                    $definitionLists++;
+                                    $definitionLists += $nestedLists === [] ? 1 : 0;
                                     $listParts[count($contentParts) - 1] = true;
                                 }
                             }
@@ -1806,9 +1817,25 @@ class HtmlToDjot
                 $continuation = $indent . str_repeat(' ', strlen($prefix));
 
                 $units = [];
-                foreach (array_keys($contentParts) as $index) {
-                    $units[] = isset($listParts[$index]) ? 'list' : 'block';
+                $trailingUnits = [];
+                $trailing = '';
+                $firstNested = array_key_first($nestedLists) ?? count($contentParts);
+                foreach ($contentParts as $index => $part) {
+                    $unit = isset($listParts[$index]) || isset($nestedLists[$index]) ? 'list' : 'block';
+                    if ($index < $firstNested) {
+                        $units[] = $unit;
+
+                        continue;
+                    }
+                    $trailingUnits[] = $unit;
+                    if (isset($nestedLists[$index])) {
+                        $trailing .= (isset($nestedLists[$index - 1]) ? '' : "\n") . $part;
+                    } else {
+                        // Not past the nested marker's column, or the nested item would take it.
+                        $trailing .= "\n" . $this->indentListItemPart($part, $indent . '  ') . "\n";
+                    }
                 }
+                $contentParts = array_slice($contentParts, 0, $firstNested);
 
                 if ($contentParts === []) {
                     $units = ['block'];
@@ -1867,21 +1894,22 @@ class HtmlToDjot
                     }
                 }
 
-                for ($i = 1, $count = count($units); $i < $count; $i++) {
-                    $looseShown = $looseShown || ($units[$i - 1] === 'block' && $units[$i] === 'block');
+                foreach ([$units, $trailingUnits] as $run) {
+                    for ($i = 1, $count = count($run); $i < $count; $i++) {
+                        $looseShown = $looseShown || ($run[$i - 1] === 'block' && $run[$i] === 'block');
+                    }
                 }
                 // Nothing else shows the list is loose: an empty attribute block after a
                 // block supplies the second block.
                 $isLast = $renderedItems === $itemCount;
-                if ($isLoose && !$looseShown && end($units) === 'block' && ($isLast || $nestedContent !== '')) {
+                if ($isLoose && !$looseShown && end($units) === 'block' && ($isLast || $trailing !== '')) {
                     $output .= "\n" . $continuation . "{}\n";
                     $looseShown = true;
                 }
-                $lastUnit = $nestedContent !== '' ? 'list' : (string)end($units);
-
-                // Add nested list content with blank line before it (required by Djot)
-                if ($nestedContent !== '') {
-                    $output .= "\n" . $nestedContent;
+                $lastUnit = (string)($trailingUnits === [] ? end($units) : end($trailingUnits));
+                $output .= $trailing;
+                if ($isLoose && !$looseShown && $isLast && $lastUnit === 'block') {
+                    $output .= "\n" . $indent . "  {}\n";
                 }
 
                 $counter++;
@@ -1981,11 +2009,10 @@ class HtmlToDjot
         $inlineContent = trim($inlineBuffer);
         if ($inlineContent !== '') {
             if ($contentParts === []) {
-                // The item's first line follows the marker, where it can open a block.
-                $inlineContent = $this->escapeBlockStart($inlineContent);
                 $firstIsInline = true;
             }
-            $contentParts[] = $inlineContent;
+            // It starts a line, where it can open a block.
+            $contentParts[] = $this->escapeBlockStart($inlineContent);
         }
         $inlineBuffer = '';
     }
@@ -2077,13 +2104,8 @@ class HtmlToDjot
                     if ($tag === 'th' || $tag === 'td') {
                         // Get cell content with cell attributes
                         $cellContent = $this->serializeTableCellContent($cell);
-                        $cellAttrs = $this->getElementAttributes($cell);
-                        if ($cellAttrs !== '') {
-                            // Cell attributes go after opening pipe: |{.class} content |
-                            $cells[] = '{' . $cellAttrs . '} ' . $cellContent;
-                        } else {
-                            $cells[] = $cellContent;
-                        }
+                        // Cell attributes go right after the opening pipe: |{.class} content |
+                        $cells[] = str_replace('|', '\\|', $this->tableAttributes($cell)) . ' ' . $cellContent . ' ';
                         if ($tag !== 'th') {
                             $allCellsAreHeaders = false;
                         }
@@ -2099,10 +2121,7 @@ class HtmlToDjot
                 $columnCount = max($columnCount, count($cells));
 
                 // Get row attributes
-                $rowAttrs = $this->getElementAttributes($tr);
-                $rowAttrSuffix = $rowAttrs !== '' ? '{' . $rowAttrs . '}' : '';
-
-                $row = '| ' . implode(' | ', $cells) . ' |' . $rowAttrSuffix;
+                $row = '|' . implode('|', $cells) . '|' . $this->tableAttributes($tr);
 
                 if ($rowIndex === 0 && $allCellsAreHeaders) {
                     $headerRow = $row;
@@ -2151,6 +2170,25 @@ class HtmlToDjot
         }
 
         return $output . "\n";
+    }
+
+    /**
+     * Attributes of a row or cell, which share its line and cannot hold a brace.
+     */
+    private function tableAttributes(DOMElement $node): string
+    {
+        $copy = $node->cloneNode();
+        if (!$copy instanceof DOMElement) {
+            return '';
+        }
+        /** @var \DOMAttr $attr */
+        foreach ($node->attributes as $attr) {
+            if (strpbrk($attr->name . $attr->value, '{}') !== false) {
+                $copy->removeAttribute($attr->name);
+            }
+        }
+
+        return str_replace("\n", ' ', $this->formatInlineAttributes($copy));
     }
 
     /**
