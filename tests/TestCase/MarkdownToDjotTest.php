@@ -1411,6 +1411,12 @@ DJOT;
                 "[r]: /a&#32;b\\&amp;c&#92;_d \"Tip\"\n",
                 "{title=\"Tip\"}\n[r]: /a%20b&amp;c\\_d\n",
             ],
+            'tab-indented nested list' => ["- parent\n\n\t10. child\n\t11. sibling\n", "- parent\n\n\t10. child\n\t11. sibling\n"],
+            'setext heading on a nested sibling after a continuation line' => [
+                "- parent\n  - first\n    continuation\n  - Title\n    ===\n",
+                "- parent\n\n  - first\n    continuation\n  - # Title\n",
+            ],
+            'uppercase hexadecimal reference in a destination' => ["[r]: /a&#X41;bc \"Tip\"\n", "{title=\"Tip\"}\n[r]: /aAbc\n"],
             'indented list marker at the root is code' => ["    - example\n    *literal*\n", "```\n- example\n*literal*\n```\n"],
             'quote outside the list item' => ["- item\n\n  > Title\n> ---\n", "- item\n\n  > Title\n> ---\n"],
             'pre element in a block quote' => ["> <pre>\n>\n> Title\n> ---\n> </pre>\n", "> <pre>\n>\n> Title\n> ---\n> </pre>\n"],

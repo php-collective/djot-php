@@ -158,6 +158,8 @@ class MarkdownToDjot
         $containerHtmlBlock = false;
         $quoteParagraph = false;
         $containerHeadingEnd = -2;
+        // Indentation of the last list marker line
+        $markerColumn = 0;
         // Task box gaps are only touched where no line can be code: no fence, code span or HTML
         // anywhere in the document, and only top-level items (see taskBoxGap()).
         $mayNormalize = preg_match('/`|~~~|<[A-Za-z\/!?]/', $markdown) !== 1;
@@ -285,14 +287,17 @@ class MarkdownToDjot
             }
 
             $wasInList = $inList;
+            $lineColumn = $this->column(substr($line, 0, strspn($line, " \t")), 0);
+            $previousMarkerColumn = $markerColumn;
             if (preg_match('/^(?:[-+*]|\d{1,9}[.)])(?:\s|$)/', $trimmed) === 1 && preg_match(self::THEMATIC_BREAK, $line) !== 1) {
                 if (
-                    (!$inList || $currentIndent < $outerItemColumn)
+                    (!$inList || $lineColumn < $outerItemColumn)
                     && preg_match('/^\s*(?:[-+*]|\d{1,9}[.)])( *)/', $line, $marker) === 1
                 ) {
                     $outerItemColumn = strlen($marker[0]) - strlen($marker[1]) + (strlen($marker[1]) > 4 ? 1 : max(1, strlen($marker[1])));
                 }
                 $inList = true;
+                $markerColumn = $lineColumn;
                 $inFencedItem = false;
             } elseif ($currentIndent === 0 && !$inParagraph) {
                 $inList = false;
@@ -307,7 +312,6 @@ class MarkdownToDjot
             }
 
             // A line indented less than any item's content after a blank line has left the list.
-            $lineColumn = $this->column(substr($line, 0, strspn($line, " \t")), 0);
             // A marker there starts a sibling item, unless it is indented code.
             $leftList = $wasInList && $prevLineType === 'blank' && $lineColumn < $outerItemColumn
                 && ($lineColumn >= 4 || preg_match('/^(?:[-+*]|\d{1,9}[.)])(?:\s|$)/', $trimmed) !== 1);
@@ -365,7 +369,8 @@ class MarkdownToDjot
                 if (
                     $prevLineType !== 'blank' && $i !== $containerHeadingEnd + 1
                     && ($isQuote ? $prevLineType !== 'blockquote' : preg_match('/^\s*(?:[-+*]|\d{1,9}[.)])\s/', $line) === 1)
-                    && ($isQuote || !$wasInList || ($currentIndent >= $outerItemColumn && ($prevLineType !== 'list' || $currentIndent > $prevIndent)))
+                    // Only a deeper list needs one, not a sibling item.
+                    && ($isQuote || !$wasInList || $lineColumn > $previousMarkerColumn)
                 ) {
                     $result[] = '';
                 }
@@ -401,7 +406,7 @@ class MarkdownToDjot
                     $result[] = $attribute . $definition[4];
                 }
                 $destination = preg_replace_callback(
-                    '/\\\\[!-\/:-@\[-`{-~]|&(?:#[0-9]+|#x[0-9A-Fa-f]+|[A-Za-z][A-Za-z0-9]+);/',
+                    '/\\\\[!-\/:-@\[-`{-~]|&(?:#[0-9]+|#[xX][0-9A-Fa-f]+|[A-Za-z][A-Za-z0-9]+);/',
                     static fn (array $match): string => $match[0][0] === '\\'
                         ? substr($match[0], 1)
                         : html_entity_decode($match[0], ENT_QUOTES | ENT_HTML5, 'UTF-8'),
