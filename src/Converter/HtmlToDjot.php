@@ -1973,7 +1973,7 @@ class HtmlToDjot
         $char = '-';
         $attrs = '';
         if ($node instanceof DOMElement) {
-            $char = $node->getAttribute('data-char') ?: $char;
+            $char = $node->getAttribute('data-char') === '*' ? '*' : $char;
             $attrs = $this->formatBlockAttributes($node, ['data-char']);
         }
 

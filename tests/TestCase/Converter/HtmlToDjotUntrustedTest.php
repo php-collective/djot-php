@@ -150,6 +150,14 @@ class HtmlToDjotUntrustedTest extends TestCase
         $this->assertSame($djot, $converter->convert($html));
     }
 
+    public function testRuleKeepsOnlyARealMarker(): void
+    {
+        $converter = new HtmlToDjot();
+
+        $this->assertSame("***\n", $converter->convert('<hr data-char="*">'));
+        $this->assertSame("---\n", $converter->convert('<hr data-char="`&lt;b>`{=html}">'));
+    }
+
     public function testSuffixSkipsALabelThatIsNormalized(): void
     {
         $html = '';
