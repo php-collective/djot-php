@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Djot\Test\TestCase\Renderer;
 
+use Djot\Converter\MarkdownToDjot;
 use Djot\DjotConverter;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
@@ -44,7 +45,15 @@ class MarkdownLiteralTextTest extends TestCase
             'link syntax in a title' => ['[a](/u){title="x](javascript:y)"}', '[a](</u> "x\](javascript:y)")'],
             'text after a bare URL' => ['http://a.b<script>', 'http://a.b&lt;script>'],
             'escaped text after a bare URL' => ['www.a.b\<script>', 'www.a.b&lt;script>'],
-            'code after a bare URL' => ['http://a.b`<b>`', 'http://a.b<!-- -->`<b>`'],
+            'code after a bare URL' => ['http://a.b`<b>`', 'http\://a.b`<b>`'],
+            'plain code after a bare URL' => ['www.a.b/c`foo`', 'www\.a.b/c`foo`'],
+            'code after a bare URL from two nodes' => ['[http]{.a}://a.b`<b>`', 'http\://a.b`<b>`'],
+            'code after code with a URL' => ['`http://a.b`x`c d`', '`http://a.b`x`c d`'],
+            'code after a link with markup' => ['[*x*](http://a.b)`c d`', '[**x**](http://a.b)`c d`'],
+            'code after an image' => ['![x](http://a.b)`c d`', '![x](http://a.b)`c d`'],
+            'code after raw HTML' => ['`<i id="http://x">`{=html}`c d`', '<i id="http://x">`c d`'],
+            'code after a link around a link' => ['[[x](u)](http://a.b)`<b>`', '[[x](u)](http\://a.b)`<b>`'],
+            'text and code after a bare URL' => ['http://a.b<i>`<b>`', 'http\://a.b&lt;i>`<b>`'],
             'code after a link' => ['<http://a.b>`<b>`', '[http://a.b](http://a.b)`<b>`'],
             'line that makes a table' => ["`a | <b>`\n:- | -:", "`a | <b>`\n\\:- | -:"],
             'highlight that starts with a line break' => ["{=\n`<b>`=}", '<mark>`<b>`</mark>'],
@@ -55,6 +64,14 @@ class MarkdownLiteralTextTest extends TestCase
     public function testTextStaysText(string $djot, string $markdown): void
     {
         $this->assertSame($markdown . "\n", DjotConverter::markdown()->convert($djot));
+    }
+
+    public function testCodeAfterABareUrlSurvivesMarkdown(): void
+    {
+        $djot = 'https://example.org`a+b`';
+        $markdown = DjotConverter::markdown()->convert($djot);
+
+        $this->assertSame((new DjotConverter())->convert($djot), (new DjotConverter())->convert((new MarkdownToDjot())->convert($markdown)));
     }
 
     /**
