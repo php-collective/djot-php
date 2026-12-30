@@ -150,6 +150,16 @@ class HtmlToDjotUntrustedTest extends TestCase
         $this->assertSame($djot, $converter->convert($html));
     }
 
+    public function testSuffixSkipsALabelThatIsNormalized(): void
+    {
+        $html = '';
+        foreach (['a&lt;b' => 'one', 'a&gt;b' => 'two', ' a-b-2 ' => 'three'] as $label => $note) {
+            $html .= "<p>$note<a data-djot-footnote-label=\"$label\" href=\"#fn1\">1</a></p>";
+        }
+
+        $this->assertSame("one[^a-b]\n\ntwo[^a-b-3]\n\nthree[^ a-b-2 ]\n", (new HtmlToDjot())->convert($html));
+    }
+
     public function testTrustedInputKeepsItsSource(): void
     {
         $converter = new HtmlToDjot(trustedRoundTrip: true);

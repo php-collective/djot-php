@@ -2570,13 +2570,12 @@ class HtmlToDjot
     {
         $this->footnoteLabels = [];
         $this->usedFootnoteLabels = [];
-        $attributes = (new DOMXPath($doc))->query('//@data-djot-footnote-label | //a/@href[starts-with(., "#fn")] | //li/@id[starts-with(., "fn")]');
-        foreach ($attributes ?: [] as $attribute) {
-            $label = (string)$attribute->nodeValue;
-            if ($attribute->nodeName !== 'data-djot-footnote-label') {
-                $label = substr(ltrim($label, '#'), 2);
+        $xpath = new DOMXPath($doc);
+        // One query for all three would take quadratic time.
+        foreach (['//@data-djot-footnote-label' => 0, '//a/@href[starts-with(., "#fn")]' => 3, '//li/@id[starts-with(., "fn")]' => 2] as $query => $prefix) {
+            foreach ($xpath->query($query) ?: [] as $attribute) {
+                $this->usedFootnoteLabels[StringUtil::normalizeLabel(substr((string)$attribute->nodeValue, $prefix))] = 1;
             }
-            $this->usedFootnoteLabels[$label] = 1;
         }
     }
 
