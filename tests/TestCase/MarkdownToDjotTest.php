@@ -1472,7 +1472,18 @@ DJOT;
                 "[r]\n\n[r]: /first \"A\"\n[r]: /second\n",
                 "[r][]\n\n{title=\"A\"}\n[r]: /first\n",
             ],
-            'later untitled definition keeps the first' => ["[r]\n\n[r]: /a\n\n[r]: /b\n", "[r][]\n\n[r]: /a\n\n"],
+            'definition before parenthesized text keeps a later titled one out' => [
+                "[r]\n\n[r]: /first\n(Notes) for details\n\n[r]: /second \"Tip\"\n",
+                "[r][]\n\n[r]: /first\n(Notes) for details\n\n",
+            ],
+            'untitled definition with another case stays' => [
+                "[r] [R]\n\n[R]: /a \"t\"\n[r]: /b\n",
+                "[r][] [R][]\n\n{title=\"t\"}\n[R]: /a\n[r]: /b\n",
+            ],
+            'definition text in container HTML reserves no label' => [
+                "- <pre>\n\n  [r]: /fake\n\n  </pre>\n\n[r]: /real \"t\"\n\n[r]\n",
+                "- <pre>\n\n  [r]: /fake\n\n  </pre>\n\n{title=\"t\"}\n[r]: /real\n\n[r][]\n",
+            ],
             'invalid definition does not hide a later valid one' => [
                 "[r]\n\n[r]: /bad)\n\n[r]: /valid \"Tip\"\n",
                 "[r][]\n\n[r]: /bad)\n\n{title=\"Tip\"}\n[r]: /valid\n",

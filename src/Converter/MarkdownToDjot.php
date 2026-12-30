@@ -151,6 +151,8 @@ class MarkdownToDjot
         $afterReferenceDefinition = false;
         // Normalized labels of the reference definitions written so far
         $definedLabels = [];
+        // Exact labels of the definitions written with a title
+        $titledLabels = [];
         $inFootnote = false;
         // Content column of the outermost open list item
         $outerItemColumn = 0;
@@ -407,12 +409,15 @@ class MarkdownToDjot
             // Without a title, the next line may still hold one.
             $completeDefinition = $isReferenceDefinition && !$titleLine
                 && ($i + 1 >= $lineCount || preg_match('/^\s*["\'(]/', $lines[$i + 1]) !== 1);
-            // Markdown keeps the first definition of a label, Djot the last one.
-            if (
-                $writesTitle || ($isReferenceDefinition && $completeDefinition && $title === ''
-                    && $this->balancedDestination($definition[2]) && $this->validReferenceLabel($definition[1]))
-            ) {
-                if (isset($definedLabels[$label])) {
+            // A definition both Markdown and Djot read, as written or with its title converted
+            $keptDefinition = $isReferenceDefinition && !$isContainerLiteral && ($writesTitle || ($title === ''
+                && preg_match('/^ {0,3}\[[^\]]+\]:[ \t]/', $line) === 1
+                && $this->balancedDestination($definition[2]) && $this->validReferenceLabel($definition[1])));
+            $spelling = $isReferenceDefinition ? trim((string)preg_replace('/\s+/', ' ', substr(ltrim($definition[1]), 1, -2))) : '';
+            // Markdown keeps the first definition of a label, Djot the last one. Djot labels are case-sensitive,
+            // so an untitled duplicate only goes after a titled definition of the same spelling.
+            if ($keptDefinition) {
+                if ($writesTitle ? isset($definedLabels[$label]) : isset($titledLabels[$spelling])) {
                     $i += $titleLine ? 1 : 0;
                     if ($afterReferenceDefinition && $i + 1 < $lineCount && preg_match('/^[ \t]+\S/', $lines[$i + 1]) === 1) {
                         $result[] = '';
@@ -425,6 +430,7 @@ class MarkdownToDjot
                 $definedLabels[$label] = true;
             }
             if ($isReferenceDefinition && $writesTitle) {
+                $titledLabels[$spelling] = true;
                 if (!$afterReferenceDefinition && $result !== [] && trim($result[count($result) - 1]) !== '') {
                     $result[] = '';
                 }
