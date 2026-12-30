@@ -623,6 +623,10 @@ class BlockParser
         if (str_contains($input, "\0")) {
             $input = str_replace("\0", "\u{FFFD}", $input);
         }
+        // The escaped-space placeholder must never come from the source.
+        if (str_contains($input, StringUtil::NBSP_PLACEHOLDER)) {
+            $input = str_replace(StringUtil::NBSP_PLACEHOLDER, "\u{FFFD}", $input);
+        }
 
         $lines = $this->splitLines($input);
         $this->sourceLines = $lines;

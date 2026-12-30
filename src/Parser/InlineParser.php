@@ -825,8 +825,8 @@ class InlineParser
                     // Not at end of line - treat as escaped space/tab
                     if ($escaped === ' ') {
                         // Non-breaking space - use placeholder that renderer converts to &nbsp;
-                        // We use U+E000 (private use area) to distinguish from literal NBSP
-                        $textBuffer .= "\u{E000}";
+                        // The placeholder keeps it apart from a literal NBSP in the source
+                        $textBuffer .= StringUtil::NBSP_PLACEHOLDER;
                         $pos += 2;
 
                         continue;
@@ -2848,7 +2848,7 @@ class InlineParser
         $start = strlen($text);
         $quotes = $this->getConfiguredQuoteStrings();
         while ($start > 0) {
-            if ($start >= 3 && substr_compare($text, "\u{E000}", $start - 3, 3) === 0) {
+            if ($start >= 3 && substr_compare($text, StringUtil::NBSP_PLACEHOLDER, $start - 3, 3) === 0) {
                 break;
             }
             if (str_contains(" \t\n\r\v\f", $text[$start - 1])) {

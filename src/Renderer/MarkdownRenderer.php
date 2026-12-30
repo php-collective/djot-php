@@ -203,14 +203,14 @@ class MarkdownRenderer implements RendererInterface
 
         $markdown = trim($markdown) . "\n";
 
-        // The internal non-breaking-space placeholder (U+E000) becomes a literal
+        // The internal non-breaking-space placeholder becomes a literal
         // non-breaking space (U+00A0). Markdown is a re-parseable round-trip
         // format, so unlike the display renderers it keeps the real nbsp: that
         // survives a re-render as `&nbsp;` and is never mistaken for a Markdown
         // indented-code-block prefix the way ordinary leading spaces would be.
         // Done as the final step, after trimming, so placeholder-derived leading
         // indentation (e.g. in a line block) survives.
-        return str_replace("\u{E000}", "\u{00A0}", $markdown);
+        return str_replace(StringUtil::NBSP_PLACEHOLDER, "\u{00A0}", $markdown);
     }
 
     protected function renderNode(Node $node): string
@@ -712,14 +712,14 @@ class MarkdownRenderer implements RendererInterface
 
     /**
      * The key GFM matches a label by, for the label as render() writes it: control
-     * characters stripped, the U+E000 placeholder as a no-break space, Unicode
+     * characters stripped, the escaped-space placeholder as a no-break space, Unicode
      * whitespace trimmed and collapsed, case folded.
      * Without ext-mbstring only ASCII and the characters that fold to ASCII are
      * folded, which covers every collision with a generated `[A-Za-z0-9_-]` label.
      */
     private function footnoteLabelKey(string $label): string
     {
-        $label = str_replace("\u{E000}", "\u{00A0}", StringUtil::stripControlCharacters($label));
+        $label = str_replace(StringUtil::NBSP_PLACEHOLDER, "\u{00A0}", StringUtil::stripControlCharacters($label));
         $label = trim(preg_replace('/[\s\p{Zs}]+/u', ' ', $label) ?? $label);
         $label = str_replace(
             ['ß', 'ẞ', 'ſ', "\u{212A}", 'ﬀ', 'ﬁ', 'ﬂ', 'ﬃ', 'ﬄ', 'ﬅ', 'ﬆ'],

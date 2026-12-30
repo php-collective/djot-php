@@ -8,6 +8,7 @@ use Djot\DjotConverter;
 use Djot\Extension\LineBlockDivExtension;
 use Djot\Renderer\MarkdownRenderer;
 use Djot\Renderer\PlainTextRenderer;
+use Djot\Util\StringUtil;
 use PHPUnit\Framework\TestCase;
 
 class LineBlockDivExtensionTest extends TestCase
@@ -22,7 +23,7 @@ class LineBlockDivExtensionTest extends TestCase
      *
      * @var string
      */
-    private const NBSP_PLACEHOLDER = "\u{E000}";
+    private const NBSP_PLACEHOLDER = StringUtil::NBSP_PLACEHOLDER;
 
     private function converter(): DjotConverter
     {

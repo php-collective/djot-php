@@ -867,7 +867,7 @@ class HtmlRenderer implements RendererInterface
         $attrs = $this->getRenderableAttributes($node);
         $attrs = $this->mergeAttribute($attrs, 'class', 'line-block');
 
-        // Leading-indent placeholders (U+E000) are turned into &nbsp; entities by
+        // Leading-indent placeholders are turned into &nbsp; entities by
         // the shared text escaper, so no extra handling is needed here.
         return '<div' . $this->renderAttributeArray($attrs) . ">\n" . $this->renderChildren($node) . "</div>\n";
     }
@@ -1338,9 +1338,9 @@ class HtmlRenderer implements RendererInterface
         // Only escape <, >, and & for HTML safety
         $escaped = htmlspecialchars($text, ENT_NOQUOTES | ENT_HTML5, 'UTF-8');
 
-        // Convert escaped space placeholder (U+E000) to &nbsp; entity
+        // Convert escaped space placeholder to &nbsp; entity
         // Literal NBSP characters in source are preserved as-is
-        return str_replace("\u{E000}", '&nbsp;', $escaped);
+        return str_replace(StringUtil::NBSP_PLACEHOLDER, '&nbsp;', $escaped);
     }
 
     /**
@@ -1353,8 +1353,8 @@ class HtmlRenderer implements RendererInterface
         // ENT_QUOTES: Escape both single and double quotes for attribute values
         $escaped = htmlspecialchars($text, ENT_COMPAT | ENT_HTML5, 'UTF-8');
 
-        // Convert escaped space placeholder (U+E000) to &nbsp; entity
-        return str_replace("\u{E000}", '&nbsp;', $escaped);
+        // Convert escaped space placeholder to &nbsp; entity
+        return str_replace(StringUtil::NBSP_PLACEHOLDER, '&nbsp;', $escaped);
     }
 
     /**
