@@ -5411,6 +5411,20 @@ class BlockParser
             return null;
         }
 
+        // Check the target first: an unattached caption scanning its continuation lines made runs of them quadratic.
+        $children = $parent->getChildren();
+        $lastChild = $children === [] ? null : $children[count($children) - 1];
+        $image = null;
+        if ($lastChild instanceof Paragraph) {
+            $paragraphChildren = $lastChild->getChildren();
+            if (count($paragraphChildren) === 1 && $paragraphChildren[0] instanceof Image) {
+                $image = $paragraphChildren[0];
+            }
+        }
+        if (!$lastChild instanceof Table && !$lastChild instanceof BlockQuote && $image === null) {
+            return null;
+        }
+
         $captionLines = [$matches[1]];
         $i = $start + 1;
         $count = count($lines);
@@ -5436,15 +5450,6 @@ class BlockParser
         $captionText = implode("\n", $captionLines);
         $captionLineMap = $this->blockInlineLineMap(range($start, $i - 1));
         $captionLine = $captionLineMap[0] ?? $start;
-
-        // Get the last child to attach the caption to
-        $children = $parent->getChildren();
-        if (!$children) {
-            // No preceding block to attach caption to - treat as regular paragraph
-            return null;
-        }
-
-        $lastChild = $children[count($children) - 1];
 
         $linesConsumed = $i - $start;
 
@@ -5483,40 +5488,30 @@ class BlockParser
             return $linesConsumed;
         }
 
-        // Handle Paragraph containing only an Image - wrap in figure
-        if ($lastChild instanceof Paragraph) {
-            $paragraphChildren = $lastChild->getChildren();
-            if (count($paragraphChildren) === 1 && $paragraphChildren[0] instanceof Image) {
-                $image = $paragraphChildren[0];
+        // Paragraph containing only an Image - wrap in figure
+        $figure = new Figure();
 
-                $figure = new Figure();
-
-                // Transfer attributes from image to figure
-                foreach ($image->getAttributes() as $key => $value) {
-                    if ($key !== 'src' && $key !== 'alt' && $key !== 'title') {
-                        $figure->setAttribute((string)$key, $value);
-                        $image->removeAttribute((string)$key);
-                    }
-                }
-
-                // Create caption
-                $caption = new Caption();
-                $this->inlineParser->parse($caption, $captionText, $captionLine, $captionLineMap);
-
-                // Build figure: image + caption
-                $figure->appendChild($image);
-                $figure->appendChild($caption);
-
-                // Replace paragraph with figure in parent
-                $parent->replaceChild(count($children) - 1, $figure);
-                $this->markAttachedCaption($parent, $start);
-
-                return $linesConsumed;
+        // Transfer attributes from image to figure
+        foreach ($image->getAttributes() as $key => $value) {
+            if ($key !== 'src' && $key !== 'alt' && $key !== 'title') {
+                $figure->setAttribute((string)$key, $value);
+                $image->removeAttribute((string)$key);
             }
         }
 
-        // No valid preceding block for caption - treat as regular paragraph
-        return null;
+        // Create caption
+        $caption = new Caption();
+        $this->inlineParser->parse($caption, $captionText, $captionLine, $captionLineMap);
+
+        // Build figure: image + caption
+        $figure->appendChild($image);
+        $figure->appendChild($caption);
+
+        // Replace paragraph with figure in parent
+        $parent->replaceChild(count($children) - 1, $figure);
+        $this->markAttachedCaption($parent, $start);
+
+        return $linesConsumed;
     }
 
     private function markAttachedCaption(Node $parent, int $start): void

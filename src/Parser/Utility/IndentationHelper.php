@@ -30,20 +30,13 @@ class IndentationHelper
      */
     public static function getLeadingSpaces(string $line): int
     {
-        $count = 0;
-        $len = strlen($line);
-
-        for ($i = 0; $i < $len; $i++) {
-            if ($line[$i] === ' ') {
-                $count++;
-            } elseif ($line[$i] === "\t") {
-                $count += self::TAB_WIDTH;
-            } else {
-                break;
-            }
+        // strspn keeps this constant in PHP steps: deeply nested lists call it per line per level.
+        $width = strspn($line, " \t");
+        if ($width === 0) {
+            return 0;
         }
 
-        return $count;
+        return $width + substr_count($line, "\t", 0, $width) * (self::TAB_WIDTH - 1);
     }
 
     /**
@@ -58,6 +51,17 @@ class IndentationHelper
      */
     public static function stripLeadingIndent(string $line, int $amount): string
     {
+        if ($amount <= 0) {
+            return $line;
+        }
+        $spaces = strspn($line, ' ', 0, $amount);
+        if ($spaces === $amount) {
+            return substr($line, $amount);
+        }
+        if (($line[$spaces] ?? '') !== "\t") {
+            return substr($line, $spaces);
+        }
+
         $stripped = 0;
         $len = strlen($line);
         $i = 0;
