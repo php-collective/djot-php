@@ -34,8 +34,10 @@ use Djot\Profile;
 use Djot\Renderer\HtmlRenderer;
 use Djot\SafeMode;
 use Djot\Transform\TransformerInterface;
+use Djot\Util\DivSource;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
+use WeakReference;
 
 class TabsExtensionTest extends TestCase
 {
@@ -1425,5 +1427,66 @@ DJOT;
             ":::: code-group\n``` php\nx\n```\n\n" . $inner . "\n\n> " . str_replace(["\n> \n", "\n"], ["\n>\n", "\n> "], $tabs) . "\n::::\n",
             preg_replace('/^> *$/m', '> ', (new HtmlToDjot(trustedRoundTrip: true))->convert($html)),
         );
+    }
+
+    #[DataProvider('enclosingFenceProvider')]
+    public function testFenceIsLongerThanThoseOfNestedGroups(string $djot): void
+    {
+        $convert = static function (string $djot, bool $roundTrip): string {
+            $converter = new DjotConverter();
+            $converter->getHtmlRenderer()->setRoundTripMode($roundTrip);
+            $converter->addExtension(new CodeGroupExtension());
+            $converter->addExtension(new TabsExtension());
+
+            return $converter->convert($djot);
+        };
+        $result = (new HtmlToDjot(trustedRoundTrip: true))->convert($convert($djot, true));
+
+        $this->assertSame($convert($djot, false), $convert($result, false));
+    }
+
+    /**
+     * @return array<string, array{string}>
+     */
+    public static function enclosingFenceProvider(): array
+    {
+        $group = "::: code-group\n```php\nx\n```\n:::";
+        $panel = ":::: tab\n### One\n\n$group\n\nafter [a][out]\n::::";
+        $code = "\n\n```js\ny\n```\n";
+        $deep = "::::: code-group\n:::: note\n$group\n\nafter one [a][out]\n::::\n\nafter two$code:::::";
+
+        return [
+            'code group in tabs in a code group' => [":::::: code-group\n::::: tabs\n$panel\n:::::$code::::::\n\n[out]: /u"],
+            'code group in tabs' => ["::::: tabs\n$panel\n:::::\n\n[out]: /u"],
+            'three deep' => ["::::::: code-group\n:::::: note\n$deep\n\nafter three\n::::::\n\nafter four$code:::::::\n\n[out]: /u"],
+            'three deep in tabs' => ["::::::: tabs\n:::::: tab\n### One\n\n$deep\n\nafter three\n::::::\n:::::::\n\n[out]: /u"],
+        ];
+    }
+
+    public function testRendererOfARebuiltSourceIsFreedAtOnce(): void
+    {
+        $renderer = (new DivSource())->renderer(new HtmlRenderer());
+        $reference = WeakReference::create($renderer);
+        unset($renderer);
+
+        $this->assertNull($reference->get());
+    }
+
+    public function testTabsWithoutPanelAreNotCopied(): void
+    {
+        $peaks = [];
+        foreach (['note', 'tabs'] as $class) {
+            $converter = new DjotConverter();
+            $converter->getHtmlRenderer()->setRoundTripMode(true);
+            $converter->addExtension(new TabsExtension());
+            $document = $converter->parse("::: $class\n[a][out] " . str_repeat('_word_ ', 10000) . "\n:::\n\n[out]: /u");
+            gc_collect_cycles();
+            $before = memory_get_usage();
+            memory_reset_peak_usage();
+            $converter->render($document);
+            $peaks[] = memory_get_peak_usage() - $before;
+        }
+
+        $this->assertLessThan($peaks[0] + 1_000_000, $peaks[1]);
     }
 }

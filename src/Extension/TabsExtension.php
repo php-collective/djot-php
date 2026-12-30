@@ -255,11 +255,6 @@ class TabsExtension implements ResettableExtensionInterface
                 return;
             }
 
-            if ($renderer->isRoundTripMode() && DivSource::exact($node, $renderer) === null) {
-                // Before the content is rendered, so that nothing a listener adds gets in.
-                $renderer->getDivSource()->snapshot($node, $renderer);
-            }
-
             $tabs = $this->collectTabs($node, $renderer);
             if ($tabs === []) {
                 return;
@@ -289,6 +284,10 @@ class TabsExtension implements ResettableExtensionInterface
         $tabs = [];
         if (array_filter($wrapper->getChildren(), $this->isTab(...)) === []) {
             return [];
+        }
+        if ($renderer->isRoundTripMode() && DivSource::exact($wrapper, $renderer) === null) {
+            // Before the content is rendered, so that nothing a listener adds gets in.
+            $renderer->getDivSource()->snapshot($wrapper, $renderer);
         }
 
         $loose = ['', ''];

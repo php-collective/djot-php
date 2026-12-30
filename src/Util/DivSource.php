@@ -18,6 +18,7 @@ use Djot\Node\Node;
 use Djot\Renderer\HtmlRenderer;
 use Djot\SafeMode;
 use WeakMap;
+use WeakReference;
 
 /**
  * The Djot source of a div for the round trip, taken without touching the running render.
@@ -116,9 +117,12 @@ final class DivSource
     public function renderer(HtmlRenderer $active): HtmlRenderer
     {
         $renderer = (new HtmlRenderer())->setRoundTripMode(true)->setSafeMode($active->getSafeMode())->setDivSource($this);
-        $renderer->on('render.div', function (RenderEvent $event) use ($renderer): void {
+        // Weak, so that the renderer is freed without the cycle collector, which pauses during a render.
+        $reference = WeakReference::create($renderer);
+        $renderer->on('render.div', function (RenderEvent $event) use ($reference): void {
             $div = $event->getNode();
-            if (!$div instanceof Div || $div === $this->current || !self::isGroup($div)) {
+            $renderer = $reference->get();
+            if ($renderer === null || !$div instanceof Div || $div === $this->current || !self::isGroup($div)) {
                 return;
             }
             $this->imported[$div] ??= $this->import($div, $renderer);
