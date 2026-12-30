@@ -76,6 +76,10 @@ class AttributeQuoteAndDepthTest extends TestCase
                 ": t\n\n  # h\n  \t{.c}\n  ~~~\n  x\noutside\n",
                 "<dl>\n<dt>t</dt>\n<dd>\n<h1 id=\"h\">h</h1>\n<pre class=\"c\"><code>x\n</code></pre>\n</dd>\n</dl>\n<p>outside</p>\n",
             ],
+            'consecutive attributes after a word' => [
+                "x{title=\"v\"}{:title=\"t\"} _a\"_\n",
+                "<p><span title=\"v\" :title=\"t\">x</span> <em>a“</em></p>\n",
+            ],
             'explicit quote braces still pair' => [
                 "{\"a\"} _12\"_ x\n",
                 "<p>“a” <em>12“</em> x</p>\n",

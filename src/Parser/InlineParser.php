@@ -1843,6 +1843,8 @@ class InlineParser
             $lastBracket = strrpos($text, ']');
             /** @var list<array{int, int, bool}> $brackets Open `[`: position, opener count before it, reference label. */
             $brackets = [];
+            // Without `](`, `][` or `]{` no bracket forms a link, as parseLink() checks too.
+            $linkTrigger = str_contains($text, '](') || str_contains($text, '][') || str_contains($text, ']{');
             for ($i = 0; $i < $length; $i++) {
                 $char = $text[$i];
                 if ($char === '\\') {
@@ -1864,8 +1866,10 @@ class InlineParser
                 $isLabel = false;
                 if ($char === '{') {
                     $skipEnd = $this->inlineAttributeEnd($text, $i);
+                    $skipEnd = $skipEnd === null ? null : $this->attachedAttributesEnd($text, $skipEnd);
                 } elseif ($char === '<') {
                     $skipEnd = $this->findAutolinkEnd($text, $i);
+                    $skipEnd = $skipEnd === null ? null : $this->attachedAttributesEnd($text, $skipEnd);
                 } elseif ($char === ']' && $brackets !== []) {
                     // Index the brackets from the outermost open one, so nested pairs are scanned once.
                     $this->bracketEnd($text, $brackets[0][0]);
@@ -1894,7 +1898,7 @@ class InlineParser
                     continue;
                 }
                 if ($char === '[' && ($text[$i + 1] ?? '') !== '^') {
-                    if ($lastBracket !== false && $lastBracket > $i) {
+                    if ($linkTrigger && $lastBracket !== false && $lastBracket > $i) {
                         $brackets[] = [$i, count($openerTypes), false];
                     }
 
@@ -3083,6 +3087,11 @@ class InlineParser
      */
     private function inlineAttributeEnd(string $text, int $pos): ?int
     {
+        // Rule out braced markup such as `{"` before scanning for the closing brace.
+        $first = $text[$pos + 1] ?? '';
+        if ($first === '' || (!ctype_alpha($first) && !str_contains(".#%} \t\r\n", $first))) {
+            return null;
+        }
         // Find the closing brace, handling quoted strings
         $attrEnd = $this->findAttributeEnd($text, $pos);
         if ($attrEnd === null || ($this->attributeScanText === $text && isset($this->invalidAttributeStarts[$pos]))) {
