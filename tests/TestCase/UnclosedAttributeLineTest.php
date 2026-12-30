@@ -110,8 +110,8 @@ class UnclosedAttributeLineTest extends TestCase
         return [
             'not a brace' => ['x {.c', false],
             'empty' => ['', false],
-            'bare brace' => ['{', false],
-            'space then comment' => ['{ %x', false],
+            'bare brace' => ['{', true],
+            'space then comment' => ['{ %x', true],
             'open class' => ['{.c', true],
             'open id' => ['{#a', true],
             'id then space' => ['{#a ', true],
@@ -123,8 +123,8 @@ class UnclosedAttributeLineTest extends TestCase
             'key at line end' => ['{key', false],
             'key with equals at line end' => ['{key=', false],
             'bare value' => ['{k=v', true],
-            'open quoted value' => ['{k="v', false],
-            'escaped quote stays open' => ['{k="v\\"', false],
+            'open quoted value' => ['{k="v', true],
+            'escaped quote stays open' => ['{k="v\\"', true],
             'closed quoted value' => ['{k="v" .c', true],
             'invalid start' => ['{!', false],
             'invalid class char' => ['{.c!', false],
@@ -150,18 +150,45 @@ class UnclosedAttributeLineTest extends TestCase
         $this->assertSame($expected, AttributeParser::opensUnclosedBlock($line));
     }
 
-    public function testQuotedValueDoesNotSwallowLaterBlocks(): void
+    /**
+     * @return array<string, array{string, string}>
+     */
+    public static function openLineCases(): array
     {
-        $html = (new DjotConverter())->convert("# h\n{k=\"v\n- item\n- v\"}\n");
-
-        $this->assertStringContainsString("<li>\nitem\n</li>", $html);
+        return [
+            'comment after a heading' => [
+                "# h\n{.c % note\n  %}\ntext\n",
+                '<section id="h"><h1>h</h1><p class="c">text</p></section>',
+            ],
+            'bare brace after a quote' => [
+                "> h\n{\n .c}\ntext\n",
+                '<blockquote><p>h</p></blockquote><p class="c">text</p>',
+            ],
+            'quoted value after a list' => [
+                "- h\n{.c x=\"a\n  b\"}\ntext\n",
+                '<ul><li>h</li></ul><p class="c" x="a b">text</p>',
+            ],
+            'later lines of an open value stay text' => [
+                "# h\n{k=\"v\n- item\n- v\"}\n",
+                '<section id="h"><h1>h</h1><p>{k=“v- item- v”</p></section>',
+            ],
+            'later lines of an open comment stay text' => [
+                "- a\n\n  - b\n{.c % note\n- item\n- %}\n",
+                '<ul><li>a<ul><li>b</li></ul></li></ul><p>{.c % note- item- %}</p>',
+            ],
+            'attributes in the outer item of a marker line sublist' => [
+                "- - a\n\n  - b\n {.c\n  .d}\ntail\n",
+                '<ul><li><ul><li><p>a</p></li><li><p>b</p></li></ul></li></ul><p>tail</p>',
+            ],
+        ];
     }
 
-    public function testOpenCommentDoesNotSwallowLaterItems(): void
+    #[DataProvider('openLineCases')]
+    public function testOpenAttributeLineEndsTheBlockAbove(string $djot, string $expected): void
     {
-        $html = (new DjotConverter())->convert("- a\n\n  - b\n{.c % note\n- item\n- %}\n");
+        $html = (new DjotConverter())->convert($djot);
 
-        $this->assertStringContainsString("<li>\nitem\n</li>", $html);
+        $this->assertSame($expected, preg_replace('/\s*\n\s*/', '', $html));
     }
 
     public function testCommentEndedByBareBraceKeepsLaterText(): void
