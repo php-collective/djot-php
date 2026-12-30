@@ -1593,7 +1593,7 @@ DJOT;
         return [
             'deletion' => ["{-\n-}\n<b>", "<del></del>\n\\<b>\n"],
             'deletion with a hard break' => ["{-\\\n-}\n<b>", "<del><br></del>\n\\<b>\n"],
-            'no-break space between hard breaks' => ["\\\n\\ \\\na\n<b>", "<br>\u{A0}<br>a\n\\<b>\n"],
+            'no-break space between hard breaks' => ["\\\n\\ \\\na\n<b>", "<br>\u{A0} <br>a\n\\<b>\n"],
             'line break after an empty line' => ["\x07\n\\\n\x07\n`a`\n<b>", "<br>`a`\n\\<b>\n"],
         ];
     }
@@ -1605,6 +1605,18 @@ DJOT;
 
         $this->assertStringStartsWith("<br>\u{A0}", $markdown);
         $this->assertStringEndsWith("<br>\\<b>\n", $markdown);
+    }
+
+    public function testLongRunOfSpacesKeepsTheHardBreakWithoutJit(): void
+    {
+        $jit = (string)ini_set('pcre.jit', '0');
+        try {
+            $document = (new DjotConverter())->parse('{% a %}' . str_repeat(' ', 400000) . "{% b %}\\\nx");
+
+            $this->assertSame("<br>x\n", (new MarkdownRenderer())->render($document));
+        } finally {
+            ini_set('pcre.jit', $jit);
+        }
     }
 
     #[DataProvider('emptyLineProvider')]

@@ -505,9 +505,8 @@ class MarkdownRenderer implements RendererInterface
         $body = rtrim($content, " \v\n");
         $breaks = substr_count($content, self::HARD_BREAK, strlen($body));
 
-        // Possessive, since a long run would exhaust the PCRE stack.
-        $blank = '[\x00-\x05\t]|(?!' . self::HARD_BREAK . ') ';
-        $body = preg_replace('/^(?:' . $blank . ')*+((?:' . $blank . '|' . StringUtil::NBSP_PLACEHOLDER . ')*+)' . self::HARD_BREAK . '/m', '$1<br>', $body) ?? $body;
+        // Possessive and in runs, since a long line would exceed the PCRE limits.
+        $body = preg_replace('/^[\x00-\x05 \t]*+((?:' . StringUtil::NBSP_PLACEHOLDER . '|[\x00-\x05 \t]++)*+)(?<= )' . substr(self::HARD_BREAK, 1) . '/m', '$1<br>', $body) ?? $body;
         // Content that prints nothing can leave a line blank, and a closing tag after that would open an HTML block.
         $body = preg_replace('/(\A|\n)(?:[\x00-\x05\x0B \t]*+\n)++/', '$1', $body, -1, $count) ?? $body;
         if ($count > 0) {
