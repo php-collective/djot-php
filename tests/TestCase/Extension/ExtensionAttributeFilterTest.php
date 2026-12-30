@@ -134,6 +134,35 @@ class ExtensionAttributeFilterTest extends TestCase
         $this->assertStringContainsString('srcset="https://a 1x, /b 2x"', $html);
     }
 
+    /**
+     * @return array<string, array{string, string, bool}>
+     */
+    public static function urlLists(): array
+    {
+        return [
+            'comma and colon in a URL' => ['srcset', 'https://res.cloudinary.com/demo/image/upload/c_fill,ar_16:9/photo.jpg 2x', true],
+            'two candidates' => ['srcset', 'https://a/x,y:z 1x, https://b 2x', true],
+            'comma after a URL' => ['srcset', 'https://a, ftp://b', false],
+            'commas in front' => ['srcset', ' ,, ftp://b', false],
+            'no space after the descriptor' => ['srcset', 'https://a 1x,ftp://b', false],
+            'tab and newline' => ['srcset', "https://a\t1x,\nftp://b", false],
+            'parentheses' => ['srcset', 'https://a (,) 1x, ftp://b', false],
+            'comma in parentheses' => ['srcset', 'https://a (x, ftp://b', true],
+            'vertical tab' => ['srcset', "https://a 1x, \x0bftp://b", false],
+            'ping with a comma' => ['ping', 'https://a/x,y:z https://b', true],
+            'second ping' => ['ping', "https://a\tftp://b", false],
+        ];
+    }
+
+    #[DataProvider('urlLists')]
+    public function testEachUrlOfAListIsChecked(string $name, string $value, bool $isKept): void
+    {
+        $converter = new DjotConverter(safeMode: SafeMode::defaults()->setAllowedSchemes(['https']));
+        $html = $converter->convert('![x](y){' . $name . '="' . $value . '"}');
+
+        $this->assertSame(!$isKept, str_contains($html, $name . '=""'), $html);
+    }
+
     public function testAdmonitionReadsTitleInAnySpelling(): void
     {
         $converter = new DjotConverter();

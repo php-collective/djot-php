@@ -1206,7 +1206,11 @@ class HtmlRenderer implements RendererInterface
      */
     private function hasOnlySafeUrls(string $name, string $value): bool
     {
-        $urls = in_array(strtolower($name), ['ping', 'srcset'], true) ? (preg_split('/[\s,]+/', $value) ?: []) : [$value];
+        $urls = match (strtolower($name)) {
+            'ping' => preg_split('/[ \t\n\f\r]+/', $value) ?: [],
+            'srcset' => $this->srcsetUrls($value),
+            default => [$value],
+        };
         foreach ($urls as $url) {
             if ($this->safeMode?->isUrlSafe($url) === false) {
                 return false;
@@ -1214,6 +1218,33 @@ class HtmlRenderer implements RendererInterface
         }
 
         return true;
+    }
+
+    /**
+     * The URLs a browser finds in `srcset`. A comma ends a URL only before whitespace, and descriptors
+     * only outside parentheses.
+     *
+     * @return list<string>
+     */
+    private function srcsetUrls(string $value): array
+    {
+        $space = " \t\n\f\r";
+        $urls = [];
+        $at = 0;
+        $length = strlen($value);
+        while (($at += strspn($value, $space . ',', $at)) < $length) {
+            $url = substr($value, $at, strcspn($value, $space, $at));
+            $at += strlen($url);
+            $urls[] = rtrim($url, ',');
+            if (str_ends_with($url, ',')) {
+                continue;
+            }
+            while (($at += strcspn($value, ',(', $at)) < $length && $value[$at] === '(') {
+                $at += strcspn($value, ')', $at);
+            }
+        }
+
+        return $urls;
     }
 
     /**
