@@ -175,6 +175,7 @@ class CodeGroupExtension implements ResettableExtensionInterface
      * Supports formats:
      * - "php" -> language: php, label: php
      * - "php [Installation]" -> language: php, label: Installation
+     * - "php #=5 [Installation]" -> language: php #=5, label: Installation
      * - "[Custom Label]" -> language: null, label: Custom Label
      * - "" -> language: null, label: Code N
      *
@@ -188,7 +189,7 @@ class CodeGroupExtension implements ResettableExtensionInterface
         }
 
         // Match the full hint: optional language token, optional [label]
-        if (preg_match('/^(?:(?<lang>[^\s\[]+)\s*)?(?:\[(?<label>[^\]]+)])?$/', $raw, $matches) !== 1) {
+        if (preg_match('/^(?:(?<lang>[^\s\[]+(?:\s+#(?:=\d+)?)?)\s*)?(?:\[(?<label>[^\]]+)])?$/', $raw, $matches) !== 1) {
             return ['language' => $raw, 'label' => $raw];
         }
 
@@ -200,7 +201,7 @@ class CodeGroupExtension implements ResettableExtensionInterface
 
         // Fallback label to language name or position
         if ($resolvedLabel === null) {
-            $resolvedLabel = $resolvedLanguage ?? 'Code ' . $position;
+            $resolvedLabel = $resolvedLanguage !== null ? (string)preg_replace('/\s.*$/', '', $resolvedLanguage) : 'Code ' . $position;
         }
 
         return ['language' => $resolvedLanguage, 'label' => $resolvedLabel];

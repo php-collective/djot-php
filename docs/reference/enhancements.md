@@ -641,7 +641,8 @@ A code block header can have more than the language:
 | ```` ``` php # [config.php] ```` | both |
 
 The parser keeps the whole header as the language of the `CodeBlock` node. Your highlighter decides
-what to do with it. [CodeGroupExtension](/extensions/#codegroupextension) uses the label for its tabs.
+what to do with it. [CodeGroupExtension](/extensions/#codegroupextension) uses the label
+for its tabs and passes the rest, such as `php #=5`, to the highlighter.
 
 With any other text after the language, the line does not open a code block. djot.js accepts only the language.
 
