@@ -3804,8 +3804,9 @@ class BlockParser
                     if (
                         !in_array($nextLine[0], [' ', "\t"], true)
                         && (
-                            ($nextLine[0] === '{' && ($this->termAttributeLine($nextLine) !== null || preg_match('/^\{[^{}]+\}\s*$/', $nextLine) !== 1))
-                            || $this->isBlockElementStart($nextLine) || $this->opensBlock($nextLine)
+                            $nextLine[0] === '{'
+                                ? preg_match('/^\{[^{}]+\}\s*$/', $nextLine) !== 1 || $this->termAttributeLine($nextLine) !== null
+                                : $this->isBlockElementStart($nextLine) || $this->opensBlock($nextLine)
                         )
                     ) {
                         break;

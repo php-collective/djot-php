@@ -417,8 +417,9 @@ class AttributeParser
         while ($i < $length) {
             $char = $attrStr[$i];
 
-            // Handle quoted strings - copy them verbatim (including any % inside)
-            if ($char === '"' || $char === "'") {
+            // Handle quoted strings - copy them verbatim (including any % inside).
+            // A quote inside a name (`#O'Brien`) opens none.
+            if (($char === '"' || $char === "'") && str_contains(" \t\r\n\v\f=", substr($result, -1))) {
                 $quote = $char;
                 $result .= $char;
                 $i++;

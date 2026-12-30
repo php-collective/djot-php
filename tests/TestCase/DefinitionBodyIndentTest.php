@@ -542,6 +542,14 @@ class DefinitionBodyIndentTest extends TestCase
                 ": outer\n\n  : inner\n  {#x}\n",
                 "<dl>\n<dt>outer</dt>\n<dd id=\"x\">\n<dl>\n<dt>inner</dt>\n<dd>\n</dd>\n</dl>\n</dd>\n</dl>\n",
             ],
+            'apostrophe in a name before a comment' => [
+                ": t\n\n  intro\n  {#O'Brien % 2024}\n",
+                "<dl>\n<dt>t</dt>\n<dd id=\"O'Brien\">\n<p>intro</p>\n</dd>\n</dl>\n",
+            ],
+            'percent sign inside a quoted value is no comment' => [
+                ": t\n\n  intro\n  {k='a % b' .c}\n",
+                "<dl>\n<dt>t</dt>\n<dd class=\"c\" k=\"a % b\">\n<p>intro</p>\n</dd>\n</dl>\n",
+            ],
             'brace line with a non-attribute token stays text' => [
                 ": t\n\n  intro\n  {.x y.z}\n",
                 "<dl>\n<dt>t</dt>\n<dd>\n<p>intro\n{.x y.z}</p>\n</dd>\n</dl>\n",
