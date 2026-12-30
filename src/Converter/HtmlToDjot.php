@@ -150,9 +150,12 @@ class HtmlToDjot
         $this->abbreviationDefinitions = [];
         $this->abbreviationMap = [];
 
+        $html = $this->escapeTextareaMarkup($html);
+
         // Wrap in root element if needed
         if (!preg_match('/<(html|body|div)[^>]*>/i', $html)) {
-            $html = '<div>' . $html . '</div>';
+            // Without an end tag, which an unclosed textarea would take as text.
+            $html = '<div>' . $html;
         }
 
         $doc = $this->loadHtml('<?xml encoding="UTF-8">', $html, '');
@@ -212,6 +215,31 @@ class HtmlToDjot
         }
 
         return $doc;
+    }
+
+    /**
+     * The content of a textarea is text, but libxml before 2.14 reads tags in it as elements.
+     * A textarea without an end tag stays as it is.
+     */
+    protected function escapeTextareaMarkup(string $html): string
+    {
+        if (stripos($html, '<textarea') === false) {
+            return $html;
+        }
+
+        // Every tag is matched, so that a textarea in a comment, a script or an attribute value is not taken for one.
+        // A slash before the end closes the tag, unless it belongs to an unquoted value.
+        $attributes = '(?:[^=>\/]++|\/(?!>)|=\s*+(?:"[^"]*+"|\'[^\']*+\'|[^\s"\'>][^\s>]*+)?+)*+';
+
+        return preg_replace_callback(
+            '/<!--(?:[^-]++|-(?!->))*+(?:-->|\z)|<!\[CDATA\[(?:[^\]]++|\](?!\]>))*+'
+            . '|(<(script|style|title|xmp|iframe|textarea)(?=[\s\/>])' . $attributes . '(?:>|\z))((?:[^<]++|<(?!\/\2[\s\/>]))*+)(<\/\2|\z)'
+            . '|<\/?[a-z]' . $attributes . '\/?+(?:>|\z)/is',
+            static fn (array $match): string => strtolower($match[2] ?? '') === 'textarea' && $match[4] !== ''
+                ? $match[1] . str_replace('<', '&lt;', $match[3]) . $match[4]
+                : $match[0],
+            $html,
+        ) ?? $html;
     }
 
     protected function parseHtml(string $markup, ?bool &$tooDeep): DOMDocument
@@ -2759,7 +2787,7 @@ class HtmlToDjot
         $converter->codeBlocks = &$this->codeBlocks;
         $converter->codeBlockNonce = $this->codeBlockNonce;
 
-        $doc = $this->loadHtml('<?xml encoding="UTF-8"><span>', $html, '</span>');
+        $doc = $this->loadHtml('<?xml encoding="UTF-8"><span>', $this->escapeTextareaMarkup($html), '</span>');
 
         $root = $doc->documentElement;
         if (!$root instanceof DOMElement) {

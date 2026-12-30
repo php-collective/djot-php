@@ -61,6 +61,42 @@ class HtmlToDjotDeepNestingTest extends TestCase
         $this->assertSame("a\n\nb\n", (new HtmlToDjot())->convert('<section><div>a</div><p>b</p></section>'));
     }
 
+    /**
+     * @return array<string, array{string, string}>
+     */
+    public static function textareas(): array
+    {
+        return [
+            'script' => ['<p>a <textarea><script>keep &amp; me</script></textarea> b</p>', "a \\<script>keep & me\\</script> b\n"],
+            'bold' => ['<p><textarea>a <b>x</b></textarea></p>', "a \\<b>x\\</b>\n"],
+            'attribute with an angle bracket' => ['<p><textarea title="a>b"><i>x</i></textarea></p>', "\\<i>x\\</i>\n"],
+            'attribute with a less-than sign' => ['<p><textarea title="a < b"><i>x</i></textarea></p>', "\\<i>x\\</i>\n"],
+            'attribute that ends with a slash' => ['<p><textarea title=/a/><i>x</i></textarea></p>', "\\<i>x\\</i>\n"],
+            'opening tag as text' => ['<p><textarea><script>a</script><textarea>b</textarea></p>', "\\<script>a\\</script>\\<textarea>b\n"],
+            'custom element' => ['<p><textarea-widget><b>x</b></textarea-widget></p>', "*x*\n"],
+            'inside an attribute' => ['<p><a href="/u" title="<textarea>">a</a> <b>x</b> <a href="/v" title="</textarea>">b</a></p>', "[a](/u){title=\"<textarea>\"} *x* [b](/v){title=\"</textarea>\"}\n"],
+            'after an empty title with an attribute' => ['<p><svg><title a/></svg></p><p><textarea><script>x</script></textarea></p>', "\\<script>x\\</script>\n"],
+            'without an end tag' => ['<p>a</p><textarea>b', "a\n\nb\n"],
+            'without an end tag, deep' => [str_repeat('<section>', 300) . '<textarea>b', "b\n"],
+            'after an empty SVG title' => ['<p><svg><title/></svg></p><p><textarea><script>x</script></textarea></p>', "\\<script>x\\</script>\n"],
+            'inside a comment' => ['<p>a<!-- <textarea> --><b>x</b></p><p><textarea>y</textarea></p>', "a*x*\n\ny\n"],
+            'inside a script' => ['<script>"<textarea>"</script><p><b>x</b></p><p><textarea>y</textarea></p>', "*x*\n\ny\n"],
+        ];
+    }
+
+    #[DataProvider('textareas')]
+    public function testMarkupInATextareaIsText(string $html, string $djot): void
+    {
+        $this->assertSame($djot, (new HtmlToDjot())->convert($html));
+    }
+
+    public function testTextareaTagInAnIframeOpensNothing(): void
+    {
+        $html = '<iframe src="/x"><textarea></iframe><p><b>x</b></p><p><textarea>y</textarea></p>';
+
+        $this->assertStringEndsWith("*x*\n\ny\n", (new HtmlToDjot())->convert($html));
+    }
+
     public function testFlattenedRawTextStaysText(): void
     {
         $inner = '<p><textarea><script>keep &amp; me</script></textarea></p>';
