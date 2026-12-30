@@ -1426,6 +1426,10 @@ DJOT;
                 "- parent\n\n  - ~~~\n    code\n    ~~~\n  - # Title\n  - plain\n",
             ],
             'seven-digit hexadecimal reference stays' => ["[r]: /a&#X0000041;b \"Tip\"\n", "{title=\"Tip\"}\n[r]: /a&#X0000041;b\n"],
+            'setext heading after a paragraph that closed a fenced item' => [
+                "- parent\n  - ~~~\n    code\n    ~~~\n  more\n  - Title\n    ===\n",
+                "- parent\n\n  - ~~~\n    code\n    ~~~\n  more\n\n  - # Title\n",
+            ],
             'indented list marker at the root is code' => ["    - example\n    *literal*\n", "```\n- example\n*literal*\n```\n"],
             'quote outside the list item' => ["- item\n\n  > Title\n> ---\n", "- item\n\n  > Title\n> ---\n"],
             'pre element in a block quote' => ["> <pre>\n>\n> Title\n> ---\n> </pre>\n", "> <pre>\n>\n> Title\n> ---\n> </pre>\n"],

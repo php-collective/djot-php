@@ -288,8 +288,8 @@ class MarkdownToDjot
 
             $wasInList = $inList;
             $lineColumn = $this->column(substr($line, 0, strspn($line, " \t")), 0);
-            // A paragraph back at an outer item closed the lists below it.
-            if ($prevLineType === 'blank' && $lineColumn <= $markerColumn) {
+            // A line back at an outer item that no paragraph continues closed the lists below it.
+            if (!$inParagraph && $lineColumn <= $markerColumn && preg_match('/^(?:[-+*]|\d{1,9}[.)])(?:\s|$)/', $trimmed) !== 1) {
                 $markerColumn = -1;
             }
             $previousMarkerColumn = $markerColumn;
