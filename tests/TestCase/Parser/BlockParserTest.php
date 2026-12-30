@@ -37,11 +37,12 @@ class BlockParserTest extends TestCase
         self::assertSame('a b a', $attrs['class']);
     }
 
-    public function testMultilineCommentKeepsBracesInItsContent(): void
+    public function testMultilineCommentEndsAtItsFirstClosingBrace(): void
     {
         $converter = new DjotConverter();
         $input = "{%\n  TODO: fix {x} later\n  more\n  %}\n\npara\n";
-        self::assertSame("<p>para</p>\n", $converter->convert($input));
+        // As in djot.js, the `}` of `{x}` ends the comment and the lines after it are text.
+        self::assertSame("<p>more\n%}</p>\n<p>para</p>\n", $converter->convert($input));
     }
 
     public function testUnindentedCommentLinesRemainVisibleInQuote(): void

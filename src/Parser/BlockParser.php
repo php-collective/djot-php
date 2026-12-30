@@ -1367,20 +1367,17 @@ class BlockParser
             return null;
         }
 
+        // The first `}` ends the block, inside the comment too, as in djot.js.
+        $closer = str_contains($line, '}') ? null : AttributeParser::blockEnd($lines, $start, (int)strpos($line, '{%'));
         if (!str_contains($line, '}')) {
-            $closed = false;
+            $closed = $closer !== null;
             $invalidContinuation = false;
-            for ($next = $start + 1, $total = count($lines); $next < $total; $next++) {
+            for ($next = $start + 1, $total = count($lines); !$closed && $next < $total; $next++) {
                 if (IndentationHelper::isBlankLine($lines[$next])) {
                     break;
                 }
                 if (preg_match('/^[ \t]+\S/', $lines[$next]) !== 1) {
                     $invalidContinuation = true;
-
-                    break;
-                }
-                if (str_contains($lines[$next], '%}')) {
-                    $closed = true;
 
                     break;
                 }
@@ -1457,10 +1454,8 @@ class BlockParser
                     $content .= $afterOpen . "\n";
                 }
             } else {
-                // Look for closing %}
-                $closePos = strpos($currentLine, '%}');
-                if ($closePos !== false) {
-                    $content .= substr($currentLine, 0, $closePos);
+                if ($closer !== null && $closer[0] === $i) {
+                    $content .= rtrim(substr($currentLine, 0, $closer[1]), '%');
                     $i++;
                     $closed = true;
 
