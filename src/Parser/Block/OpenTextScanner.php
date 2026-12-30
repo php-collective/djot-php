@@ -636,12 +636,7 @@ final class OpenTextScanner
                 break;
             }
             if ($char === '^') {
-                // Only a paragraph in the same container keeps a caret and a tab as text.
-                $takesTab = !$inside || $this->captionDepth === $matched || $this->leaf === 'heading';
-                if (
-                    !$opened && $indent === 0
-                    && (str_starts_with($rest, '^ ') || ($takesTab && str_starts_with($rest, "^\t")))
-                ) {
+                if (!$opened && $indent === 0 && str_starts_with($rest, '^ ')) {
                     $this->closeTo($matched);
                     $this->startText($pos, $this->captionDepth === $matched ? 'caption' : '');
 

@@ -1003,8 +1003,8 @@ The `^ caption text` syntax adds captions to images, tables, and block quotes:
 ```
 
 **Features:**
-- `^` followed by a space or tab at start of line triggers caption parsing
-- `^ ` can interrupt paragraphs (no blank line required before caption); a caret with a tab inside a paragraph is text, so after an image it needs a blank line first
+- `^ ` marker at start of line triggers caption parsing
+- Can interrupt paragraphs (no blank line required before caption)
 - Blank line between element and caption is allowed for readability
 - Multi-line captions supported (continues until a blank line; an adjacent `^ ` or `|` line is caption text, and the indentation of continuation lines is removed)
 - Full roundtrip support in HtmlToDjot converter

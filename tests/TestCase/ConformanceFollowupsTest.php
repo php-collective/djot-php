@@ -63,10 +63,6 @@ class ConformanceFollowupsTest extends TestCase
                 "- a\n\n  ``` =html\n  x\n    \n  y\n  ```\n",
                 "<ul>\n<li>\n<p>a</p>\nx\n  \ny\n</li>\n</ul>\n",
             ],
-            'caption after a caret and a tab' => [
-                "| a |\n^\tcap\n",
-                "<table>\n<caption>cap</caption>\n<tr>\n<td>a</td>\n</tr>\n</table>\n",
-            ],
             'caption that goes on with a pipe' => [
                 "| a |\n^ cap\n|\n",
                 "<table>\n<caption>cap\n|</caption>\n<tr>\n<td>a</td>\n</tr>\n</table>\n",
@@ -193,22 +189,6 @@ class ConformanceFollowupsTest extends TestCase
         self::assertSame(['class' => 'x'], $footnotes[0]->getAttributes());
     }
 
-    public function testQuoteCaptionAfterACaretAndATab(): void
-    {
-        $converter = new DjotConverter();
-
-        self::assertSame($converter->convert("> q\n^ cap\n"), $converter->convert("> q\n^\tcap\n"));
-    }
-
-    public function testNestedQuoteCaptionAfterACaretAndATabTakesALazyLine(): void
-    {
-        $converter = new DjotConverter();
-        $expected = $converter->convert("> > q\n> ^ cap\n> | b |\ntail\n");
-
-        self::assertStringContainsString("<figcaption>cap\n| b |\ntail</figcaption>", $expected);
-        self::assertSame($expected, $converter->convert("> > q\n> ^\tcap\n> | b |\ntail\n"));
-    }
-
     public function testCommentOnlyAttributesBeforeAFootnoteStayOutOfItsDiv(): void
     {
         $document = (new DjotConverter())->parse("{ %x% }\n[^a]: ::: note\n  text\n  :::\n");
@@ -220,54 +200,22 @@ class ConformanceFollowupsTest extends TestCase
         self::assertStringNotContainsString('%x%', (string)$div->getSource());
     }
 
-    /**
-     * @param string $djot Document with `{C}` for the character after the caret.
-     */
-    #[DataProvider('caretLineProvider')]
-    public function testCaretAndTabReadLikeCaretAndSpace(string $djot): void
+    #[DataProvider('caretAndTabProvider')]
+    public function testCaretAndTabIsText(string $djot, string $expected): void
     {
-        $converter = new DjotConverter();
-        $space = $converter->convert(str_replace('{C}', ' ', $djot));
-        $tab = $converter->convert(str_replace('{C}', "\t", $djot));
-
-        self::assertSame($space, str_replace("^\t", '^ ', $tab));
+        self::assertSame($expected, (new DjotConverter())->convert($djot));
     }
 
     /**
-     * @return array<string, array{string}>
+     * @return array<string, array{string, string}>
      */
-    public static function caretLineProvider(): array
+    public static function caretAndTabProvider(): array
     {
         return [
-            'after a quote in an item' => ["- > q\n^{C}cap\n"],
-            'after a quote in an item, indented' => ["- > q\n  ^{C}cap\n"],
-            'after a quote in an item, one column' => ["- > q\n ^{C}cap\n"],
-            'after a quote in an item in a quote' => ["> - > q\n> ^{C}cap\n> | b |\ntail\n"],
-            'after an item' => ["- a\n^{C}cap\ntail\n"],
-            'after an item in a quote' => ["> - a\n> ^{C}cap\n> | b |\ntail\n"],
-            'in the marker column of an indented item' => ["  - a\n  ^{C}cap\n> q\n"],
-            'left of the marker of an indented item' => ["  - ::: d\n    x\n ^{C}cap\n"],
-            'after a table in an item' => ["- | a |\n^{C}cap\n"],
-            'after an image in an item' => ["- ![a](u)\n^{C}cap\n"],
-            'after an image and a blank line in an item' => ["- ![a](u)\n\n  ^{C}cap\n"],
-            'after code in an item' => ["- ```\n  x\n  ```\n^{C}cap\n"],
-            'after a quote in a div' => ["::: d\n> q\n^{C}cap\n:::\n"],
-            'after a quote in a definition' => [": t\n\n  > q\n^{C}cap\n"],
-            'after a definition' => [": t\n\n  d\n^{C}cap\n"],
-            'after an image in a definition' => [": t\n\n  ![a](u)\n^{C}cap\n"],
-            'after a div in an item in a quote' => ["> - ::: d\n>   x\n  ^{C}cap\n"],
-            'after a quote in a footnote' => ["t[^a]\n\n[^a]: > q\n^{C}cap\n"],
-            'after a footnote' => ["t[^a]\n\n[^a]: note\n^{C}cap\n"],
-            'after a heading' => ["# h\n^{C}cap\n"],
-            'after a heading in a quote' => ["> # h\n> ^{C}cap\ntail\n"],
+            'after a table' => ["| a |\n^\tcap\n", "<table>\n<tr>\n<td>a</td>\n</tr>\n</table>\n<p>^\tcap</p>\n"],
+            'after a quote' => ["> q\n^\tcap\n", "<blockquote>\n<p>q\n^\tcap</p>\n</blockquote>\n"],
+            'after a heading' => ["# h\n^\tcap\n", "<section id=\"h-cap\">\n<h1>h\n^\tcap</h1>\n</section>\n"],
+            'in code in a quote' => ["> `q\n ^\tcap`\n", "<blockquote>\n<p><code>q\n^\tcap</code></p>\n</blockquote>\n"],
         ];
-    }
-
-    public function testCaretAndTabInAParagraphIsText(): void
-    {
-        $converter = new DjotConverter();
-
-        self::assertSame("<p>t\n^\tcap</p>\n", $converter->convert("t\n^\tcap\n"));
-        self::assertSame("<p><img alt=\"a\" src=\"u\">\n^\tcap</p>\n", $converter->convert("![a](u)\n^\tcap\n"));
     }
 }
