@@ -1915,6 +1915,12 @@ class InlineParser
                 if ($char === '`') {
                     $end = $this->findVerbatimEnd($text, $i);
                     if ($end !== null) {
+                        // A raw format is no opener of a highlight.
+                        if (($text[$i - 1] ?? '') !== '$' && preg_match('/\G\{=[a-zA-Z0-9-]+\}/', $text, $format, 0, $end) === 1) {
+                            $i = $end + strlen($format[0]) - 1;
+
+                            continue;
+                        }
                         $attributesEnd = $this->attachedAttributesEnd($text, $end);
                         $delimiterCount += $attributesEnd > $end ? 1 : 0;
                         $i = $attributesEnd - 1;

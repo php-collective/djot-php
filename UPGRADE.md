@@ -34,6 +34,8 @@ Nothing changes in how lists nest if you use `nestedListsWithoutBlankLine`, `blo
 - Image alt text keeps `--`, `---` and `...` as written, keeps line breaks, and includes math and raw inline content.
 - `{0=x}`, `{#é}`, `{:a=b}`, `{_a=b}` and `{-a=b}` are attributes. Before, such a line was text. `{-a=b-}` and `{_a=b_}` on a line of their own stay a deletion and emphasis, which differs from djot.js. Directly below a heading, quote or list item, such a line now continues it like any other text.
 - `{-a=b-}` and `{_a=b_}` right after a span, link, code or other inline element, after a list marker, or as the last line of a list item are a deletion and emphasis too. Before, they became attributes and the text was lost.
+- A list that starts with a letter that is also a Roman numeral (`d.`, `i.`) and goes on with the next letter is one alphabetic list, also when an item has several lines or the list is indented. Before, it was split into a Roman and an alphabetic list.
+- A highlight can hold raw inline content: ``{=a `b`{=html} c=}`` is one highlight. Before, it was text.
 - A block attribute that spans lines ends the heading, quote or list item above it, also when its first line is only `{` or has an open quoted value. In `# h`, `{title="a`, ` b"}`, `text`, the last line is now its own paragraph and no longer part of the heading.
 
 ### Behavior changes: parser options
@@ -67,6 +69,8 @@ These protected methods used to get an indented block with its indentation alrea
 - `tryParseBlockAttributes()`
 
 If you override one of them and look at the line, trim it first: `ltrim($lines[$start], " \t")`. Pass `$lines` to the parent method unchanged.
+
+The public method `ListParser::disambiguateListStyle()` is gone. `BlockParser` settles the style of a list while it reads the items.
 
 ### Subclasses of the converters
 

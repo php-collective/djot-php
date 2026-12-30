@@ -815,4 +815,26 @@ DJOT;
         $this->assertStringNotContainsString('javascript:', $html, 'No executable javascript: scheme');
         $this->assertStringContainsString('href=""', $html, 'NUL-evasion javascript: scheme is blocked');
     }
+
+    public function testLetterThatIsAlsoARomanNumeralStartsAnAlphabeticList(): void
+    {
+        $cases = ["d. a\n   b\ne. c", "  d. a\n  e. c", "d. a\nlazy\ne. c", "d. a\n\n   - x\n\ne. c", "d. a\ne. c", "(d) a\n    b\n(e) c", "c. a\n   b\nd. x\ne. y"];
+        foreach ($cases as $djot) {
+            $children = $this->parser->parse($djot)->getChildren();
+            $this->assertCount(1, $children, $djot);
+            $this->assertInstanceOf(ListBlock::class, $children[0]);
+            $this->assertSame('a', $children[0]->getStyle(), $djot);
+            $this->assertSame($djot[0] === 'c' ? 3 : 4, $children[0]->getStart(), $djot);
+        }
+
+        foreach (["i. a\n   b\nii. c", "c. a\n   b\nd. c"] as $djot) {
+            $children = $this->parser->parse($djot)->getChildren();
+            $this->assertCount(1, $children, $djot);
+            $this->assertInstanceOf(ListBlock::class, $children[0]);
+            $this->assertSame('i', $children[0]->getStyle(), $djot);
+        }
+
+        // `ii.` settles the numeral, so `j.` starts another list.
+        $this->assertCount(2, $this->parser->parse("i. a\nii. b\nj. c")->getChildren());
+    }
 }

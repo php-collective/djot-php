@@ -2706,19 +2706,13 @@ class BlockParser
             return $line[0] === ':' || $this->shift > 0 ? $this->tryParseDjotDefinitionList($parent, $lines, $start, $lineMap) : null;
         }
 
-        // Disambiguate roman vs alphabetical for single-letter markers
-        // by looking at subsequent items
-        if (!empty($listInfo['ambiguous'])) {
-            $listInfo = $this->listParser->disambiguateListStyle($listInfo, $lines, $start);
-        }
-
         // Get the base indentation of this list
         $baseIndent = $this->textColumn($start);
         // The first item's column, with a tab as one: a line up to there ends the list, even if a later item is less indented.
         $listColumn = $baseIndent - substr_count($line, "\t", 0, strspn($line, " \t")) * ($this->tabWidth() - 1);
         $lost = $this->lostColumns;
         $commonLoss = $this->commonLoss;
-        $lineColumn = function (int $index) use ($lines, $lost, $commonLoss, $listInfo, $listColumn, &$baseIndent): int {
+        $lineColumn = function (int $index) use ($lines, $lost, $commonLoss, &$listInfo, $listColumn, &$baseIndent): int {
             if ($lines[$index] === '') {
                 return 0;
             }
@@ -2733,9 +2727,7 @@ class BlockParser
         $listType = $listInfo['type'];
         /** @var int $listStart */
         $listStart = $listInfo['start'] ?? 1;
-        /** @var string|null $listMarker */
-        $listMarker = $listInfo['marker'] ?? null;
-        /** @var string|null $listStyle */
+        $listMarker = $listInfo['marker'];
         $listStyle = $listInfo['style'] ?? null;
 
         $list = new ListBlock(
@@ -2909,6 +2901,14 @@ class BlockParser
                 // Check if this is a list item of the same type, marker, and style
                 if ($itemInfo === null || !$this->listParser->itemMatchesList($listInfo, $itemInfo)) {
                     break;
+                }
+                // The first marker that is only a letter or only a numeral settles the style of the list.
+                if (!empty($listInfo['ambiguous']) && empty($itemInfo['ambiguous'])) {
+                    if (isset($listInfo['alpha_start'], $listInfo['alpha_style']) && ($itemInfo['style'] ?? null) === $listInfo['alpha_style']) {
+                        $listInfo['style'] = $listInfo['alpha_style'];
+                        $list->setNumbering($listInfo['alpha_start'], $listInfo['alpha_style']);
+                    }
+                    unset($listInfo['ambiguous']);
                 }
             }
 
