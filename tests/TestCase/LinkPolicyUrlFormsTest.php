@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Djot\Test\TestCase;
 
 use Djot\DjotConverter;
+use Djot\Extension\ExternalLinksExtension;
 use Djot\LinkPolicy;
 use Djot\Profile;
 use Djot\Test\HtmlDomTrait;
@@ -117,6 +118,29 @@ class LinkPolicyUrlFormsTest extends TestCase
         $this->assertTrue(LinkPolicy::allowlist(['münchen.de'])->isUrlAllowed('https://www.xn--mnchen-3ya.de'));
         $this->assertFalse(LinkPolicy::unrestricted()->setDeniedDomains(['xn--mnchen-3ya.de'])->isUrlAllowed('https://MÜNCHEN.de'));
         $this->assertFalse(LinkPolicy::unrestricted()->setDeniedDomains(['other.com'])->isUrlAllowed('https://ⓞther.com'));
+    }
+
+    #[RequiresPhpExtension('intl')]
+    public function testSharpSIsALetterOfItsOwn(): void
+    {
+        $policy = LinkPolicy::allowlist(['faß.de']);
+
+        $this->assertTrue($policy->isUrlAllowed('https://xn--fa-hia.de'));
+        $this->assertTrue($policy->isUrlAllowed('https://FAß.de'));
+        $this->assertFalse(LinkPolicy::unrestricted()->setDeniedDomains(['xn--fa-hia.de'])->isUrlAllowed('https://faß.de'));
+
+        $converter = (new DjotConverter())->addExtension(new ExternalLinksExtension(['faß.de']));
+        $this->assertStringNotContainsString('target', $converter->convert('[a](https://faß.de) [b](https://xn--fa-hia.de)'));
+        $this->assertStringContainsString('target', $converter->convert('[a](https://fass.de)'));
+    }
+
+    public function testDifferentNamesStayDifferent(): void
+    {
+        $this->assertFalse(LinkPolicy::allowlist(['fass.de'])->isUrlAllowed('https://faß.de'));
+        $this->assertFalse(LinkPolicy::allowlist(['faß.de'])->isUrlAllowed('https://fass.de'));
+        $this->assertTrue(LinkPolicy::allowlist(['faß.de'])->isUrlAllowed('https://www.faß.de'));
+        $this->assertTrue(LinkPolicy::unrestricted()->setDeniedDomains(['fass.de'])->isUrlAllowed('https://faß.de'));
+        $this->assertFalse(LinkPolicy::allowlist(['ab.de'])->isUrlAllowed("https://a\u{200D}b.de"));
     }
 
     public function testLinksAndImagesOfADocument(): void

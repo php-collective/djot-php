@@ -97,9 +97,9 @@ final class UrlSafety
                 static fn (array $match): string => chr((((ord($match[0][1]) & 0x03) << 6 | (ord($match[0][2]) & 0x3F)) + 0x20) & 0x7F),
                 $host,
             );
-            $host = (string)preg_replace(['/[\x{3002}\x{FF61}]/u', '/[\x{AD}\x{200B}-\x{200D}\x{2060}\x{FEFF}]/u'], ['.', ''], $host);
+            $host = (string)preg_replace(['/[\x{3002}\x{FF61}]/u', '/[\x{AD}\x{200B}\x{2060}\x{FEFF}]/u'], ['.', ''], $host);
             if (function_exists('idn_to_ascii')) {
-                $host = idn_to_ascii($host) ?: $host;
+                $host = idn_to_ascii($host, IDNA_NONTRANSITIONAL_TO_ASCII) ?: $host;
             }
         }
         $host = strtolower($host);
