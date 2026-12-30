@@ -258,7 +258,7 @@ See [Heading ID Generation](/reference/enhancements#heading-id-generation) for t
 
 ## ExternalLinksExtension
 
-Adds `target="_blank"` and `rel="noopener noreferrer"` to external links (http/https URLs).
+Adds `target="_blank"` and `rel="noopener noreferrer"` to external links (http/https URLs). Other `rel` values of the link, from the document or from the link policy of a profile, are kept.
 
 ```php
 use Djot\Extension\ExternalLinksExtension;

@@ -197,8 +197,7 @@ class ProfileFilter
             return;
         }
 
-        $existing = $node->getAttribute('rel');
-        $existingArray = $existing !== null ? explode(' ', (string)$existing) : [];
+        $existingArray = preg_split('/\s+/', $node->getFoldedAttribute('rel') ?? '', -1, PREG_SPLIT_NO_EMPTY) ?: [];
 
         foreach ($relAttrs as $rel) {
             if (!in_array($rel, $existingArray, true)) {
@@ -206,7 +205,7 @@ class ProfileFilter
             }
         }
 
-        $node->setAttribute('rel', implode(' ', $existingArray));
+        $node->setFoldedAttribute('rel', implode(' ', $existingArray));
     }
 
     protected function handleViolation(Node $node, Node $parent, Profile $profile, string $reason): void

@@ -197,6 +197,19 @@ abstract class Node
         }
     }
 
+    /**
+     * Set an attribute and drop the same name in other letter case, which would win over it.
+     */
+    public function setFoldedAttribute(string $name, string $value): void
+    {
+        foreach (array_keys($this->attributes) as $key) {
+            if ((string)$key !== $name && strtolower((string)$key) === $name) {
+                $this->removeAttribute((string)$key);
+            }
+        }
+        $this->setAttribute($name, $value);
+    }
+
     public function getAttribute(string $key): ?string
     {
         return $this->attributes[$key] ?? null;
