@@ -141,6 +141,8 @@ class MarkdownRenderer implements RendererInterface
 
     protected bool $inLinkText = false;
 
+    protected bool $inHeading = false;
+
     /**
      * @var \WeakMap<\Djot\Node\Inline\Text|\Djot\Node\Inline\Symbol, list<int>>|null
      */
@@ -176,7 +178,7 @@ class MarkdownRenderer implements RendererInterface
             $this->precedingListMarker, $this->renderedListMarker, $this->endsWithCode,
             $this->codeFollowsCode, $this->listDepth, $this->inBlockQuote,
             $this->attributeTitleBytes, $this->attributeTitleBudget, $this->inGfmTableCell,
-            $this->backtickOnLine, $this->inLinkText, $this->urlBreaks,
+            $this->backtickOnLine, $this->inLinkText, $this->urlBreaks, $this->inHeading,
         ];
         $this->siblingBoundaries = new WeakMap();
         $this->footnoteLabels = $this->mapFootnoteLabels($document);
@@ -191,6 +193,7 @@ class MarkdownRenderer implements RendererInterface
         $this->backtickOnLine = false;
         $this->inLinkText = false;
         $this->urlBreaks = null;
+        $this->inHeading = false;
         $this->attributeTitleBytes = 0;
         // The same bound as abbreviation expansion.
         $this->attributeTitleBudget = max(self::ABBREVIATION_BUDGET_BASE, self::ABBREVIATION_BUDGET_FACTOR * $document->getSourceLength());
@@ -203,7 +206,7 @@ class MarkdownRenderer implements RendererInterface
                 $this->precedingListMarker, $this->renderedListMarker, $this->endsWithCode,
                 $this->codeFollowsCode, $this->listDepth, $this->inBlockQuote,
                 $this->attributeTitleBytes, $this->attributeTitleBudget, $this->inGfmTableCell,
-                $this->backtickOnLine, $this->inLinkText, $this->urlBreaks,
+                $this->backtickOnLine, $this->inLinkText, $this->urlBreaks, $this->inHeading,
             ] = $outer;
         }
 
@@ -321,6 +324,9 @@ class MarkdownRenderer implements RendererInterface
         $lineBacktick = $outerBacktick;
         foreach ($node->getChildren() as $child) {
             $this->precedingListMarker = $listMarker;
+            // A nested list would take the next paragraph as its own text; these blocks end it by themselves.
+            $needsBlank = $listMarker !== null && !$child instanceof ListBlock && !$child instanceof BlockQuote
+                && !$child instanceof CodeBlock && !$child instanceof Heading && !$child instanceof ThematicBreak;
             $this->backtickOnLine = !$child instanceof BlockNode && $pending === 0 && $lineBacktick;
             try {
                 $piece = $this->renderNode($child);
@@ -346,7 +352,7 @@ class MarkdownRenderer implements RendererInterface
             }
             if ($child instanceof BlockNode) {
                 // A nested container keeps its first block's leading separator for the outer join; render() trims the document.
-                $separator = min(2, $pending + $leading);
+                $separator = $needsBlank ? 2 : min(2, $pending + $leading);
                 $trailing = min(2, strlen($piece) - $leading - strlen($body));
             } else {
                 $separator = $pending;
@@ -379,11 +385,25 @@ class MarkdownRenderer implements RendererInterface
             $content,
         ) ?? $content;
 
-        return $content . "\n\n";
+        return $this->keepOuterBreaks($content) . "\n\n";
+    }
+
+    /**
+     * Markdown ignores a hard break at the edge of a paragraph, and one on a line of its own ends the paragraph.
+     */
+    private function keepOuterBreaks(string $content): string
+    {
+        $body = rtrim($content, " \n");
+        $breaks = substr_count($content, "  \n", strlen($body));
+
+        return (preg_replace('/^  \n/m', '<br>', $body) ?? $body) . str_repeat('<br>', $breaks);
     }
 
     protected function lineBreak(string $break): string
     {
+        if ($this->inHeading) {
+            return $break === "  \n" ? '<br>' : ' ';
+        }
         $this->atLineStart = str_ends_with($break, "\n");
 
         return $break;
@@ -408,7 +428,16 @@ class MarkdownRenderer implements RendererInterface
     {
         $prefix = str_repeat('#', $node->getLevel()) . ' ';
 
-        return $prefix . $this->renderChildren($node) . "\n\n";
+        $outer = $this->inHeading;
+        $this->inHeading = true;
+        try {
+            $content = $this->renderChildren($node);
+        } finally {
+            $this->inHeading = $outer;
+        }
+
+        // An ATX heading is one line; code spans and titles can hold line breaks too.
+        return $prefix . str_replace("\n", ' ', $content) . "\n\n";
     }
 
     protected function renderCodeBlock(CodeBlock $node): string
@@ -485,6 +514,9 @@ class MarkdownRenderer implements RendererInterface
                 }
 
                 $content = trim($this->renderChildren($child));
+                if (!$node->isTight() && $output !== '') {
+                    $output .= "\n";
+                }
                 // Handle multi-line list items
                 $lines = explode("\n", $content);
                 $firstLine = array_shift($lines);
@@ -640,7 +672,8 @@ class MarkdownRenderer implements RendererInterface
 
                 $width = max($width, count($cells));
                 $rowAlignments[] = [$child->isHeader(), $alignmentsOfRow];
-                if ($child->isHeader()) {
+                // GFM has one header row; later ones stay as body rows.
+                if ($child->isHeader() && $headerRow === null) {
                     $headerRow = $cells;
                 } else {
                     $rows[] = '| ' . implode(' | ', $cells) . ' |';
