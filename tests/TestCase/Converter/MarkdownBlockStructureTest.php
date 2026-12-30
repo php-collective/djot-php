@@ -106,4 +106,58 @@ class MarkdownBlockStructureTest extends TestCase
             'open addresses' => ['[x](a('],
         ];
     }
+
+    /**
+     * @return array<string, array{string, string}>
+     */
+    public static function codeBeforeHeadingProvider(): array
+    {
+        $code = '<pre><code>code' . "\n" . '</code></pre>';
+
+        return [
+            'thematic break after code in a quote' => [">     code\n> ---", "<blockquote>\n$code\n<hr>\n</blockquote>\n"],
+            'heading after code in a quote' => [">     code\n> Title\n> ===", "<blockquote>\n$code\n<h1 id=\"Title\">Title</h1>\n</blockquote>\n"],
+            'heading after code in an item' => ["-     code\n  Title\n  ---", "<ul>\n<li>\n$code\n<h2 id=\"Title\">Title</h2>\n</li>\n</ul>\n"],
+            'heading after a fence in a quote' => ["> ```\n> code\n> ```\n> Title\n> ===", "<blockquote>\n$code\n<h1 id=\"Title\">Title</h1>\n</blockquote>\n"],
+            'text after code in a quote' => [">     code\n> *a*", "<blockquote>\n$code\n<p><em>a</em></p>\n</blockquote>\n"],
+            'code in the quote of an item' => [
+                "- > # a\n  >     code",
+                "<ul>\n<li>\n<blockquote>\n<h1 id=\"a\">a</h1>\n$code\n</blockquote>\n</li>\n</ul>\n",
+            ],
+        ];
+    }
+
+    #[DataProvider('codeBeforeHeadingProvider')]
+    public function testCodeInAContainerIsNoHeadingText(string $markdown, string $html): void
+    {
+        $this->assertSame($html, (new DjotConverter())->convert((new MarkdownToDjot())->convert($markdown)));
+    }
+
+    public function testBlankLinesInIndentedCodeKeepTheirSpaces(): void
+    {
+        $this->assertSame("```\na\n  \nb\n```", (new MarkdownToDjot())->convert("    a\n      \n    b"));
+        $this->assertSame("> ```\n> a\n>   \n> b\n> ```", (new MarkdownToDjot())->convert(">     a\n>       \n>     b"));
+    }
+
+    public function testUnderlineMakesAHeadingBeforeATable(): void
+    {
+        $this->assertSame("## A |\n\ntext", (new MarkdownToDjot())->convert("A |\n---\ntext"));
+        $this->assertSame("| A |\n|:---|\n| text |", (new MarkdownToDjot())->convert("A\n:---\ntext"));
+    }
+
+    public function testTableRowsGetTheWidthOfTheHeader(): void
+    {
+        $this->assertSame(
+            "| x | y | z |\n|--|--|--|\n| a|b | |\n| 1|2|3|\n| q\\|r|s | |",
+            (new MarkdownToDjot())->convert("x | y | z\n--|--|--\na|b\n1|2|3|4\nq\\|r|s"),
+        );
+        $this->assertSame("|a|b|\n|-|-|\n|1| |\n|1|2|", (new MarkdownToDjot())->convert("|a|b|\n|-|-|\n|1|\n|1|2|3|"));
+    }
+
+    public function testPaddingOfTableRowsIsLimited(): void
+    {
+        $markdown = str_repeat('a|', 2000) . "\n" . str_repeat('-|', 2000) . "\n" . str_repeat("|x|\n", 2000);
+
+        $this->assertLessThan(200000, strlen((new MarkdownToDjot())->convert($markdown)));
+    }
 }

@@ -44,6 +44,13 @@ final class MarkdownBlocks
     private const MAX_DEPTH = 500;
 
     /**
+     * Empty cells to add to short rows at most, so that a wide header cannot make a small file large.
+     *
+     * @var int
+     */
+    private const MAX_PADDING = 50000;
+
+    /**
      * @var string
      */
     private const TABLE_SEPARATOR = '/^\|?[ \t]*:?-+:?[ \t]*(?:\|[ \t]*:?-+:?[ \t]*)*+\|?[ \t]*$/';
@@ -102,6 +109,13 @@ final class MarkdownBlocks
     private array $held = [];
 
     private string $holding = '';
+
+    /**
+     * Cells in the header row of the open table
+     */
+    private int $columns = 0;
+
+    private int $padding = 0;
 
     /**
      * @param array<int, string> $lines
@@ -445,7 +459,7 @@ final class MarkdownBlocks
             $isBlank = $this->isBlank();
             $this->take(min(4, $this->indent()));
             $line = $this->rest();
-            $code[] = $isBlank ? rtrim($prefix . $line) : $prefix . $line;
+            $code[] = $isBlank && $line === '' ? rtrim($prefix) : $prefix . $line;
             if (!$isBlank) {
                 $last = count($code);
                 preg_match_all('/`+/', $line, $runs);
@@ -485,7 +499,8 @@ final class MarkdownBlocks
 
         return $next !== null
             && strspn($next, "|:- \t") === strlen($next)
-            && (str_contains($text, '|') || str_contains($next, '|'))
+            // An underline makes a heading first.
+            && strpbrk($next, '|:') !== false
             && preg_match(self::TABLE_SEPARATOR, $next) === 1
             && $this->countCells($text) === $this->countCells($next);
     }
@@ -515,10 +530,35 @@ final class MarkdownBlocks
 
             return;
         }
-        $this->leaf = $this->leaf === 'table' ? 'table' : 'separator';
         $start = str_starts_with($row, '|') ? '' : '| ';
         $end = $row !== '|' && $this->endsWithPipe($row) ? substr($text, strlen($row)) : ' |';
+        if ($this->leaf === 'table') {
+            $this->replaceText($text, $this->fitRow($start . $row . $end));
+
+            return;
+        }
+        $this->leaf = 'separator';
+        $this->columns = $this->countCells($text);
         $this->replaceText($text, $start . $row . $end);
+    }
+
+    /**
+     * $row, which has a pipe at both ends, with as many cells as the header.
+     */
+    private function fitRow(string $row): string
+    {
+        // Djot reads a pipe in a code span as text, so the cells cannot be told apart by their pipes.
+        if (preg_match('/`[^`|]*+\|[^`]*+`/', (string)preg_replace('/\\\\.|`[^`|]*+`/', '', $row)) === 1) {
+            return $row;
+        }
+        preg_match_all('/\\\\.(*SKIP)(*FAIL)|\|/', $row, $pipes, PREG_OFFSET_CAPTURE);
+        $missing = $this->columns + 1 - count($pipes[0]);
+        if ($missing <= 0) {
+            return substr($row, 0, $pipes[0][$this->columns][1] + 1);
+        }
+        $this->padding += $missing;
+
+        return $this->padding > self::MAX_PADDING ? $row : rtrim($row) . str_repeat(' |', $missing);
     }
 
     /**

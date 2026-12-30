@@ -290,7 +290,8 @@ class MarkdownToDjot
                     $indent = strspn($line, ' ');
                     $isList = preg_match('/^(?:[-*+]|\d+[.)])\s/', $trimmed) === 1;
                     if (
-                        ($isBlockquote && $prevLineType !== 'blank' && $prevLineType !== 'blockquote')
+                        ($isBlockquote && $prevLineType !== 'blank' && $prevLineType !== 'blockquote' && !($prevLineType === 'text' && $quoteParagraph)
+                            && !($prevLineType === 'list' && $this->continuesItemQuote($line, $lines[$i - 1])))
                         || ($isList && $prevLineType !== 'blank' && ($prevLineType !== 'list' || $indent > $prevIndent))
                         // Djot lets no fence interrupt the item's paragraph.
                         || (!$isBlockquote && !$isList && $itemColumns !== [] && $prevLineType !== 'blank' && $i !== $containerFenceClose + 1
@@ -311,7 +312,8 @@ class MarkdownToDjot
                     $i--;
                     $containerFenceClose = $i;
                     $prevLineType = $isBlockquote ? 'blockquote' : ($itemColumns !== [] ? 'list' : 'text');
-                    $inParagraph = false;
+                $close = str_contains($line, $this->rawHtmlKey . 'CODE') ? $i : $close;
+                    $inParagraph = $quoteParagraph = false;
                     $inFencedItem = $inFencedItem || (!$inList && $itemColumns !== []);
                     $inList = $inList || $inFencedItem;
 
@@ -470,15 +472,15 @@ class MarkdownToDjot
             }
 
             // A quote starts a paragraph unless it continues one through a lazy line.
-            $quoteStart = $prevLineType === 'blank' || $i === $containerHeadingEnd + 1
+            $afterBlock = $prevLineType === 'blank' || $i === $containerHeadingEnd + 1 || $i === $containerFenceClose + 1;
+            $quoteStart = $afterBlock
                 || ($prevLineType !== 'blockquote' && !$quoteParagraph);
             $containerHeading = !$isLiteral && !$inHtmlBlock && !$isContainerLiteral
                 ? $this->containerHeading(
                     $lines,
                     $i,
                     $inList ? $itemColumns : [],
-                    $prevLineType === 'blank' || $i === $containerHeadingEnd + 1
-                        || ($i > 0 && preg_match(self::THEMATIC_BREAK, $lines[$i - 1]) === 1),
+                    $afterBlock || ($i > 0 && preg_match(self::THEMATIC_BREAK, $lines[$i - 1]) === 1),
                     $wasInList,
                     $quoteStart,
                 )
@@ -598,7 +600,7 @@ class MarkdownToDjot
             if (
                 $isBlockquote && $prevLineType !== 'blank' && $prevLineType !== 'blockquote'
                 && !($prevLineType === 'text' && $wasQuoteParagraph)
-                && !($prevLineType === 'list' && $currentIndent > 0 && preg_match('/^\s*(?:(?:[-+*]|\d{1,9}[.)])\s+)+>/', $lines[$i - 1]) === 1)
+                && !($prevLineType === 'list' && $this->continuesItemQuote($line, $lines[$i - 1]))
             ) {
                 $result[] = '';
             }
@@ -624,7 +626,7 @@ class MarkdownToDjot
             }
 
             // Convert inline formatting
-            $itemColumn = $inList && $itemColumns !== [] && $prevLineType === 'blank' && ctype_space($line[0]) ? end($itemColumns) : null;
+            $itemColumn = $inList && $itemColumns !== [] && $afterBlock && ctype_space($line[0]) ? end($itemColumns) : null;
             $isItemText = $itemColumn !== null && $lineColumn >= $itemColumn && $lineColumn < $itemColumn + 4 && !$isList && !$isBlockquote;
             $mayBeCode = $isLiteral || $inHtmlBlock || (
                 $this->mayBeIndentedCode($line) && !$isItemText && !$wasDefinition && !($wasText && $this->continuesParagraph($line, $lines[$i - 1]))
@@ -2119,6 +2121,14 @@ class MarkdownToDjot
 
                 return $protect('CODE', $line, $line);
             }
+    /**
+     * Whether the quoted line $line continues a quote that $previous starts behind a list marker.
+     */
+    protected function continuesItemQuote(string $line, string $previous): bool
+    {
+        return ctype_space($line[0]) && preg_match('/^\s*(?:(?:[-+*]|\d{1,9}[.)])\s+)+>/', $previous) === 1;
+    }
+
             $this->openCodeSpan = null;
             preg_match_all('/`+/', $line, $matches, PREG_OFFSET_CAPTURE);
             foreach ($matches[0] as [$run, $at]) {
