@@ -92,8 +92,7 @@ class AttributeParser
         // Strip quoted values and unquoted key=value pairs before matching .class and #id
         // to avoid matching dots/hashes inside attribute values like key="file.txt"
         // or partial matches from invalid unquoted values like key=foo.bar
-        $strippedForShorthand = preg_replace('/"[^"\\\\]*+(?:\\\\.[^"\\\\]*+)*+"/', '', $attrStr) ?? $attrStr;
-        $strippedForShorthand = preg_replace("/'[^'\\\\]*+(?:\\\\.[^'\\\\]*+)*+'/", '', $strippedForShorthand) ?? $strippedForShorthand;
+        $strippedForShorthand = preg_replace('/(?:(?<=[\s=])|^)(?:"[^"\\\\]*+(?:\\\\.[^"\\\\]*+)*+"|\'[^\'\\\\]*+(?:\\\\.[^\'\\\\]*+)*+\')/', '', $attrStr) ?? $attrStr;
         // Strip unquoted key=value tokens entirely (up to whitespace) to prevent
         // invalid chars like dots from being misinterpreted as .class shorthand
         $strippedForShorthand = preg_replace('/[a-zA-Z][a-zA-Z0-9_:-]*=[^\s}]+/', '', $strippedForShorthand) ?? $strippedForShorthand;
@@ -417,8 +416,9 @@ class AttributeParser
         while ($i < $length) {
             $char = $attrStr[$i];
 
-            // Handle quoted strings - copy them verbatim (including any % inside)
-            if ($char === '"' || $char === "'") {
+            // Handle quoted strings - copy them verbatim (including any % inside).
+            // A quote inside a name (`#O'Brien`) opens none.
+            if (($char === '"' || $char === "'") && str_contains(" \t\r\n\v\f=", substr($result, -1))) {
                 $quote = $char;
                 $result .= $char;
                 $i++;
@@ -474,9 +474,11 @@ class AttributeParser
         if (($line[0] ?? '') !== '{' || ($line[1] ?? '') === '%') {
             return false;
         }
+        // Neither does a bare `{`, an open quoted value or an open comment count: later lines
+        // of text or other blocks could complete it as attributes and vanish from the output.
         $state = 'scan';
 
-        return self::scanLine($line, 1, $state) === null;
+        return trim($line) !== '{' && self::scanLine($line, 1, $state) === null && !in_array($state, ['quoted', 'comment'], true);
     }
 
     /**

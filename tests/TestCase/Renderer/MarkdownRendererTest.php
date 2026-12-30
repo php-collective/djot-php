@@ -1389,6 +1389,10 @@ DJOT;
             'em space' => ["[*see*\u{2003}https://e.x/a_b](/u)", "[**see**\u{2003}https\\://e.x/a\\_b](/u)"],
             'omitted raw inline' => ['[`x`{=tex}https://e.x/a_b](/u)', '[https\\://e.x/a\\_b](/u)'],
             'omitted raw inline after markup' => ['[*see* `x`{=tex}https://e.x/a_b](/u)', '[**see** https\\://e.x/a\\_b](/u)'],
+            'scheme in a symbol' => ['[see:https://e.x/a_b](/u)', '[see:https\\://e.x/a\\_b](/u)'],
+            'after punctuation' => ['[*see*/https://e.x/a_b](/u)', '[**see**/https\\://e.x/a\\_b](/u)'],
+            'after an escaped space in text' => ['[_s_ x\\ https://e.x/a_b](/u)', "[*s* x\u{00A0}https\\://e.x/a\\_b](/u)"],
+            'symbol after the URL' => ['[*x* https://e.x/a:y:](/u)', '[**x** https://e.x/a:y:](/u)'],
             'raw HTML ends the URL' => ['[https://e.x/a`<br>`{=html} b_c](/u)', '[https://e.x/a<br> b\\_c](/u)'],
         ];
     }
@@ -1414,6 +1418,40 @@ DJOT;
         $result = $this->renderer->render($this->converter->parse('[*see* https://e.x/' . $path . '_b](/u)'));
 
         $this->assertSame('[**see** https\\://e.x/' . $path . "\\_b](/u)\n", $result);
+    }
+
+    /**
+     * Many URLs in one link text take about linear time: eight times the URLs take
+     * about eight times as long, while quadratic work takes about 64 times as long.
+     */
+    public function testManyUrlsInLinkTextScaleLinearly(): void
+    {
+        $time = function (string $unit, int $count): float {
+            $document = $this->converter->parse('[*x* ' . str_repeat($unit, $count) . '](/u)');
+            $best = INF;
+            for ($run = 0; $run < 4; $run++) {
+                $start = hrtime(true);
+                $this->renderer->render($document);
+                $best = min($best, (hrtime(true) - $start) / 1e9);
+            }
+
+            return $best;
+        };
+        foreach (['www.a\\* ', '(www.a', '[https]{.x}://a_ '] as $unit) {
+            $this->assertLessThan(24.0, $time($unit, 8000) / max($time($unit, 1000), 0.0001), $unit);
+        }
+    }
+
+    public function testLinkTextUsesAnOverriddenEscapeText(): void
+    {
+        $renderer = new class extends MarkdownRenderer {
+            protected function escapeText(string $text): string
+            {
+                return strtoupper(parent::escapeText($text));
+            }
+        };
+
+        $this->assertSame("[HTTPS\\://E.X/A\\_B](/u)\n", $renderer->render($this->converter->parse('[https://e.x/a_b](/u)')));
     }
 
     public function testLabelInsideAnUnresolvedLabelIsReserved(): void

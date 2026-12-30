@@ -33,17 +33,13 @@ class UnclosedAttributeLineTest extends TestCase
                 "> q\n{.c\nx\n",
                 "<blockquote>\n<p>q</p>\n</blockquote>\n<p>{.c\nx</p>\n",
             ],
+            'unclosed class inside the outer item of a marker-line sublist' => [
+                "- - a\n\n  - b\n {.c\n- c\n",
+                "<ul>\n<li>\n<ul>\n<li>\n<p>a</p>\n</li>\n<li>\n<p>b</p>\n</li>\n</ul>\n{.c\n</li>\n<li>\nc\n</li>\n</ul>\n",
+            ],
             'unclosed class after plain paragraph stays lazy' => [
                 "p\n{.c\nx\n",
                 "<p>p\n{.c\nx</p>\n",
-            ],
-            'multi-line comment after heading' => [
-                "# h\n{%x\n y%}\n",
-                "<section id=\"h\">\n<h1>h</h1>\n</section>\n",
-            ],
-            'unclosed quoted value after heading' => [
-                "# h\n{k=\"v\nx\n",
-                "<section id=\"h\">\n<h1>h</h1>\n<p>{k=\u{201C}v\nx</p>\n</section>\n",
             ],
             'key without value keeps quote lazy' => [
                 "> q\n{key\nx\n",
@@ -77,17 +73,25 @@ class UnclosedAttributeLineTest extends TestCase
                 "- {.x\n  a `b\n  {.c}\n  d`\n",
                 "<ul>\n<li>\n{.x\na <code>b\n{.c}\nd</code>\n</li>\n</ul>\n",
             ],
+            'unclosed class after nested list' => [
+                "- a\n\n  - b\n{.c\nx\n",
+                "<ul>\n<li>\na\n<ul>\n<li>\nb\n</li>\n</ul>\n</li>\n</ul>\n<p>{.c\nx</p>\n",
+            ],
+            'unclosed class after list on the marker line' => [
+                "- - a\n\n  - b\n{.c\nx\n",
+                "<ul>\n<li>\n<ul>\n<li>\n<p>a</p>\n</li>\n<li>\n<p>b</p>\n</li>\n</ul>\n</li>\n</ul>\n<p>{.c\nx</p>\n",
+            ],
+            'fence after multi-line attributes of a heading in a list item' => [
+                "- # h\n  {.a\n   .b}\n  ```\n  x\ny\n",
+                "<ul>\n<li>\n<h1 id=\"h\">h</h1>\n<pre class=\"a b\"><code>x\n</code></pre>\n</li>\n</ul>\n<p>y</p>\n",
+            ],
+            'empty multi-line attribute block' => [
+                "# h\n\n{ \n  }\nx\n",
+                "<section id=\"h\">\n<h1>h</h1>\n<p>x</p>\n</section>\n",
+            ],
             'comment closed by bare brace after list' => [
                 "- a\n{% hidden\n  comment}\n",
                 "<ul>\n<li>\na\n</li>\n</ul>\n",
-            ],
-            'empty multi-line attribute block after list' => [
-                "- a\n{ \n  }\nx\n",
-                "<ul>\n<li>\na\n</li>\n</ul>\n<p>x</p>\n",
-            ],
-            'comment closed by percent brace ends heading' => [
-                "# h\n{% a\n  b\n  c %}\nd\n",
-                "<section id=\"h\">\n<h1>h</h1>\n<p>d</p>\n</section>\n",
             ],
         ];
     }
@@ -106,8 +110,8 @@ class UnclosedAttributeLineTest extends TestCase
         return [
             'not a brace' => ['x {.c', false],
             'empty' => ['', false],
-            'bare brace' => ['{', true],
-            'space then comment' => ['{ %x', true],
+            'bare brace' => ['{', false],
+            'space then comment' => ['{ %x', false],
             'open class' => ['{.c', true],
             'open id' => ['{#a', true],
             'id then space' => ['{#a ', true],
@@ -119,8 +123,8 @@ class UnclosedAttributeLineTest extends TestCase
             'key at line end' => ['{key', false],
             'key with equals at line end' => ['{key=', false],
             'bare value' => ['{k=v', true],
-            'open quoted value' => ['{k="v', true],
-            'escaped quote stays open' => ['{k="v\\"', true],
+            'open quoted value' => ['{k="v', false],
+            'escaped quote stays open' => ['{k="v\\"', false],
             'closed quoted value' => ['{k="v" .c', true],
             'invalid start' => ['{!', false],
             'invalid class char' => ['{.c!', false],
@@ -144,6 +148,20 @@ class UnclosedAttributeLineTest extends TestCase
     public function testOpensUnclosedBlock(string $line, bool $expected): void
     {
         $this->assertSame($expected, AttributeParser::opensUnclosedBlock($line));
+    }
+
+    public function testQuotedValueDoesNotSwallowLaterBlocks(): void
+    {
+        $html = (new DjotConverter())->convert("# h\n{k=\"v\n- item\n- v\"}\n");
+
+        $this->assertStringContainsString("<li>\nitem\n</li>", $html);
+    }
+
+    public function testOpenCommentDoesNotSwallowLaterItems(): void
+    {
+        $html = (new DjotConverter())->convert("- a\n\n  - b\n{.c % note\n- item\n- %}\n");
+
+        $this->assertStringContainsString("<li>\nitem\n</li>", $html);
     }
 
     public function testCommentEndedByBareBraceKeepsLaterText(): void

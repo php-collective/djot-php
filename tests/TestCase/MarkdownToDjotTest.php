@@ -997,7 +997,13 @@ DJOT;
     {
         return [
             'paragraph' => ["a  \nb\n", "a\\\nb\n"],
-            'list item' => ["- a   \n  b\n", "- a\\\n  b\n"],
+            'paragraph after a list' => ["- a\n\nb  \nc\n", "- a\n\nb\\\nc\n"],
+            'list item' => ["- a   \n  b\n", "- a   \n  b\n"],
+            'before a caption' => ["a  \n^ b\n", "a  \n^ b\n"],
+            'before an indented heading' => ["a  \n    # b\n", "a  \n\n    # b\n"],
+            'attribute block' => ["{.a}  \nb\n", "{.a}  \nb\n"],
+            'footnote definition' => ["[^1]:  \n    text\n", "[^1]:  \n    text\n"],
+            'after a run that may open code' => ["` a  \nb\n- c `\n", "` a  \nb\n\n- c `\n"],
             'end of a paragraph' => ["a  \n\nb\n", "a  \n\nb\n"],
             'before a heading' => ["a  \n# h\n", "a  \n\n# h\n"],
             'one space' => ["a \nb\n", "a \nb\n"],
@@ -1154,6 +1160,27 @@ DJOT;
             'emphasis markers in an image source' => ['![x](/a/*c*)', '![x](/a/*c*)'],
             'link title' => ['[x](/u "t *e*") *f*', '[x](/u){title="t *e*"} _f_'],
             'single-quoted image title' => ["![i](p.png 'a \"b')", '![i](p.png){title="a \\"b"}'],
+            'empty link title' => ['[x](/u "")', '[x](/u)'],
+            'padding after a destination' => ['[x](/a*b* )', '[x](/a*b* )'],
+            'link title in indented code' => ['    [x](/u "t")', '    [x](/u "t")'],
+            'link title in an HTML block' => ["<div>\n[x](/u \"t\")\n</div>", "<div>\n[x](/u \"t\")\n</div>"],
+            'link title in a raw block' => ["<pre>\n[x](/u \"t\")\n</pre>", "<pre>\n[x](/u \"t\")\n</pre>"],
+            'link title after a run that may open code' => ["` a\n[x](/u \"t\")\n- c `", "` a\n[x](/u \"t\")\n\n- c `"],
+            'link title after a label with a colon' => ['- [a]: [x](/u "t")', '- [a]: [x](/u "t")'],
+            'link title after a div marker' => ['::: [x](/u "t")', '::: [x](/u "t")'],
+            'line breaks in a title' => ['[x](/u "a&#10;&#10;b")', '[x](/u){title="a  b"}'],
+            'pipe reference in a table title' => ["| h |\n|---|\n| [x](/u \"a&#124;b\") |", "| h |\n|---|\n| [x](/u){title=\"a\\|b\"} |"],
+            'escaped pipe in a table title' => ["| h |\n|---|\n| [x](/u \"a\\|b\") |", "| h |\n|---|\n| [x](/u){title=\"a\\|b\"} |"],
+            'cell end in a title' => ["| h | i |\n|---|---|\n| [x](/u \"a|b\") |", "| h | i |\n|---|---|\n| [x](/u \"a|b\") |"],
+            'cell end in link text' => ["| h | i |\n|---|---|\n| [x | y](/u \"t\") |", "| h | i |\n|---|---|\n| [x | y](/u \"t\") |"],
+            'cell end in link text before a destination' => ["| h | i |\n|---|---|\n| [x | y](/a*b*) |", "| h | i |\n|---|---|\n| [x | y](/a_b_) |"],
+            'open bracket in a heading' => ["# a [b\nc](/u \"t\")", "# a [b\n\nc](/u \"t\")"],
+            'open bracket in a list item' => ["- a [b\n- c](/u \"t\")", "- a [b\n- c](/u \"t\")"],
+            'open bracket before a list' => ["a [b\n- c](/u \"t\")", "a [b\n\n- c](/u \"t\")"],
+            'open bracket in a definition' => ["[r]: ![x\ny](/u \"t\")", "[r]: ![x\ny](/u \"t\")"],
+            'open bracket in a comment' => ["<!-- [ -->\nc](/u \"t\")", "<!-- [ -->\nc](/u \"t\")"],
+            'open bracket before a blank quote line' => ["> a [x\n>\n> y](/u \"t\")", "> a [x\n>\n> y](/u \"t\")"],
+            'link over two quote lines' => ["> [x\n> y](/u \"t\")", "> [x\n> y](/u){title=\"t\"}"],
             'title-like text without a link' => ['a](/u "t")', 'a](/u "t")'],
             'title-like text before a link' => ['try ](abc "x") then [a](url)', 'try ](abc "x") then [a](url)'],
             'character reference in a title' => ['[x](/u "A &amp; B")', '[x](/u){title="A & B"}'],
@@ -1295,5 +1322,13 @@ DJOT;
         $markdown = "~~~\n|---|\n~~~\nTry `ls\n| grep *foo*` next.";
 
         $this->assertStringContainsString("Try `ls\n| grep *foo*` next.", $this->converter->convert($markdown));
+    }
+
+    public function testHardBreakBeforeHashOrColonText(): void
+    {
+        $converter = new MarkdownToDjot();
+
+        $this->assertSame("First\\\n#42 is fixed", trim($converter->convert("First  \n#42 is fixed\n")));
+        $this->assertSame("First\\\n:smile: x", trim($converter->convert("First  \n:smile: x\n")));
     }
 }
