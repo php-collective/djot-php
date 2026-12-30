@@ -8,6 +8,7 @@ use Djot\DjotConverter;
 use Djot\Event\RenderEvent;
 use Djot\Node\Block\Heading;
 use Djot\Node\Document;
+use Djot\Node\Inline\HeadingReference;
 use Djot\Node\Inline\Link;
 use Djot\Node\Inline\Text;
 use Djot\Node\Node;
@@ -115,7 +116,7 @@ class HeadingReferenceExtension implements ResettableExtensionInterface, BeforeR
                     'displayText' => $displayText,
                 ];
 
-                $link = new Link($placeholder);
+                $link = new HeadingReference($placeholder);
                 $link->appendChild(new Text($displayText));
                 foreach (explode(' ', $this->cssClass) as $class) {
                     if ($class !== '') {
@@ -226,13 +227,12 @@ class HeadingReferenceExtension implements ResettableExtensionInterface, BeforeR
         if ($this->placeholders !== []) {
             // One pass for all references keeps the time linear.
             $html = preg_replace_callback(
-                '/<a\b(?P<before>[^>]*)\bhref="(?P<placeholder>' . preg_quote($this->escapeAttribute($this->placeholderPrefix), '/') . '[^"]*)"(?P<after>[^>]*)>(?P<text>[^<]*)<\/a>/',
+                '/<a\b(?P<before>[^>]*)\bhref="(?P<placeholder>[^"]+)"(?P<after>[^>]*)>(?P<text>[^<]*)<\/a>/',
                 $this->resolveRenderedReference(...),
                 $html,
             ) ?? $html;
         }
 
-        // The random prefix and the counter stay: they tell the links of all documents parsed so far from written ones.
         $this->placeholders = [];
 
         return $html;
@@ -282,14 +282,12 @@ class HeadingReferenceExtension implements ResettableExtensionInterface, BeforeR
 
     protected function collectPlaceholders(Node $node): void
     {
-        if ($node instanceof Link) {
+        if ($node instanceof HeadingReference) {
             $placeholder = $node->getDestination();
             $target = $node->getAttribute('data-heading-ref');
 
             if (
                 $placeholder !== null
-                && $this->placeholderPrefix !== ''
-                && str_starts_with($placeholder, $this->placeholderPrefix)
                 && $target !== null
             ) {
                 $displayText = '';

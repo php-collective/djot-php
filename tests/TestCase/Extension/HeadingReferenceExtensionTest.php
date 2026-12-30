@@ -423,4 +423,17 @@ DJOT);
         $this->assertSame(50, substr_count($html, 'href="#u'));
         $this->assertSame(50, substr_count($html, '[[h]]'));
     }
+
+    public function testDocumentOfAnotherConverterIsResolved(): void
+    {
+        $parser = new DjotConverter();
+        $parser->addExtension(new HeadingReferenceExtension());
+        $renderer = new DjotConverter();
+        $renderer->addExtension(new HeadingReferenceExtension());
+
+        $html = $renderer->render($parser->parse("# Intro\n\n[[Intro]] [doc](__djot_heading_ref_manual){data-heading-ref=Intro}"));
+
+        $this->assertStringContainsString('<a href="#Intro" class="heading-ref">Intro</a>', $html);
+        $this->assertStringContainsString('<a href="__djot_heading_ref_manual" data-heading-ref="Intro">doc</a>', $html);
+    }
 }

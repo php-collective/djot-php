@@ -34,6 +34,7 @@ use Djot\Node\Inline\Emphasis;
 use Djot\Node\Inline\EscapedText;
 use Djot\Node\Inline\FootnoteRef;
 use Djot\Node\Inline\HardBreak;
+use Djot\Node\Inline\HeadingReference;
 use Djot\Node\Inline\Highlight;
 use Djot\Node\Inline\Image;
 use Djot\Node\Inline\Insert;
@@ -159,6 +160,7 @@ class HtmlRenderer implements RendererInterface
             Strong::class => 'renderStrong',
             Link::class => 'renderLink',
             Mention::class => 'renderLink',
+            HeadingReference::class => 'renderLink',
             Image::class => 'renderImage',
             Code::class => 'renderCode',
             RawInline::class => 'renderRawInline',
