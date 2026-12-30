@@ -60,6 +60,13 @@ class MarkdownToDjot
     protected array $codeRuns = [];
 
     /**
+     * For each line, the next blank or underline-like line, and the least space indentation before it
+     *
+     * @var array<int, array{int, int}>
+     */
+    protected array $setextStops = [];
+
+    /**
      * Position of the current line in each list of $codeRuns.
      *
      * @var array<int, int>
@@ -127,6 +134,7 @@ class MarkdownToDjot
         $this->collectReferenceLabels($markdown);
         $this->rawHtml = [];
         $this->codeRuns = [];
+        $this->setextStops = [];
         $this->codeParagraphs = [];
         $this->openCodeSpan = null;
         $this->unclosedFences = [];
@@ -884,14 +892,23 @@ class MarkdownToDjot
             $column = (int)end($itemColumns);
             $indent = strspn($line, ' ');
             if (preg_match('/^ *(?:(?:[-+*]|\d{1,9}[.)]) +)+$/', substr($line, 0, $column)) === 1) {
-                // An ordered item other than 1 cannot interrupt a paragraph.
-                if (!$afterBlank && !$inList && preg_match('/^ *(?:[-+*]|1[.)])/', $line) !== 1) {
+                // An ordered item other than 1 cannot interrupt a paragraph, only follow a sibling item.
+                $previous = $start > 0 ? $lines[$start - 1] : '';
+                $afterSibling = $inList && strspn($previous, ' ') === $indent
+                    && preg_match('/^ *(?:[-+*]|\d{1,9}[.)])(?:\s|$)/', $previous) === 1;
+                if (!$afterBlank && !$afterSibling && preg_match('/^ *(?:[-+*]|1[.)])/', $line) !== 1) {
                     return null;
                 }
             } elseif (!$afterBlank || $indent < $column || $indent >= $column + 4) {
                 return null;
             }
             if (trim(substr($line, $column)) === '' || preg_match(self::THEMATIC_BREAK, $line) === 1) {
+                return null;
+            }
+            // Without an underline in the item's content column ahead, no scan can find one.
+            [$stop, $least] = $this->setextStop($lines, $start);
+            $underlineIndent = $stop < $lineCount ? strspn($lines[$stop], ' ') : -1;
+            if ($least < $column || trim($lines[$stop] ?? '') === '' || $underlineIndent < $column || $underlineIndent > $column + 3) {
                 return null;
             }
             for ($i = $start; $i < $lineCount; $i++) {
@@ -929,6 +946,35 @@ class MarkdownToDjot
         }
 
         return [$last, $heading, str_contains($prefixes[0], '>')];
+    }
+
+    /**
+     * The first blank or underline-like line after $start (or the line count), and the least space
+     * indentation of the lines between them. Computed once per document, from the end.
+     *
+     * @param array<int, string> $lines
+     * @param int $start
+     *
+     * @return array{int, int}
+     */
+    protected function setextStop(array $lines, int $start): array
+    {
+        if ($this->setextStops === []) {
+            $count = count($lines);
+            $stop = $count;
+            $least = PHP_INT_MAX;
+            for ($i = $count - 1; $i >= 0; $i--) {
+                $this->setextStops[$i] = [$stop, $least];
+                if (trim($lines[$i]) === '' || preg_match('/^[ \t]*(?:=+|-+)[ \t]*\r?$/', $lines[$i]) === 1) {
+                    $stop = $i;
+                    $least = PHP_INT_MAX;
+                } else {
+                    $least = min($least, strspn($lines[$i], ' '));
+                }
+            }
+        }
+
+        return $this->setextStops[$start];
     }
 
     /**

@@ -1436,6 +1436,7 @@ DJOT;
             'fence lines in container HTML' => ["- <pre>\n  ~~~\n  example\n  ~~~\n  </pre>\n", "- <pre>\n  ~~~\n  example\n  ~~~\n  </pre>\n"],
             'fence after a heading in a tight item' => ["- # heading\n  ~~~\n  a\n  ~~~\n- last\n", "- # heading\n  ~~~\n  a\n  ~~~\n- last\n"],
             'tab-indented paragraph after a fenced item' => ["- ~~~\n  code\n  ~~~\n\n\tmore *text*\n", "- ~~~\n  code\n  ~~~\n\n\tmore _text_\n"],
+            'ordered item other than 1 in a parent paragraph' => ["- parent\n  10. Title\n      ===\n", "- parent\n\n  10. Title\n      ===\n"],
             'blank reference label with a title' => ["[ ]: /url \"Tip\"\n", "[ ]: /url \"Tip\"\n"],
             'reference label with an unescaped bracket and a title' => ["[[text]: /url \"Tip\"\n", "[[text]: /url \"Tip\"\n"],
             'quoted underline below a quote in a nested item' => [
@@ -1454,6 +1455,11 @@ DJOT;
         $this->converter->convert(str_repeat("> a\n>\n", 4000));
         $this->converter->convert(str_repeat("- a\n\n  b\n", 4000));
         $this->converter->convert(str_repeat("> a\n", 16000));
+        $staircase = '';
+        for ($i = 0; $i < 800; $i++) {
+            $staircase .= str_repeat(' ', 3 * $i) . "2. item\n";
+        }
+        $this->converter->convert($staircase . str_repeat(' ', 2400) . "---\n");
         $this->assertLessThan(5.0, microtime(true) - $start);
     }
 
