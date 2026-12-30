@@ -137,6 +137,19 @@ class HtmlToDjotUntrustedTest extends TestCase
         $this->assertSame($djot, (new HtmlToDjot())->convert($html));
     }
 
+    public function testFootnotesWithSimilarLabelsStayApart(): void
+    {
+        $converter = new HtmlToDjot();
+        $html = (new DjotConverter(roundTripMode: true))->convert("x[^a<b] y[^a-b] z[^a>b] w[^a-b-2] v[^a<b]\n\n[^a<b]: one\n\n[^a-b]: two\n\n[^a>b]: three\n\n[^a-b-2]: four\n");
+        $djot = $converter->convert($html);
+
+        $this->assertStringContainsString('x[^a-b-3] y[^a-b] z[^a-b-4] w[^a-b-2] v[^a-b-3]', $djot);
+        foreach (['a-b-3' => 'one', 'a-b' => 'two', 'a-b-4' => 'three', 'a-b-2' => 'four'] as $label => $note) {
+            $this->assertStringContainsString("[^$label]: $note\n", $djot);
+        }
+        $this->assertSame($djot, $converter->convert($html));
+    }
+
     public function testTrustedInputKeepsItsSource(): void
     {
         $converter = new HtmlToDjot(trustedRoundTrip: true);

@@ -108,6 +108,20 @@ class HtmlToDjot
     protected array $footnoteDefinitions = [];
 
     /**
+     * Footnote label => label written to Djot, for labels Djot cannot hold as they are.
+     *
+     * @var array<string>
+     */
+    private array $footnoteLabels = [];
+
+    /**
+     * Labels in use, with the last number added to make another one of that name unique.
+     *
+     * @var array<int>
+     */
+    private array $usedFootnoteLabels = [];
+
+    /**
      * Collected abbreviation definitions for round-trip support
      *
      * Stores complete definition lines in Djot format: "*[ABBR]: Definition"
@@ -157,6 +171,8 @@ class HtmlToDjot
         }
 
         $doc = $this->loadHtml('<?xml encoding="UTF-8">', $html, '');
+
+        $this->reserveFootnoteLabels($doc);
 
         // Extract abbreviation definitions from template element (round-trip support)
         $this->extractAbbreviationDefinitions($doc);
@@ -2533,8 +2549,35 @@ class HtmlToDjot
             return $label;
         }
 
-        // The reference and its definition change in the same way, so they stay a pair.
-        return preg_replace('/[`<>{}\[\]|\\\\\s]+/', '-', $label) ?? '';
+        if (!isset($this->footnoteLabels[$label])) {
+            $base = preg_replace('/[`<>{}\[\]|\\\\\s]+/', '-', $label) ?? '-';
+            $unique = $base;
+            while (isset($this->usedFootnoteLabels[$unique])) {
+                $this->usedFootnoteLabels[$base] = max(1, $this->usedFootnoteLabels[$base]) + 1;
+                $unique = $base . '-' . $this->usedFootnoteLabels[$base];
+            }
+            $this->usedFootnoteLabels[$unique] = 1;
+            $this->footnoteLabels[$label] = $unique;
+        }
+
+        return $this->footnoteLabels[$label];
+    }
+
+    /**
+     * Labels that stay as they are may come after one that takes a new name.
+     */
+    private function reserveFootnoteLabels(DOMDocument $doc): void
+    {
+        $this->footnoteLabels = [];
+        $this->usedFootnoteLabels = [];
+        $attributes = (new DOMXPath($doc))->query('//@data-djot-footnote-label | //a/@href[starts-with(., "#fn")] | //li/@id[starts-with(., "fn")]');
+        foreach ($attributes ?: [] as $attribute) {
+            $label = (string)$attribute->nodeValue;
+            if ($attribute->nodeName !== 'data-djot-footnote-label') {
+                $label = substr(ltrim($label, '#'), 2);
+            }
+            $this->usedFootnoteLabels[$label] = 1;
+        }
     }
 
     private function isAutolinkUrl(string $href): bool
@@ -2847,6 +2890,8 @@ class HtmlToDjot
         // Held code blocks go into this converter's store, restored with the rest.
         $converter->codeBlocks = &$this->codeBlocks;
         $converter->codeBlockNonce = $this->codeBlockNonce;
+        $converter->footnoteLabels = &$this->footnoteLabels;
+        $converter->usedFootnoteLabels = &$this->usedFootnoteLabels;
 
         $doc = $this->loadHtml('<?xml encoding="UTF-8"><span>', $html, '</span>');
 
