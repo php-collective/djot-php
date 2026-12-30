@@ -581,7 +581,7 @@ HTML;
         $this->assertStringContainsString('^ A photo', $result);
 
         $htmlBack = (new DjotConverter(profile: Profile::article()))->convert($result);
-        $this->assertStringContainsString('<figure>', $htmlBack);
+        $this->assertStringContainsString('<figure id="fig1" data-kind="hero">', $htmlBack);
         $this->assertStringContainsString('<figcaption>A photo</figcaption>', $htmlBack);
     }
 
@@ -839,7 +839,7 @@ HTML;
         $html = '<ul><li><pre><code>code</code></pre></li></ul>';
         $result = $this->converter->convert($html);
 
-        $this->assertSame("- \n\n  ```\n  code\n  ```\n", $result);
+        $this->assertSame("- \n  ```\n  code\n  ```\n", $result);
         $htmlBack = (new DjotConverter())->convert($result);
         $this->assertStringContainsString("<li>\n<pre><code>code", $htmlBack);
     }
@@ -857,7 +857,7 @@ HTML;
         $html = '<ul><li><details><summary>Title</summary><p>Body</p></details></li></ul>';
         $result = $this->converter->convert($html);
 
-        $this->assertSame("- \n\n  ::: details\n  Title\n\n  Body\n  :::\n", $result);
+        $this->assertSame("- \n  ::: details\n  Title\n\n  Body\n  :::\n", $result);
     }
 
     public function testListItemWithHeadingKeepsIndentedHeadingBlock(): void
@@ -865,7 +865,7 @@ HTML;
         $html = '<ul><li><h2>Head</h2></li></ul>';
         $result = $this->converter->convert($html);
 
-        $this->assertSame("- \n\n  ## Head\n", $result);
+        $this->assertSame("- \n  ## Head\n", $result);
     }
 
     public function testHtml5BlockContainerWithoutAttributesFallsBackToPlainBlock(): void

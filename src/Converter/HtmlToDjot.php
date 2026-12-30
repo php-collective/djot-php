@@ -36,6 +36,17 @@ use RuntimeException;
 class HtmlToDjot
 {
     /**
+     * Elements whose content is no flow of blocks and inline text
+     *
+     * @var array<string>
+     */
+    protected const OPAQUE_ELEMENTS = [
+        'pre', 'code', 'script', 'style', 'noscript', 'template', 'textarea', 'select', 'svg', 'math',
+        'head',
+        'picture', 'video', 'audio', 'object', 'iframe', 'canvas', 'ruby',
+    ];
+
+    /**
      * Nesting depth past which imported HTML is flattened to text, well below libxml's limit of 256.
      *
      * @var int
@@ -162,8 +173,9 @@ class HtmlToDjot
 
         // Extract abbreviation definitions from template element (round-trip support)
         $this->extractAbbreviationDefinitions($doc);
+        $this->splitInlineAroundBlocks($doc);
 
-        $djot = $this->processNode($doc);
+        $djot = $this->processBlock($doc);
 
         // Prepend abbreviation definitions at the start
         if ($this->abbreviationDefinitions !== []) {
@@ -195,6 +207,101 @@ class HtmlToDjot
         $djot = $this->cleanup($djot);
 
         return $this->restoreAttributeLineBreaks($this->restoreCodeBlocks($djot));
+    }
+
+    /**
+     * Turn `<a><h2>T</h2><p>p</p></a>` into `<h2><a>T</a></h2><p><a>p</a></p>`, for every inline element:
+     * Djot has no inline markup around blocks.
+     *
+     * @return bool Whether $node is or holds a block
+     */
+    protected function splitInlineAroundBlocks(DOMNode $node): bool
+    {
+        $tag = $node instanceof DOMElement ? strtolower($node->tagName) : '';
+        if (in_array($tag, self::OPAQUE_ELEMENTS, true)) {
+            return $tag === 'pre';
+        }
+        $holdsBlock = false;
+        foreach (iterator_to_array($node->childNodes) as $child) {
+            if ($child instanceof DOMElement) {
+                $holdsBlock = $this->splitInlineAroundBlocks($child) || $holdsBlock;
+            }
+        }
+        if ($tag === '' || $this->isBlockTag($tag)) {
+            return $holdsBlock || $tag !== '';
+        }
+        $parent = $node->parentNode;
+        if (!$holdsBlock || $parent === null) {
+            return $holdsBlock;
+        }
+        foreach ($node->attributes as $attribute) {
+            if (str_starts_with($attribute->name, 'data-djot-')) {
+                return true;
+            }
+        }
+        $wrapper = $node->cloneNode(false);
+        if ($wrapper instanceof DOMElement) {
+            $this->wrapInlineRuns($node, $wrapper);
+        }
+        while ($node->firstChild !== null) {
+            $parent->insertBefore($node->firstChild, $node);
+        }
+        $parent->removeChild($node);
+
+        return true;
+    }
+
+    /**
+     * Put a copy of $wrapper around each run of inline content in $node, inside its blocks.
+     */
+    protected function wrapInlineRuns(DOMElement $node, DOMElement $wrapper): void
+    {
+        $run = [];
+        foreach (iterator_to_array($node->childNodes) as $child) {
+            $tag = $child instanceof DOMElement ? strtolower($child->tagName) : '';
+            if (!$this->isBlockTag($tag) && !in_array($tag, ['pre', 'script', 'style', 'template'], true)) {
+                $run[] = $child;
+
+                continue;
+            }
+            $this->wrapRun($run, $wrapper);
+            $run = [];
+            if ($child instanceof DOMElement && !in_array($tag, self::OPAQUE_ELEMENTS, true)) {
+                $this->wrapInlineRuns($child, $wrapper);
+            }
+        }
+        $this->wrapRun($run, $wrapper);
+    }
+
+    /**
+     * @param array<\DOMNode> $run
+     * @param \DOMElement $wrapper
+     */
+    protected function wrapRun(array $run, DOMElement $wrapper): void
+    {
+        // An empty link would show its URL.
+        $hasContent = false;
+        foreach ($run as $child) {
+            $hasContent = $hasContent
+                || ($child instanceof DOMText && trim($child->textContent) !== '')
+                || ($child instanceof DOMElement && (trim($child->textContent) !== '' || $child->tagName === 'img' || $child->getElementsByTagName('img')->length > 0));
+        }
+        $copy = $wrapper->cloneNode(false);
+        if (!$hasContent || !$copy instanceof DOMElement) {
+            return;
+        }
+        $run[0]->parentNode?->insertBefore($copy, $run[0]);
+        foreach ($run as $child) {
+            $copy->appendChild($child);
+        }
+        // An ID names one element.
+        $wrapper->removeAttribute('id');
+    }
+
+    protected function isBlockTag(string $tag): bool
+    {
+        return in_array($tag, $this->blockElements, true)
+            || in_array($tag, ['html', 'body', 'dt', 'dd', 'caption', 'figcaption', 'thead', 'tbody', 'tfoot', 'tr', 'th', 'td', 'summary'], true);
     }
 
     /**
@@ -527,7 +634,7 @@ class HtmlToDjot
 
             if ($child instanceof DOMElement) {
                 $tagName = strtolower($child->tagName);
-                $isBlock = in_array($tagName, $this->blockElements, true);
+                $isBlock = in_array($tagName, $this->blockElements, true) || $tagName === 'html' || $tagName === 'body';
             }
 
             if ($isBlock) {
@@ -1087,8 +1194,10 @@ class HtmlToDjot
             return '';
         }
 
+        $first = $this->firstContent($node);
+        $startsWithBlock = $first instanceof DOMElement && $this->isBlockTag(strtolower($first->tagName));
         // A table cell is one line, and escapes its pipes itself.
-        if ($content[0] !== '|' || !$this->isInsideTableCell($node)) {
+        if (!$startsWithBlock && ($content[0] !== '|' || !$this->isInsideTableCell($node))) {
             $content = $this->escapeBlockStart($content);
         }
 
@@ -1142,11 +1251,35 @@ class HtmlToDjot
 
         $attrs = $this->formatInlineAttributes($node);
 
-        if (preg_match('/^\s|\s$/u', $content) === 1 && strlen($open) === 1) {
+        if (strlen($open) === 1 && (preg_match('/^\s|\s$/u', $content) === 1 || $this->isInsideSameMarkup($node))) {
             return BracedMarkup::escape('{' . $open . $content . $close . '}') . $attrs;
         }
 
         return BracedMarkup::escape($open . $content . $close) . $attrs;
+    }
+
+    /**
+     * Whether the same markup is open further out, as in `*a [*b*](u)*`, where Djot would end it early.
+     */
+    protected function isInsideSameMarkup(DOMElement $node): bool
+    {
+        $same = static fn (DOMNode $other): bool => $other instanceof DOMElement && match (strtolower($node->tagName)) {
+            'b', 'strong' => in_array(strtolower($other->tagName), ['b', 'strong'], true),
+            'i', 'em' => in_array(strtolower($other->tagName), ['i', 'em'], true),
+            default => strcasecmp($other->tagName, $node->tagName) === 0,
+        };
+        $parent = $node->parentNode;
+        if ($parent === null || $same($parent)) {
+            return false;
+        }
+        while ($parent instanceof DOMElement && !$this->isBlockTag(strtolower($parent->tagName))) {
+            if ($same($parent)) {
+                return true;
+            }
+            $parent = $parent->parentNode;
+        }
+
+        return false;
     }
 
     protected function significantInlineContent(DOMElement $node): string
@@ -1305,9 +1438,7 @@ class HtmlToDjot
             return null;
         }
 
-        $source = html_entity_decode($node->getAttribute('data-djot-src'), ENT_QUOTES | ENT_HTML5, 'UTF-8');
-
-        $source = rtrim($source, "\n");
+        $source = rtrim($node->getAttribute('data-djot-src'), "\n");
 
         return $this->holdCodeBlock($source) . "\n\n";
     }
@@ -1537,11 +1668,13 @@ class HtmlToDjot
     protected function processHr(DOMNode $node): string
     {
         $char = '-';
-        if ($node instanceof DOMElement && $node->hasAttribute('data-char')) {
-            $char = $node->getAttribute('data-char');
+        $attrs = '';
+        if ($node instanceof DOMElement) {
+            $char = $node->getAttribute('data-char') ?: $char;
+            $attrs = $this->formatBlockAttributes($node, ['data-char']);
         }
 
-        return "\n\n" . str_repeat($char, 3) . "\n\n";
+        return "\n\n" . $attrs . str_repeat($char, 3) . "\n\n";
     }
 
     protected function processBlockquote(DOMElement $node): string
@@ -1695,6 +1828,7 @@ class HtmlToDjot
 
     protected function processList(DOMElement $node): string
     {
+        $this->adoptStrayContent($node);
         $this->listDepth++;
         $isOrdered = strtolower($node->tagName) === 'ol';
         $isTaskList = $node->getAttribute('class') === 'task-list';
@@ -1707,6 +1841,7 @@ class HtmlToDjot
         }
 
         $marker = $this->listMarker($node);
+        $type = $isOrdered && $this->listDepth > 1 ? $node->getAttribute('type') : '';
 
         // Add leading newline for top-level lists to ensure blank line before
         if ($this->listDepth === 1) {
@@ -1731,17 +1866,25 @@ class HtmlToDjot
         $isLoose = $this->isLooseList($node);
         $renderedItems = 0;
         $itemCount = 0;
-        // Whether a blank line so far makes the list loose; one after a nested list does not.
-        $looseShown = false;
-        // Djot counts a blank line toward looseness only between two blocks that are
-        // not lists; a definition or nested list on either side does not count.
-        $lastUnit = 'list';
         foreach ($node->childNodes as $child) {
             if ($child instanceof DOMElement && strtolower($child->tagName) === 'li' && !$child->hasAttribute('data-djot-inline-footnote')) {
                 $itemCount++;
             }
         }
-
+        // Attributes above a nested list make the outer one loose, so its numbers show the style if they can.
+        $type = ListNumber::supports($type, $counter, $itemCount) ? $type : '';
+        if ($this->listDepth > 1) {
+            $nestedAttrs = $this->getElementAttributes($node, ['start', 'data-marker', $type === '' ? '' : 'type', $isTaskList ? 'class' : '']);
+            if ($nestedAttrs !== '') {
+                $indent = str_repeat('  ', $this->listDepth - 1);
+                $output .= $indent . '{' . $this->blockAttributeLines($nestedAttrs, $indent) . "}\n";
+            }
+        }
+        // Whether a blank line so far makes the list loose; one after a nested list does not.
+        $looseShown = false;
+        // Djot counts a blank line toward looseness only between two blocks that are
+        // not lists; a definition or nested list on either side does not count.
+        $lastUnit = 'list';
         foreach ($node->childNodes as $child) {
             if ($child instanceof DOMElement && strtolower($child->tagName) === 'li') {
                 if ($child->hasAttribute('data-djot-inline-footnote')) {
@@ -1764,7 +1907,9 @@ class HtmlToDjot
                     $checkbox = $isChecked ? '[x] ' : '[ ] ';
                 }
 
-                $prefix = $isOrdered ? $counter . $marker . ' ' : $marker . ' ' . $checkbox;
+                $number = ListNumber::format($type, $counter);
+                $number = $marker === '()' ? '(' . $number . ')' : $number . $marker;
+                $prefix = $isOrdered ? $number . ' ' : $marker . ' ' . $checkbox;
 
                 // Process list item content; from the first nested list on, parts are written after the rest
                 $contentParts = [];
@@ -1871,7 +2016,9 @@ class HtmlToDjot
                         $output .= $indent . $prefix . "\n" . $continuation . '{' . $this->blockAttributeLines($liAttrs, $continuation) . "}\n\n";
                         $output .= $this->indentListItemPart($firstPart, $continuation) . "\n";
                     } elseif ($offMarker || (!$firstIsInline && $this->isListItemBlockPart($firstPart))) {
-                        $output .= $indent . $prefix . "\n\n";
+                        // Without the blank line a tight list stays tight.
+                        $needsBlank = $isLoose || $liAttrs !== '' || preg_match('/^(?:[>|#\x01]|`{3}|:{3}|\{[^-_=+*~^"\'][^\n]*\n[^{])/', $firstPart) !== 1;
+                        $output .= $indent . $prefix . ($needsBlank ? "\n\n" : "\n");
                         if ($liAttrs !== '') {
                             $output .= $continuation . '{' . $this->blockAttributeLines($liAttrs, $continuation) . "}\n";
                         }
@@ -1920,6 +2067,46 @@ class HtmlToDjot
 
         // Add trailing newline for top-level lists
         return $output . ($this->listDepth === 0 ? "\n" : '');
+    }
+
+    /**
+     * Move what sits in the list outside its items into items: a nested list into the item before it,
+     * as old editors mean it, anything else into its own.
+     */
+    protected function adoptStrayContent(DOMElement $list): void
+    {
+        $item = null;
+        foreach (iterator_to_array($list->childNodes) as $child) {
+            $tag = $child instanceof DOMElement ? strtolower($child->tagName) : '';
+            if ($tag === 'li') {
+                $item = $child;
+
+                continue;
+            }
+            if (in_array($tag, ['script', 'style', 'noscript', 'template'], true) || ($tag === '' && (!$child instanceof DOMText || trim($child->textContent) === ''))) {
+                continue;
+            }
+            if ($item === null || ($tag !== 'ul' && $tag !== 'ol')) {
+                $stray = $item !== null && $item->hasAttribute('data-djot-stray') ? $item : null;
+                $isInline = !in_array($tag, $this->blockElements, true);
+                if ($stray === null || !$isInline) {
+                    $item = $list->ownerDocument?->createElement('li') ?: null;
+                    if ($item === null) {
+                        return;
+                    }
+                    $list->insertBefore($item, $child);
+                    if ($isInline) {
+                        $item->setAttribute('data-djot-stray', '1');
+                    }
+                }
+            }
+            $item->appendChild($child);
+        }
+        foreach ($list->childNodes as $child) {
+            if ($child instanceof DOMElement) {
+                $child->removeAttribute('data-djot-stray');
+            }
+        }
     }
 
     /**
@@ -2050,6 +2237,27 @@ class HtmlToDjot
                 && strtolower($child->tagName) === 'input'
                 && $child->getAttribute('type') === 'checkbox'
             ) {
+                return $child;
+            }
+        }
+
+        // A loose item holds it at the start of its paragraph.
+        $first = $this->firstContent($li);
+        $input = $first instanceof DOMElement && in_array(strtolower($first->tagName), ['p', 'label'], true) ? $this->firstContent($first) : null;
+        if ($input instanceof DOMElement && strtolower($input->tagName) === 'label') {
+            $input = $this->firstContent($input);
+        }
+
+        return $input instanceof DOMElement && strtolower($input->tagName) === 'input' && $input->getAttribute('type') === 'checkbox' ? $input : null;
+    }
+
+    /**
+     * The first child that is no blank text or comment.
+     */
+    protected function firstContent(DOMElement $node): ?DOMNode
+    {
+        foreach ($node->childNodes as $child) {
+            if ($child instanceof DOMElement || ($child instanceof DOMText && trim($child->textContent) !== '')) {
                 return $child;
             }
         }
@@ -2402,7 +2610,7 @@ class HtmlToDjot
                         // Multiple dd elements for same term - use continuation marker
                         $output .= ": +\n\n";
                     }
-                    $content = trim($this->processChildren($child));
+                    $content = trim($this->processBlock($child));
                     // Indent definition content
                     $lines = explode("\n", $content);
                     foreach ($lines as $line) {
@@ -2652,11 +2860,15 @@ class HtmlToDjot
         $caption = $this->findFirstDirectChildByTagName($node, 'figcaption');
 
         if ($this->hasOnlySupportedFigureContent($node) && $img instanceof DOMElement) {
-            $output .= $this->processImage($img) . "\n";
+            $attrs = $this->figureAttributes($node, $img);
+            $output .= $this->processImage($img) . ($attrs === '' ? '' : '{' . $attrs . '}') . "\n";
         } elseif ($this->hasOnlySupportedFigureContent($node) && $blockquote instanceof DOMElement) {
-            $output .= $this->processBlockquote($blockquote);
+            $attrs = $this->figureAttributes($node, $blockquote);
+            if ($attrs !== '') {
+                $output .= "\n{" . $this->blockAttributeLines($attrs) . "}\n";
+            }
             // Remove the trailing blank line since caption follows immediately
-            $output = rtrim($output) . "\n";
+            $output .= trim($this->processBlockquote($blockquote)) . "\n";
         } else {
             return $this->processGenericFigureContent($node);
         }
@@ -2666,6 +2878,21 @@ class HtmlToDjot
         }
 
         return $output . "\n\n";
+    }
+
+    /**
+     * The attributes of a figure without those its image or quote sets too: Djot reads them from there.
+     */
+    protected function figureAttributes(DOMElement $figure, DOMElement $content): string
+    {
+        $own = [];
+        foreach ($content->attributes as $attribute) {
+            if ($attribute->name !== 'class') {
+                $own[] = $attribute->name;
+            }
+        }
+
+        return $this->getElementAttributes($figure, $own);
     }
 
     protected function hasOnlySupportedFigureContent(DOMElement $node): bool

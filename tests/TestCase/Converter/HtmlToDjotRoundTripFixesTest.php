@@ -417,8 +417,8 @@ class HtmlToDjotRoundTripFixesTest extends TestCase
         $footnote = "a[^1]\n\n[^1]:\n  ```\n    x\n    y\n  ```\n\n  more\n";
 
         return [
-            'list item, trusted' => [$list, true, 2, ['<pre><code>x' . "\n" . 'y' . "\n" . '</code></pre>', '<p>b</p>']],
-            'list item, plain' => [$list, false, 2, ['<pre><code>x' . "\n" . 'y' . "\n" . '</code></pre>', '<p>b</p>']],
+            'list item, trusted' => [$list, true, 2, ['<pre><code>x' . "\n" . 'y' . "\n" . '</code></pre>', "<li>\nb\n</li>"]],
+            'list item, plain' => [$list, false, 2, ['<pre><code>x' . "\n" . 'y' . "\n" . '</code></pre>', "<li>\nb\n</li>"]],
             'footnote, trusted' => [$footnote, true, 1, ['<pre><code>  x' . "\n" . '  y' . "\n" . '</code></pre>', '<p>more']],
             'footnote, plain' => [$footnote, false, 1, ['<pre><code>  x' . "\n" . '  y' . "\n" . '</code></pre>', '<p>more']],
         ];

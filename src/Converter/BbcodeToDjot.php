@@ -353,35 +353,18 @@ class BbcodeToDjot
         $items[] = $last;
         $before = trim((string)array_shift($items));
         $type = trim($type, " \"'");
-        if (in_array($type, ['a', 'A'], true) && count($items) > 26) {
+        $isOrdered = in_array($type, ['1', 'a', 'A', 'i', 'I'], true);
+        if (!ListNumber::supports($type, 1, count($items))) {
             $type = '1';
         }
 
         $output = $before === '' ? "\n\n" : "\n\n" . $before . "\n\n";
         foreach ($items as $index => $item) {
-            $marker = match ($type) {
-                '1' => ($index + 1) . '. ',
-                'a', 'A' => substr($type === 'a' ? 'abcdefghijklmnopqrstuvwxyz' : 'ABCDEFGHIJKLMNOPQRSTUVWXYZ', $index, 1) . '. ',
-                'i' => strtolower($this->roman($index + 1)) . '. ',
-                'I' => $this->roman($index + 1) . '. ',
-                default => '- ',
-            };
+            $marker = $isOrdered ? ListNumber::format($type, $index + 1) . '. ' : '- ';
             $output .= $marker . preg_replace('/\n(?=[^\n])/', "\n" . str_repeat(' ', strlen($marker)), trim($item)) . "\n";
         }
 
         return $output . "\n";
-    }
-
-    protected function roman(int $number): string
-    {
-        $result = '';
-        $values = ['M' => 1000, 'CM' => 900, 'D' => 500, 'CD' => 400, 'C' => 100, 'XC' => 90, 'L' => 50, 'XL' => 40, 'X' => 10, 'IX' => 9, 'V' => 5, 'IV' => 4, 'I' => 1];
-        foreach ($values as $numeral => $value) {
-            $result .= str_repeat($numeral, intdiv($number, $value));
-            $number %= $value;
-        }
-
-        return $result;
     }
 
     /**
