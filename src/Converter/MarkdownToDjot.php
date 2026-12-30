@@ -307,8 +307,10 @@ class MarkdownToDjot
             }
 
             // A line indented less than any item's content after a blank line has left the list.
-            $leftList = $inList && $prevLineType === 'blank'
+            $leftList = $wasInList && $prevLineType === 'blank'
+                && preg_match('/^(?:[-+*]|\d{1,9}[.)])(?:\s|$)/', $trimmed) !== 1
                 && $this->column(substr($line, 0, strspn($line, " \t")), 0) < $outerItemColumn;
+            $inList = $inList && !$leftList;
             if (
                 !$isLiteral && !$inHtmlBlock && !$inParagraph && (!$wasInList || $leftList) && !$inFootnote
                 && preg_match('/^(?: {4}| {0,3}\t)/', $line) === 1
@@ -362,7 +364,7 @@ class MarkdownToDjot
                 if (
                     $prevLineType !== 'blank' && $i !== $containerHeadingEnd + 1
                     && ($isQuote ? $prevLineType !== 'blockquote' : preg_match('/^\s*(?:[-+*]|\d{1,9}[.)])\s/', $line) === 1)
-                    && ($isQuote || $prevLineType !== 'list' || $isNestedContent)
+                    && ($isQuote || !$wasInList || $isNestedContent)
                 ) {
                     $result[] = '';
                 }
@@ -380,14 +382,14 @@ class MarkdownToDjot
 
             $isReferenceDefinition = !$isLiteral && !$inHtmlBlock && (!$inParagraph || $afterReferenceDefinition)
                 && preg_match(
-                    '/^( {0,3}\[(?!\^)[^\]]+\]:)[ \t]*(<[^<>\s]*>|[^\s<]\S*)(?:[ \t]+("[^"]*"|\'[^\']*\'|\([^()]*\)))?[ \t]*(\r?)$/',
+                    '/^( {0,3}\[(?!\^)[^\]]+\]:)[ \t]*(<[^<>\s]*>|[^\s<]\S*)(?:[ \t]+("(?:\\\\.|[^"\\\\])*"|\'(?:\\\\.|[^\'\\\\])*\'|\((?:\\\\.|[^()\\\\])*\)))?[ \t]*(\r?)$/',
                     $line,
                     $definition,
                 ) === 1;
             // Djot takes a reference title from an attribute block, not from the definition.
             $definedTitle = $isReferenceDefinition ? $definition[3] : '';
             $titleLine = $isReferenceDefinition && $definedTitle === '' && $i + 1 < $lineCount
-                && preg_match('/^[ \t]*("[^"]*"|\'[^\']*\'|\([^()]*\))[ \t]*\r?$/', $lines[$i + 1], $nextTitle) === 1;
+                && preg_match('/^[ \t]*("(?:\\\\.|[^"\\\\])*"|\'(?:\\\\.|[^\'\\\\])*\'|\((?:\\\\.|[^()\\\\])*\))[ \t]*\r?$/', $lines[$i + 1], $nextTitle) === 1;
             $title = $titleLine ? $nextTitle[1] : $definedTitle;
             if ($isReferenceDefinition && $title !== '' && !$inList) {
                 if (!$afterReferenceDefinition && $result !== [] && trim($result[count($result) - 1]) !== '') {
@@ -397,8 +399,13 @@ class MarkdownToDjot
                 if ($attribute !== '') {
                     $result[] = $attribute . $definition[4];
                 }
-                $result[] = $definition[1] . ' ' . trim($definition[2], '<>') . $definition[4];
+                $destination = html_entity_decode(trim($definition[2], '<>'), ENT_QUOTES | ENT_HTML5, 'UTF-8');
+                $result[] = $definition[1] . ' ' . preg_replace('/\\\\([!-\/:-@\[-`{-~])/', '$1', $destination) . $definition[4];
                 $i += $titleLine ? 1 : 0;
+                // Djot appends an indented line to the destination.
+                if ($i + 1 < $lineCount && preg_match('/^[ \t]+\S/', $lines[$i + 1]) === 1) {
+                    $result[] = '';
+                }
                 $afterReferenceDefinition = $inParagraph = true;
                 $prevLineType = 'text';
 
@@ -409,7 +416,7 @@ class MarkdownToDjot
                 && ($i + 1 >= $lineCount || preg_match('/^\s*["\'(]/', $lines[$i + 1]) !== 1);
 
             // Djot has no setext headings, so write them with `#` markers.
-            $underline = !$isLiteral && (!$inParagraph || $afterReferenceDefinition) && (!$inList || $leftList)
+            $underline = !$isLiteral && (!$inParagraph || $afterReferenceDefinition) && !$inList
                 ? $this->findSetextUnderline($lines, $i)
                 : null;
             $afterReferenceDefinition = $isReferenceDefinition;
