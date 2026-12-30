@@ -33,7 +33,14 @@ use Random\RandomException;
  */
 class HeadingReferenceExtension implements ResettableExtensionInterface, BeforeRenderExtensionInterface
 {
+    /**
+     * @var string
+     */
+    private const PLACEHOLDER = '__djot_heading_ref_';
+
     protected bool $roundTripMode = false;
+
+    private ?InlineParser $inlineParser = null;
 
     protected string $placeholderPrefix = '';
 
@@ -69,6 +76,7 @@ class HeadingReferenceExtension implements ResettableExtensionInterface, BeforeR
         $this->roundTripMode = $renderer->isRoundTripMode();
 
         $inlineParser = $converter->getParser()->getInlineParser();
+        $this->inlineParser = $inlineParser;
         $tracker = $converter->getHeadingIdTracker();
 
         $converter->on('render.heading', function (RenderEvent $event) use ($tracker): void {
@@ -117,6 +125,13 @@ class HeadingReferenceExtension implements ResettableExtensionInterface, BeforeR
                     }
                 }
                 $link->setAttribute('data-heading-ref', $target);
+                if ($this->roundTripMode) {
+                    // TabsExtension converts the link back to Djot before it is resolved.
+                    $link->setAttribute('data-djot-heading-ref', $target);
+                    if ($displayText !== $target) {
+                        $link->setAttribute('data-djot-heading-ref-display', $displayText);
+                    }
+                }
 
                 return $link;
             },
@@ -157,9 +172,9 @@ class HeadingReferenceExtension implements ResettableExtensionInterface, BeforeR
     protected function generatePlaceholderPrefix(): string
     {
         try {
-            return '__djot_heading_ref_' . bin2hex(random_bytes(8)) . '_';
+            return self::PLACEHOLDER . bin2hex(random_bytes(8)) . '_';
         } catch (RandomException) {
-            return '__djot_heading_ref_' . uniqid('', true) . '_';
+            return self::PLACEHOLDER . uniqid('', true) . '_';
         }
     }
 
@@ -172,11 +187,19 @@ class HeadingReferenceExtension implements ResettableExtensionInterface, BeforeR
      */
     protected function normalizeQuotes(string $text): string
     {
-        return str_replace(
-            ["\u{201C}", "\u{201D}", "\u{2018}", "\u{2019}"],
-            ['"', '"', "'", "'"],
-            $text,
-        );
+        $configured = $this->inlineParser?->getQuoteCharacters() ?? [];
+
+        return strtr($text, array_filter([
+            $configured['openDouble'] ?? '' => '"',
+            $configured['closeDouble'] ?? '' => '"',
+            $configured['openSingle'] ?? '' => "'",
+            $configured['closeSingle'] ?? '' => "'",
+        ], static fn (string $quote): bool => $quote !== '', ARRAY_FILTER_USE_KEY) + [
+            "\u{201C}" => '"',
+            "\u{201D}" => '"',
+            "\u{2018}" => "'",
+            "\u{2019}" => "'",
+        ]);
     }
 
     /**
@@ -253,9 +276,9 @@ class HeadingReferenceExtension implements ResettableExtensionInterface, BeforeR
                 . '"[^>]*>'
                 . $quotedDisplayText
                 . '<\/a>/u';
-            $html = (string)preg_replace(
+            $html = (string)preg_replace_callback(
                 $pattern,
-                $this->escape($fallback),
+                fn (): string => $this->escape($fallback),
                 $html,
                 1,
             );
@@ -270,12 +293,8 @@ class HeadingReferenceExtension implements ResettableExtensionInterface, BeforeR
 
     protected function rebuildPlaceholdersForDocument(Node $node): void
     {
+        // A document may be rendered again, or after another one, so its links count and not the last parse.
         $this->placeholders = [];
-
-        if ($this->placeholderPrefix === '') {
-            return;
-        }
-
         $this->collectPlaceholders($node);
     }
 
@@ -287,7 +306,8 @@ class HeadingReferenceExtension implements ResettableExtensionInterface, BeforeR
 
             if (
                 $placeholder !== null
-                && str_starts_with($placeholder, $this->placeholderPrefix)
+                && (str_starts_with($placeholder, self::PLACEHOLDER)
+                    || ($this->placeholderPrefix !== '' && str_starts_with($placeholder, $this->placeholderPrefix)))
                 && $target !== null
             ) {
                 $displayText = '';
@@ -315,6 +335,6 @@ class HeadingReferenceExtension implements ResettableExtensionInterface, BeforeR
 
     protected function stripInternalHeadingReferenceAttribute(string $attrs): string
     {
-        return (string)preg_replace('/\sdata-heading-ref="[^"]*"/u', '', $attrs);
+        return (string)preg_replace('/\sdata-(?:djot-)?heading-ref(?:-display)?="[^"]*"/u', '', $attrs);
     }
 }

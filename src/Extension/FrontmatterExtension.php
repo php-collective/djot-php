@@ -80,7 +80,7 @@ use Djot\Node\Document;
  * );
  * ```
  */
-class FrontmatterExtension implements ParsedDocumentExtensionInterface
+class FrontmatterExtension implements BeforeParseExtensionInterface, ParsedDocumentExtensionInterface
 {
     protected ?Frontmatter $frontmatter = null;
 
@@ -191,6 +191,11 @@ class FrontmatterExtension implements ParsedDocumentExtensionInterface
             // Default: no output
             $event->setHtml('');
         });
+    }
+
+    public function beforeParse(): void
+    {
+        $this->frontmatter = null;
     }
 
     public function afterParse(Document $document): void

@@ -42,6 +42,9 @@ Nothing changes in how lists nest if you use `nestedListsWithoutBlankLine`, `blo
 - `TabsExtension` keeps code, math, symbols and image alt text of a heading in the tab label.
 - `AutolinkExtension`, `WikilinksExtension` and `HeadingReferenceExtension` create no link inside the text of a link. Before, the output had an `<a>` in an `<a>`.
 - Table captions take part in everything that walks the document: heading references, citation and mention resolvers, `InlineFootnotesToParenthesesTransform`, and profiles. Elements a profile disallows are now filtered in a table caption too.
+- `CitationsExtension` numbers the citations of every document from 1. Before, a second `convert()` went on with the next number.
+- `HeadingReferenceExtension` finds headings with quotes of the locale set by `SmartQuotesExtension`, and keeps `$10` in an unresolved reference.
+- Rendering one parsed document twice gives the same output with `HeadingReferenceExtension`, `SemanticSpanExtension`, `FigureGroupExtension` and `HeadingPermalinksExtension`. Permalinks are no longer part of the document after `render()`.
 - `MentionsExtension` leaves the `@example` in `me@example.org` as text.
 
 ### Behavior changes: converters

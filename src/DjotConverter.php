@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Djot;
 
 use Closure;
+use Djot\Extension\BeforeParseExtensionInterface;
 use Djot\Extension\BeforeRenderExtensionInterface;
 use Djot\Extension\ExtensionInterface;
 use Djot\Extension\HeadingReferenceExtension;
@@ -461,6 +462,12 @@ class DjotConverter
     private function parseDocument(string $djot): Document
     {
         $this->enforceProfileMaxLength($djot);
+
+        foreach ($this->extensions as $extension) {
+            if ($extension instanceof BeforeParseExtensionInterface) {
+                $extension->beforeParse();
+            }
+        }
 
         $document = $this->parser->parse($djot);
 

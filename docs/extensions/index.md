@@ -56,8 +56,8 @@ Extensions are applied in registration order. Generally, order doesn't matter, b
 Extensions are reset per render, so reusing the same `DjotConverter` across multiple `convert()` calls will not carry per-document extension state such as collected TOC entries into the next output.
 
 Extensions that need render lifecycle hooks should implement
-`ResettableExtensionInterface` and/or `BeforeRenderExtensionInterface` rather
-than relying on undocumented `clear()` or `beforeRender()` magic methods.
+`ResettableExtensionInterface` and/or `BeforeRenderExtensionInterface`, and for
+state of one document `BeforeParseExtensionInterface`, rather than relying on undocumented `clear()` or `beforeRender()` magic methods.
 
 ## AdmonitionExtension
 

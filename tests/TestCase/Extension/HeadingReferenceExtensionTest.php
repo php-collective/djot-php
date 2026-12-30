@@ -4,9 +4,12 @@ declare(strict_types=1);
 
 namespace Djot\Test\TestCase\Extension;
 
+use Djot\Converter\HtmlToDjot;
 use Djot\DjotConverter;
 use Djot\Extension\HeadingPermalinksExtension;
 use Djot\Extension\HeadingReferenceExtension;
+use Djot\Extension\SmartQuotesExtension;
+use Djot\Extension\TabsExtension;
 use Djot\Extension\WikilinksExtension;
 use LogicException;
 use PHPUnit\Framework\TestCase;
@@ -337,5 +340,53 @@ DJOT);
             '<caption>See <a href="#Intro" class="heading-ref">Intro</a></caption>',
             $converter->convert("# Intro\n\n| A |\n^ See [[Intro]]"),
         );
+    }
+
+    public function testUnresolvedReferenceKeepsDollarAmounts(): void
+    {
+        $converter = new DjotConverter();
+        $converter->addExtension(new HeadingReferenceExtension());
+
+        $this->assertSame("<p>[[Budget $10]] [[Free|$0]]</p>\n", $converter->convert('[[Budget $10]] [[Free|$0]]'));
+    }
+
+    public function testReferenceWithLocaleQuotes(): void
+    {
+        foreach (['de' => '„Hello“', 'fr' => "«\u{A0}Hello\u{A0}»", 'sv' => '”Hello”'] as $locale => $heading) {
+            $converter = new DjotConverter();
+            $converter->addExtension(new SmartQuotesExtension($locale));
+            $converter->addExtension(new HeadingReferenceExtension());
+
+            $html = $converter->convert("# \"Hello\"\n\n[[\"Hello\"]]");
+            $this->assertStringContainsString("<h1>$heading</h1>", $html);
+            $this->assertStringContainsString('" class="heading-ref">"Hello"</a>', $html);
+        }
+    }
+
+    public function testDocumentsRenderedAgainAndOutOfOrder(): void
+    {
+        $converter = new DjotConverter();
+        $converter->addExtension(new HeadingReferenceExtension());
+
+        $first = $converter->parse("# A\n\n[[A]]");
+        $second = $converter->parse("# B\n\n[[B]]");
+        $html = $converter->render($first);
+
+        $this->assertStringContainsString('<a href="#A" class="heading-ref">A</a>', $html);
+        $this->assertStringContainsString('<a href="#B" class="heading-ref">B</a>', $converter->render($second));
+        $this->assertSame($html, $converter->render($first));
+    }
+
+    public function testRoundTripInsideTabs(): void
+    {
+        $converter = new DjotConverter();
+        $converter->getHtmlRenderer()->setRoundTripMode(true);
+        $converter->addExtension(new TabsExtension());
+        $converter->addExtension(new HeadingReferenceExtension());
+
+        $html = $converter->convert(":::: tabs\n::: tab\n### A\n\n[[Head]] and [[Head|x]]\n:::\n::::\n\n# Head");
+
+        $this->assertStringNotContainsString('__djot_heading_ref_', $html);
+        $this->assertStringContainsString("[[Head]] and [[Head|x]]\n:::", (new HtmlToDjot(trustedRoundTrip: true))->convert($html));
     }
 }

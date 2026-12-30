@@ -77,15 +77,8 @@ class SemanticSpanExtension implements ExtensionInterface
                 return;
             }
 
-            // Remove semantic attributes from node (they're processed, not rendered)
-            $node->removeAttribute('kbd');
-            $node->removeAttribute('dfn');
-            $node->removeAttribute('abbr');
-            $node->removeAttribute('samp');
-            $node->removeAttribute('var');
-
-            // Get remaining attributes for outer wrapper
-            $remainingAttrs = $node->getAttributes();
+            // Attributes for the outer wrapper; the node keeps all of them for the next render.
+            $remainingAttrs = array_diff_key($node->getAttributes(), ['kbd' => 1, 'dfn' => 1, 'abbr' => 1, 'samp' => 1, 'var' => 1]);
 
             // Get children HTML
             $content = $event->getChildrenHtml();
