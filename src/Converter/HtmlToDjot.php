@@ -218,6 +218,7 @@ class HtmlToDjot
 
     /**
      * The content of a textarea is text, but libxml before 2.14 reads tags in it as elements.
+     * A textarea without an end tag stays as it is.
      */
     protected function escapeTextareaMarkup(string $html): string
     {
@@ -229,11 +230,11 @@ class HtmlToDjot
         $attributes = '(?:[^=>]++|=\s*+(?:"[^"]*+"|\'[^\']*+\')|=)*+(?:>|\z)';
 
         return preg_replace_callback(
-            '/<!--(?:[^-]++|-(?!->))*+(?:-->|\z)'
-            . '|(<(script|style|title|xmp|textarea)(?=[\s\/>])' . $attributes . '(?<!\/>))((?:[^<]++|<(?!\/\2[\s\/>]))*+)(<\/\2|\z)'
+            '/<!--(?:[^-]++|-(?!->))*+(?:-->|\z)|<!\[CDATA\[(?:[^\]]++|\](?!\]>))*+'
+            . '|(<(script|style|title|xmp|iframe|textarea)(?=[\s\/>])(?!\/>)' . $attributes . '(?<![\s"\']\/>))((?:[^<]++|<(?!\/\2[\s\/>]))*+)(<\/\2|\z)'
             . '|<\/?[a-z]' . $attributes . '/is',
-            static fn (array $match): string => strtolower($match[2] ?? '') === 'textarea'
-                ? $match[1] . str_replace('<', '&lt;', $match[3]) . ($match[4] ?: '</textarea>')
+            static fn (array $match): string => strtolower($match[2] ?? '') === 'textarea' && $match[4] !== ''
+                ? $match[1] . str_replace('<', '&lt;', $match[3]) . $match[4]
                 : $match[0],
             $html,
         ) ?? $html;
