@@ -791,8 +791,8 @@ DJOT;
     public function testPlaceholderRestoreIsSinglePass(): void
     {
         // A restored span is never scanned again, so text shaped like a later placeholder stays literal.
-        $this->assertSame("`a\x00PROTECTED1\x00` and `b`", $this->converter->convert("`a\x00PROTECTED1\x00` and `b`"));
-        $this->assertSame("`x\x00PROTECTED2\x00` `y` `z`", $this->converter->convert("`x\x00PROTECTED2\x00` `y` `z`"));
+        $this->assertSame("`a\u{FFFD}PROTECTED1\u{FFFD}` and `b`", $this->converter->convert("`a\x00PROTECTED1\x00` and `b`"));
+        $this->assertSame("`x\u{FFFD}PROTECTED2\u{FFFD}` `y` `z`", $this->converter->convert("`x\x00PROTECTED2\x00` `y` `z`"));
     }
 
     public function testManyProtectedSpansOnOneLine(): void

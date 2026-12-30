@@ -115,11 +115,11 @@ final class MarkdownImportFidelityTest extends TestCase
         );
     }
 
-    public function testTrustedRawHtmlPlaceholderBytesInCodeStayVerbatim(): void
+    public function testTrustedRawHtmlPlaceholderBytesInCodeStayText(): void
     {
         $source = (new MarkdownToDjot(trustedRawHtml: true))->convert("<span>x</span>\n\n```\n\x00RAWHTML0\x00\n```\n");
 
-        self::assertStringContainsString("```\n\x00RAWHTML0\x00\n```", $source);
+        self::assertStringContainsString("```\n\u{FFFD}RAWHTML0\u{FFFD}\n```", $source);
     }
 
     public function testHighlightAfterCodeSpanIsNotARawCandidate(): void

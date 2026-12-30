@@ -79,4 +79,65 @@ class MarkdownEmphasisTest extends TestCase
             $converter->convert((new MarkdownToDjot())->convert('https://x.y/a_b_c')),
         );
     }
+
+    /**
+     * @return array<string, array{string, string}>
+     */
+    public static function linkProvider(): array
+    {
+        return [
+            'marker in a link text' => ['__foo [bar_](url) baz__', '<p><strong>foo <a href="url">bar_</a> baz</strong></p>'],
+            'marker in an image' => ['*a ![b*](u) c*', '<p><em>a <img alt="b*" src="u"> c</em></p>'],
+            'marker in a reference' => ["*a [b* c][r] d*\n\n[r]: /u", '<p><em>a <a href="/u">b* c</a> d</em></p>'],
+            'emphasis in and around a link' => ['_a [*b* _c_](u "t") d_', '<p><em>a <a href="u" title="t"><em>b</em> <em>c</em></a> d</em></p>'],
+            'markers on both sides of a bracket' => ['*a [b* c](u)', '<p>*a <a href="u">b* c</a></p>'],
+            'link over two lines' => ["*a [b*\nc](u) d*", "<p><em>a <a href=\"u\">b*\nc</a> d</em></p>"],
+            'brackets without a link' => ['*a [b* c]', '<p><em>a [b</em> c]</p>'],
+            'URL before a line break' => ["http://e.x/a_b_c  \nc", "<p><a href=\"http://e.x/a_b_c\">http://e.x/a_b_c</a><br>\nc</p>"],
+            'marker before a line break' => ["a_  \n._", "<p>a_<br>\n._</p>"],
+            'thematic break between markers' => ["a\n***\nb [* c](u)", "<p>a</p>\n<hr>\n<p>b <a href=\"u\">* c</a></p>"],
+        ];
+    }
+
+    #[DataProvider('linkProvider')]
+    public function testEmphasisDoesNotCrossTheEdgeOfALink(string $markdown, string $html): void
+    {
+        $this->assertSame($html . "\n", (new DjotConverter())->convert((new MarkdownToDjot())->convert($markdown)));
+    }
+
+    /**
+     * @return array<string, array{string}>
+     */
+    public static function placeholderProvider(): array
+    {
+        $cases = [];
+        foreach (['EM0', 'CODE0', 'PROTECTED0', 'REF0', 'LINK0', 'RAWHTML0'] as $name) {
+            $cases[$name] = ["hello \x00$name\x00 world"];
+            $cases[$name . ' beside markup'] = ["\x00$name\x00 *a* `b` \\* [c][] \x00$name\x00\n\n[c]: /u"];
+        }
+
+        return $cases;
+    }
+
+    #[DataProvider('placeholderProvider')]
+    public function testTextLikeAPlaceholderStaysText(string $markdown): void
+    {
+        foreach ([false, true] as $trusted) {
+            $djot = (new MarkdownToDjot($trusted))->convert($markdown);
+
+            $this->assertSame((new MarkdownToDjot($trusted))->convert(str_replace("\x00", "\u{FFFD}", $markdown)), $djot);
+            $this->assertSame(substr_count($markdown, "\x00"), substr_count($djot, "\u{FFFD}"));
+            $this->assertStringNotContainsString("\x00", $djot);
+        }
+    }
+
+    public function testNestedRunsTakeLinearTime(): void
+    {
+        $markdown = str_repeat('*a ', 32000) . str_repeat(' b*', 32000);
+        $start = hrtime(true);
+        $djot = (new MarkdownToDjot())->convert($markdown);
+
+        $this->assertLessThan(2.0, (hrtime(true) - $start) / 1e9);
+        $this->assertStringStartsWith('_a _a ', $djot);
+    }
 }
