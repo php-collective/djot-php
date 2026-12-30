@@ -80,7 +80,8 @@ if ($path === '/__sse') {
     ignore_user_abort(false);
 
     $channel = new SseChannel($statePath);
-    $last = $channel->current();
+    $since = $_GET['since'] ?? null;
+    $last = is_string($since) && ctype_digit($since) ? (int)$since : $channel->current();
 
     // 2 KiB of comment padding upfront. Some browsers (notably Chrome and
     // its forks) defer EventSource parsing until they have ~1 KiB+ of
@@ -129,9 +130,11 @@ if ($path === '/' || $path === '/index.html') {
 
         return true;
     }
+    // Read before the document: a change in between then causes a reload instead of a stale page.
+    $version = (new SseChannel($statePath))->current();
     $djot = (string)file_get_contents($target);
     $renderer = new Renderer();
-    echo $renderer->renderDocument($djot, cssPath: $cssOverride !== '' ? $cssOverride : null);
+    echo $renderer->renderDocument($djot, cssPath: $cssOverride !== '' ? $cssOverride : null, version: $version);
 
     return true;
 }

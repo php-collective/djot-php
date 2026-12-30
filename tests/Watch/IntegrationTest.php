@@ -28,7 +28,7 @@ class IntegrationTest extends TestCase
         $bin = realpath(__DIR__ . '/../../bin/djot-watch');
         self::assertNotFalse($bin);
         $cmd = sprintf(
-            '%s %s --port %d --no-open %s',
+            'exec %s %s --port %d --no-open %s',
             escapeshellarg(PHP_BINARY),
             escapeshellarg($bin),
             $port,
@@ -47,15 +47,19 @@ class IntegrationTest extends TestCase
 
         try {
             $url = "http://127.0.0.1:{$port}/";
-            self::assertTrue($this->waitForServer($url), "Server did not respond at {$url}");
+            $page = $this->waitForServer($url);
+            self::assertNotNull($page, "Server did not respond at {$url}");
+            self::assertSame(1, preg_match('/data-version="(\d+)"/', $page, $match));
 
             // Trigger a change: write different-length content and advance mtime.
             touch($target, time() + 2);
             file_put_contents($target, "# Updated content here\n");
             clearstatcache(true, $target);
+            // Longer than the poll interval: the change happens before the page connects.
+            usleep(800_000);
 
             self::assertTrue(
-                $this->waitForReload("http://127.0.0.1:{$port}/__sse", 5),
+                $this->waitForReload("http://127.0.0.1:{$port}/__sse?since={$match[1]}", 5),
                 'No SSE reload event received within 5 seconds',
             );
         } finally {
@@ -86,18 +90,18 @@ class IntegrationTest extends TestCase
         return (int)$portStr;
     }
 
-    private function waitForServer(string $url): bool
+    private function waitForServer(string $url): ?string
     {
         $ctx = stream_context_create(['http' => ['timeout' => 1, 'ignore_errors' => true]]);
         for ($i = 0; $i < 50; $i++) {
             usleep(100_000);
             $body = @file_get_contents($url, false, $ctx);
             if (is_string($body) && str_contains($body, '<h1')) {
-                return true;
+                return $body;
             }
         }
 
-        return false;
+        return null;
     }
 
     private function waitForReload(string $sseUrl, int $timeoutSeconds): bool
