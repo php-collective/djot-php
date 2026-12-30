@@ -142,6 +142,11 @@ class MarkdownRenderer implements RendererInterface
     protected bool $inLinkText = false;
 
     /**
+     * @var \WeakMap<\Djot\Node\Inline\Text, list<int>>|null
+     */
+    protected ?WeakMap $urlBreaks = null;
+
+    /**
      * Set how soft breaks are rendered
      *
      * @param \Djot\Renderer\SoftBreakMode $mode Newline (default) or Space
@@ -171,7 +176,7 @@ class MarkdownRenderer implements RendererInterface
             $this->precedingListMarker, $this->renderedListMarker, $this->endsWithCode,
             $this->codeFollowsCode, $this->listDepth, $this->inBlockQuote,
             $this->attributeTitleBytes, $this->attributeTitleBudget, $this->inGfmTableCell,
-            $this->backtickOnLine, $this->inLinkText,
+            $this->backtickOnLine, $this->inLinkText, $this->urlBreaks,
         ];
         $this->siblingBoundaries = new WeakMap();
         $this->footnoteLabels = $this->mapFootnoteLabels($document);
@@ -185,6 +190,7 @@ class MarkdownRenderer implements RendererInterface
         $this->inGfmTableCell = false;
         $this->backtickOnLine = false;
         $this->inLinkText = false;
+        $this->urlBreaks = null;
         $this->attributeTitleBytes = 0;
         // The same bound as abbreviation expansion.
         $this->attributeTitleBudget = max(self::ABBREVIATION_BUDGET_BASE, self::ABBREVIATION_BUDGET_FACTOR * $document->getSourceLength());
@@ -197,7 +203,7 @@ class MarkdownRenderer implements RendererInterface
                 $this->precedingListMarker, $this->renderedListMarker, $this->endsWithCode,
                 $this->codeFollowsCode, $this->listDepth, $this->inBlockQuote,
                 $this->attributeTitleBytes, $this->attributeTitleBudget, $this->inGfmTableCell,
-                $this->backtickOnLine, $this->inLinkText,
+                $this->backtickOnLine, $this->inLinkText, $this->urlBreaks,
             ] = $outer;
         }
 
@@ -255,7 +261,7 @@ class MarkdownRenderer implements RendererInterface
             $node instanceof LineBlock => $this->renderLineBlock($node),
             $node instanceof Footnote => $this->renderFootnote($node),
             // renderParagraph() checks the line from the marker on, as a block marker can span several nodes.
-            $node instanceof Text => ($atLineStart ? self::LINE_START : '') . $this->escapeText($node->getContent()),
+            $node instanceof Text => ($atLineStart ? self::LINE_START : '') . $this->escapeText($node->getContent(), $this->urlBreaks[$node] ?? []),
             // Keep the backslash so the literal stays literal when re-parsed as
             // Markdown: a bare `.` from `\.` would turn `1\. x` back into an
             // ordered list. EscapedText only ever holds escaped ASCII
@@ -1016,35 +1022,189 @@ class MarkdownRenderer implements RendererInterface
     }
 
     /**
-     * Whether plain link text has a bare URL and a character that is written with a backslash.
-     * Next to other markup the text stays as it is.
+     * Where to break the bare URLs in link text so GFM readers do not autolink them, by text
+     * node and byte offset; null when the text is written as it is. Pandoc autolinks a URL in
+     * link text that starts the text or follows a space, `(`, `*`, `_` or `~`, and takes its
+     * source up to a space or `<`, so a backslash or markup in that run shows.
+     * Plain text counts a backslash anywhere in it.
+     *
+     * @return \WeakMap<\Djot\Node\Inline\Text, list<int>>|null
      */
-    protected function hasEscapedUrl(Node $node): bool
+    protected function urlBreaks(Node $node): ?WeakMap
     {
-        $hasUrl = false;
-        $hasEscape = false;
+        $plain = true;
         foreach ($node->getChildren() as $child) {
-            if ($child instanceof Text) {
-                $hasUrl = $hasUrl || preg_match('~(?:https?|ftp)://|www\.~i', $child->getContent()) === 1;
-                $hasEscape = $hasEscape || strpbrk($child->getContent(), '\\`*_[]#~<') !== false;
-            } elseif ($child instanceof EscapedText) {
-                $hasEscape = true;
-            } elseif (!$child instanceof SoftBreak) {
-                return false;
+            if (!$child instanceof Text && !$child instanceof EscapedText && !$child instanceof SoftBreak) {
+                $plain = false;
+
+                break;
+            }
+        }
+        $texts = [];
+        $outline = $this->linkTextOutline($node, $texts);
+        $lower = strtolower($outline);
+        if (!str_contains($lower, 'http://') && !str_contains($lower, 'https://') && !str_contains($lower, 'ftp://') && !str_contains($lower, 'www.')) {
+            return null;
+        }
+        $starts = $this->urlStarts($outline);
+        $needed = $plain ? strpbrk($outline, '\\`*_[]#~<') !== false : $this->hasEscapedUrlRun($outline, $starts);
+        if (!$needed) {
+            return null;
+        }
+
+        /** @var \WeakMap<\Djot\Node\Inline\Text, list<int>> $breaks */
+        $breaks = new WeakMap();
+        foreach ($starts as [$offset, $length]) {
+            // Before the `:` of the scheme or the `.` after `www`.
+            $at = $offset + $length - ($outline[$offset + $length - 1] === '/' ? 3 : 1);
+            foreach ($texts as [$start, $text]) {
+                if ($at >= $start && $at < $start + strlen($text->getContent())) {
+                    $breaks[$text] = [...($breaks[$text] ?? []), $at - $start];
+
+                    break;
+                }
             }
         }
 
-        return $hasUrl && $hasEscape;
+        return $breaks;
+    }
+
+    /**
+     * Offset and length of each `http://`, `https://`, `ftp://` and `www.` not preceded by a
+     * letter or digit. A plain scan, so a long text cannot exhaust the PCRE stack.
+     *
+     * @return list<array{int, int}>
+     */
+    protected function urlStarts(string $outline): array
+    {
+        $starts = [];
+        $lower = strtolower($outline);
+        foreach (['://', 'www.'] as $needle) {
+            $at = 0;
+            while (($at = strpos($lower, $needle, $at)) !== false) {
+                $offset = $needle === '://' ? -1 : $at;
+                foreach ($needle === '://' ? ['https', 'http', 'ftp'] : [] as $scheme) {
+                    if ($at >= strlen($scheme) && substr($lower, $at - strlen($scheme), strlen($scheme)) === $scheme) {
+                        $offset = $at - strlen($scheme);
+
+                        break;
+                    }
+                }
+                if ($offset >= 0 && ($offset === 0 || !ctype_alnum($outline[$offset - 1]))) {
+                    $starts[$offset] = [$offset, $at + strlen($needle) - $offset];
+                }
+                $at += strlen($needle);
+            }
+        }
+        ksort($starts);
+
+        return array_values($starts);
+    }
+
+    /**
+     * Whether a URL pandoc autolinks in an outline of link text with markup runs into an
+     * escape or into markup.
+     *
+     * @param string $outline
+     * @param list<array{int, int}> $starts
+     */
+    protected function hasEscapedUrlRun(string $outline, array $starts): bool
+    {
+        foreach ($starts as [$offset, $length]) {
+            if (!$this->startsAutolink($outline, $offset)) {
+                continue;
+            }
+            $from = $offset + $length;
+            $run = substr($outline, $from, strcspn($outline, " \t\n\r\f\v\x01<", $from));
+            $end = $from + strlen($run);
+            // A `<` that escapeText() writes as `\<` stays in the run.
+            $next = $outline[$end + 1] ?? ' ';
+            if (($outline[$end] ?? '') === '<' && (ctype_alpha($next) || str_contains('/!?', $next))) {
+                return true;
+            }
+            if (strpbrk($run, "\x00\\`*_[]#~") !== false) {
+                return true;
+            }
+            // Closing `*` or `~~` and punctuation at the end of a run are not part of it.
+            $close = strpos($run, "\x02");
+            if ($close !== false && strspn($run, "\x02.,:;?!'\"", $close) !== strlen($run) - $close) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * Whether pandoc starts an autolink at this offset of a link-text outline.
+     */
+    protected function startsAutolink(string $outline, int $offset): bool
+    {
+        if ($offset === 0 || strpbrk($outline[$offset - 1], " \t\n\r\f\v(*_~\x02") !== false) {
+            return true;
+        }
+        // A Unicode space or the placeholder of an escaped space, which is written as U+00A0.
+        foreach ([2, 3] as $length) {
+            $before = substr($outline, max(0, $offset - $length), min($offset, $length));
+            if ($before === StringUtil::NBSP_PLACEHOLDER || preg_match('/^\p{Z}$/u', $before) === 1) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * Link text as the characters it is written with: a backslash for an escape, \x01 for a node
+     * written as an HTML tag, \x02 for emphasis, strong and delete, and \x00 for other markup.
+     * Nodes that write nothing are left out.
+     *
+     * @param \Djot\Node\Node $node
+     * @param list<array{int, \Djot\Node\Inline\Text}> $texts Offset of each text node, filled in
+     * @param string $outline
+     */
+    protected function linkTextOutline(Node $node, array &$texts, string $outline = ''): string
+    {
+        foreach ($node->getChildren() as $child) {
+            if ($child instanceof Text) {
+                $texts[] = [strlen($outline), $child];
+                $outline .= $child->getContent();
+            } elseif ($child instanceof EscapedText) {
+                $outline .= '\\' . $child->getContent();
+            } elseif ($child instanceof SoftBreak || $child instanceof HardBreak) {
+                $outline .= "\n";
+            } elseif ($child instanceof Span) {
+                $outline = $this->linkTextOutline($child, $texts, $outline);
+            } elseif ($child instanceof RawInline) {
+                $content = $this->renderRawInline($child);
+                $outline .= $content === '' ? '' : (str_starts_with($content, '<') ? "\x01" : "\x00");
+            } else {
+                $marker = match (true) {
+                    $child instanceof Highlight, $child instanceof Superscript, $child instanceof Subscript,
+                    $child instanceof Insert, $child instanceof Abbreviation => "\x01",
+                    $child instanceof Emphasis, $child instanceof Strong, $child instanceof Delete => "\x02",
+                    default => "\x00",
+                };
+                $inner = $this->linkTextOutline($child, $texts, $outline . $marker);
+                // An empty emphasis, strong or delete writes nothing.
+                $outline = $marker === "\x02" && $inner === $outline . $marker ? $outline : $inner . $marker;
+            }
+        }
+
+        return $outline;
     }
 
     protected function renderLink(Link $node): string
     {
         $outerLinkText = $this->inLinkText;
-        $this->inLinkText = $this->hasEscapedUrl($node);
+        $outerBreaks = $this->urlBreaks;
+        $this->urlBreaks = $this->urlBreaks($node);
+        $this->inLinkText = $this->urlBreaks !== null;
         try {
             $text = $this->escapeCaret($this->renderChildren($node));
         } finally {
             $this->inLinkText = $outerLinkText;
+            $this->urlBreaks = $outerBreaks;
         }
         $url = UrlSafety::sanitize($node->getDestination() ?? '');
 
@@ -1277,16 +1437,24 @@ class MarkdownRenderer implements RendererInterface
         return '<abbr title="' . $title . '">' . $text . '</abbr>';
     }
 
-    protected function escapeText(string $text): string
+    /**
+     * @param string $text
+     * @param list<int> $urlBreaks Offsets before which a backslash keeps a URL from being autolinked
+     */
+    protected function escapeText(string $text, array $urlBreaks = []): string
     {
         // Escape special Markdown characters in text
         // But be careful not to over-escape
-        $escaped = preg_replace('/([\\\\`*_\[\]#~])/', '\\\\$1', $text) ?? $text;
+        $escaped = '';
+        $from = 0;
+        foreach ([...$urlBreaks, strlen($text)] as $i => $at) {
+            $segment = substr($text, $from, $at - $from);
+            $escaped .= ($i === 0 ? '' : '\\') . (preg_replace('/([\\\\`*_\[\]#~])/', '\\\\$1', $segment) ?? $segment);
+            $from = $at;
+        }
 
         if ($this->inLinkText) {
-            // GFM readers autolink a bare URL in link text from its source, backslashes included.
-            // Without the autolink they decode a character reference in it.
-            $escaped = preg_replace('~(?<![A-Za-z0-9])(?:(?:https?|ftp)(?=://)|www(?=\.))~i', '$0\\\\', $escaped) ?? $escaped;
+            // Without the autolink, GFM readers decode a character reference in link text.
             $escaped = preg_replace('/&(?=#?[A-Za-z0-9]+;)/', '\\\\&', $escaped) ?? $escaped;
         }
 

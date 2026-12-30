@@ -15,6 +15,13 @@ use Djot\Util\StringUtil;
 class AttributeParser
 {
     /**
+     * Characters of keys, classes and bare values (ASCII only, as in djot.js).
+     *
+     * @var string
+     */
+    private const KEY_CHARS = 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_:-';
+
+    /**
      * Find a closing attribute brace outside quoted values and escapes.
      */
     public static function findEnd(string $text, int $start = 0): ?int
@@ -150,15 +157,17 @@ class AttributeParser
      * as literal text.
      *
      * @param string $attrStr The attribute string (contents inside {})
+     * @param bool $anyShorthandName Accept any `.class` / `#id` name parse() takes, such as `#café`
      */
-    public static function isValid(string $attrStr): bool
+    public static function isValid(string $attrStr, bool $anyShorthandName = false): bool
     {
         $stripped = self::removeComments($attrStr);
 
         $name = '[a-zA-Z0-9_:-]+';
+        $shorthand = $anyShorthandName ? '[^\s.#=}]+' : $name;
         $token = '(?:'
-            . '\.' . $name
-            . '|#' . $name
+            . '\.' . $shorthand
+            . '|#' . $shorthand
             . '|' . $name . '="[^"\\\\]*+(?:\\\\.[^"\\\\]*+)*+"'
             . '|' . $name . "='[^'\\\\]*+(?:\\\\.[^'\\\\]*+)*+'"
             . '|' . $name . '=' . $name
@@ -452,5 +461,122 @@ class AttributeParser
         }
 
         return $result;
+    }
+
+    /**
+     * Whether a line opens an attribute block that runs past its end, as djot.js reads it:
+     * `{` then a valid start of attributes, still open (or inside a quoted value or comment)
+     * at the line end. Such a line starts a block, so it never continues a paragraph lazily.
+     */
+    public static function opensUnclosedBlock(string $line): bool
+    {
+        // A `{%` line is a block comment here, which ends on its own terms (see tryParseComment()).
+        if (($line[0] ?? '') !== '{' || ($line[1] ?? '') === '%') {
+            return false;
+        }
+        $state = 'scan';
+
+        return self::scanLine($line, 1, $state) === null;
+    }
+
+    /**
+     * Feed one line to djot.js's attribute state machine, the line end included.
+     *
+     * @param string $line
+     * @param int $from
+     * @param string $state Updated in place; 'done' or 'fail' once it stops.
+     *
+     * @return int|null Where it stopped, or null if the attributes run on past the line.
+     */
+    private static function scanLine(string $line, int $from, string &$state): ?int
+    {
+        $length = strlen($line);
+        for ($i = $from; $i <= $length; $i++) {
+            // The line end reads as a newline.
+            $char = $line[$i] ?? "\n";
+            $keyChar = str_contains(self::KEY_CHARS, $char);
+            switch ($state) {
+                case 'scan':
+                    $state = match (true) {
+                        $char === ' ' || $char === "\t" || $char === "\r" || $char === "\n" => 'scan',
+                        $char === '}' => 'done',
+                        $char === '%' => 'comment',
+                        $char === '#' => 'id',
+                        $char === '.' => 'class',
+                        $keyChar => 'key',
+                        default => 'fail',
+                    };
+
+                    break;
+                case 'comment':
+                    $state = $char === '%' ? 'scan' : ($char === '}' ? 'done' : 'comment');
+
+                    break;
+                case 'id':
+                case 'class':
+                case 'bare':
+                    $space = self::whitespaceLength($line, $i);
+                    if ($space > 0) {
+                        $state = 'scan';
+                        $i += $space - 1;
+                    } elseif ($char === '}') {
+                        $state = 'done';
+                    } elseif ($state === 'id') {
+                        $state = str_contains('][~!@#$%^&*(){}`,.<>\\|=+/?', $char) ? 'fail' : 'id';
+                    } elseif (!$keyChar) {
+                        $state = 'fail';
+                    }
+
+                    break;
+                case 'key':
+                    $state = $char === '=' ? 'value' : ($keyChar ? 'key' : 'fail');
+
+                    break;
+                case 'value':
+                    $state = $char === '"' ? 'quoted' : ($keyChar ? 'bare' : 'fail');
+
+                    break;
+                case 'quoted':
+                    if ($char === '\\') {
+                        $i++;
+                    } elseif ($char === '"') {
+                        $state = 'scan';
+                    }
+
+                    break;
+            }
+            if ($state === 'fail' || $state === 'done') {
+                return $i;
+            }
+        }
+
+        return null;
+    }
+
+    /**
+     * Byte length of the JavaScript `\s` character at $pos, or 0 if there is none.
+     */
+    private static function whitespaceLength(string $text, int $pos): int
+    {
+        $byte = $text[$pos] ?? "\n";
+        if (str_contains(" \t\n\v\f\r", $byte)) {
+            return 1;
+        }
+        if (ord($byte) < 0xC2) {
+            return 0;
+        }
+        $two = substr($text, $pos, 2);
+        if ($two === "\u{00A0}") {
+            return 2;
+        }
+        $three = substr($text, $pos, 3);
+        if (
+            in_array($three, ["\u{1680}", "\u{2028}", "\u{2029}", "\u{202F}", "\u{205F}", "\u{3000}", "\u{FEFF}"], true)
+            || ($three >= "\u{2000}" && $three <= "\u{200A}")
+        ) {
+            return 3;
+        }
+
+        return 0;
     }
 }

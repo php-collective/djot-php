@@ -530,6 +530,22 @@ class DefinitionBodyIndentTest extends TestCase
                 ": t\n\n  %%%\n  {.a}\n",
                 "<dl>\n<dt>t</dt>\n<dd>\n</dd>\n</dl>\n",
             ],
+            'partly valid brace line on the last line stays text' => [
+                ": t\n\n  intro\n  {a + b}\n",
+                "<dl>\n<dt>t</dt>\n<dd>\n<p>intro\n{a + b}</p>\n</dd>\n</dl>\n",
+            ],
+            'partly valid brace line after a nested term stays text' => [
+                ": outer\n\n  : inner\n  {a + b}\n",
+                "<dl>\n<dt>outer</dt>\n<dd>\n<dl>\n<dt>inner\n{a + b}</dt>\n<dd>\n</dd>\n</dl>\n</dd>\n</dl>\n",
+            ],
+            'valid brace line after a nested term' => [
+                ": outer\n\n  : inner\n  {#x}\n",
+                "<dl>\n<dt>outer</dt>\n<dd id=\"x\">\n<dl>\n<dt>inner</dt>\n<dd>\n</dd>\n</dl>\n</dd>\n</dl>\n",
+            ],
+            'brace line with a non-attribute token stays text' => [
+                ": t\n\n  intro\n  {.x y.z}\n",
+                "<dl>\n<dt>t</dt>\n<dd>\n<p>intro\n{.x y.z}</p>\n</dd>\n</dl>\n",
+            ],
         ];
     }
 

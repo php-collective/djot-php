@@ -1160,6 +1160,9 @@ class BlockParser
             if (preg_match('/^(.*)\}\s*$/', $nextLine, $closeMatch)) {
                 $attrContent .= ' ' . $closeMatch[1];
                 $attrStr = trim($attrContent);
+                if ($attrStr === '') {
+                    return $i - $start + 1;
+                }
 
                 // Exclude _ * = + - ~ ^ which are braced inline markers (not block attributes)
                 // Exclude % which starts comments (handled by tryParseComment)
@@ -1759,7 +1762,7 @@ class BlockParser
             } elseif (preg_match('/^[ ]*#{1,6}(?:[ \t]|$)/', $nextLine)) {
                 // Different level heading marker (or empty heading) starts a new heading
                 break;
-            } elseif (!$this->startsHeadingBlock($nextLine)) {
+            } elseif (!$this->startsHeadingBlock($nextLine) && !$this->opensClosedComment($lines, $i)) {
                 // "Lazy" continuation - plain text continues the heading, without its indent
                 if ($content !== '') {
                     $content .= "\n";
@@ -1786,6 +1789,32 @@ class BlockParser
     }
 
     /**
+     * Whether a `{%` line opens a comment whose first `}`, on a later indented line, is a `%}`.
+     *
+     * @param array<string> $lines
+     * @param int $start
+     */
+    private function opensClosedComment(array $lines, int $start): bool
+    {
+        $line = ltrim($lines[$start], " \t");
+        if (!str_starts_with($line, '{%') || str_contains($line, '}')) {
+            return false;
+        }
+        for ($i = $start + 1, $count = count($lines); $i < $count; $i++) {
+            if (preg_match('/^[ \t]+\S/', $lines[$i]) !== 1) {
+                return false;
+            }
+            // The first `}` ends the comment, so it must be the one in `%}`.
+            $brace = strpos($lines[$i], '}');
+            if ($brace !== false) {
+                return $lines[$i][$brace - 1] === '%';
+            }
+        }
+
+        return false;
+    }
+
+    /**
      * Headings allow block openers to interrupt unmarked continuation lines.
      */
     protected function startsHeadingBlock(string $line): bool
@@ -1802,6 +1831,9 @@ class BlockParser
             || $this->tableParser->isTableRow($line)
             || preg_match('/^(?:>(?:[ \t]|$)|:(?: |$))/', $line)
         ) {
+            return true;
+        }
+        if (AttributeParser::opensUnclosedBlock($line)) {
             return true;
         }
         $attributeEnd = $line[0] === '{' ? AttributeParser::findEnd($line) : null;
@@ -1925,7 +1957,7 @@ class BlockParser
                 $i++;
             } elseif (
                 $this->blockQuoteParagraphOpen($innerLines, $trackedLines, $lazyState, $nestedState, $containers)
-                && !$this->opensBlock($currentLine)
+                && !$this->endsLazyContinuation($currentLine)
             ) {
                 // Lazy continuation only extends an OPEN paragraph (djot rule), and
                 // only with a line that opens no block of its own. A non-">" line
@@ -2045,7 +2077,7 @@ class BlockParser
                     return true;
                 }
                 // A lazy line continues the open paragraph and leaves the quotes open.
-                if (!$verbatim && $state['paragraphOpen'] && !$this->opensBlock(substr($line, $written))) {
+                if (!$verbatim && $state['paragraphOpen'] && !$this->endsLazyContinuation(substr($line, $written))) {
                     return true;
                 }
             } elseif ($container['type'] !== 'item' || $pos === $length || $pos > $container['indent']) {
@@ -2186,6 +2218,17 @@ class BlockParser
             || $this->leavesNoParagraph($trimmed)
             || $this->listParser->parseListItemMarker($trimmed) !== null
             || $this->startsNewBlock($line);
+    }
+
+    /**
+     * Whether a line a container no longer holds ends it instead of continuing its paragraph.
+     *
+     * An unclosed attribute line ends it too; that stays out of opensBlock(), whose other
+     * callers also decide paragraph and code-span tracking.
+     */
+    private function endsLazyContinuation(string $line): bool
+    {
+        return $this->opensBlock($line) || AttributeParser::opensUnclosedBlock(ltrim($line, " \t"));
     }
 
     private function isQuotePrefixAt(string $line, int $pos): bool
@@ -2915,7 +2958,7 @@ class BlockParser
                 $nextIndent = IndentationHelper::getLeadingSpaces($nextLine);
                 $nextTrimmed = ltrim($nextLine);
                 // An unindented line is lazy text only when it opens no block.
-                if ($nextIndent <= $baseIndent && (!$itemState['paragraphOpen'] || $this->opensBlock($nextLine))) {
+                if ($nextIndent <= $baseIndent && (!$itemState['paragraphOpen'] || $this->endsLazyContinuation($nextLine))) {
                     break;
                 }
 
@@ -3645,6 +3688,16 @@ class BlockParser
     }
 
     /**
+     * The attribute text of a line that holds only a valid attribute block for a term, or null.
+     */
+    private function termAttributeLine(string $line): ?string
+    {
+        return preg_match('/^\{([^{}]+)\}\s*$/', $line, $match) === 1 && AttributeParser::isValid($match[1], true)
+            ? $match[1]
+            : null;
+    }
+
+    /**
      * Parse djot-style definition list (: term with indented definition)
      *
      * @param \Djot\Node\Node $parent
@@ -3750,7 +3803,10 @@ class BlockParser
                     }
                     if (
                         !in_array($nextLine[0], [' ', "\t"], true)
-                        && ($nextLine[0] === '{' || $this->isBlockElementStart($nextLine) || $this->opensBlock($nextLine))
+                        && (
+                            ($nextLine[0] === '{' && ($this->termAttributeLine($nextLine) !== null || preg_match('/^\{[^{}]+\}\s*$/', $nextLine) !== 1))
+                            || $this->isBlockElementStart($nextLine) || $this->opensBlock($nextLine)
+                        )
                     ) {
                         break;
                     }
@@ -3767,11 +3823,9 @@ class BlockParser
                 if ($i < $count) {
                     $potentialAttrLine = $lines[$i];
                     // A line the enclosing description takes as its attributes is no term attribute.
-                    if (
-                        preg_match('/^\{([^{}]+)\}\s*$/', $potentialAttrLine, $attrMatch)
-                        && !$this->isDefinitionAttributeLine($lines, $i)
-                    ) {
-                        $termAttributes = AttributeParser::parse($attrMatch[1]);
+                    $termAttributeText = $this->termAttributeLine($potentialAttrLine);
+                    if ($termAttributeText !== null && !$this->isDefinitionAttributeLine($lines, $i)) {
+                        $termAttributes = AttributeParser::parse($termAttributeText);
                         $i++;
                     }
                 }
@@ -3949,6 +4003,7 @@ class BlockParser
                     // Braced inline markup (`{+added+}`, `{"quoted"}`) and braces that parse to no attribute are text.
                     $lineAttributes = $blockCount > 0 && preg_match('/^\{([^{}]+)\}\s*$/', $block[$blockCount - 1], $attrMatch)
                         && preg_match('/^([-+=^~*_"\'])(?s:.*)\1$/', $attrMatch[1]) !== 1
+                        && AttributeParser::isValid($attrMatch[1], true)
                         ? AttributeParser::parse($attrMatch[1])
                         : [];
                     // The body parse decides whether the line stays a standalone attribute line.
