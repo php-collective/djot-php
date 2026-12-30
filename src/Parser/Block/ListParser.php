@@ -83,6 +83,27 @@ class ListParser
     }
 
     /**
+     * How far past the marker's column the lines below an item have to be indented to be its content.
+     *
+     * A task box and attributes on the marker are not part of the marker's width.
+     *
+     * @param string $type The marker's list type.
+     * @param string $line The item's line, starting at the marker.
+     * @param string $content The part of $line after the marker.
+     * @param string $attrs The marker's attributes, without the braces.
+     */
+    public function contentWidth(string $type, string $line, string $content, string $attrs = ''): int
+    {
+        if ($type !== ListBlock::TYPE_ORDERED) {
+            return 2;
+        }
+        // Examples: "1. " = 3, "10. " = 4, "(1) " = 4, "(10) " = 5
+        $width = strlen($line) - strlen($content);
+
+        return $attrs === '' ? $width : $width - strlen('{' . $attrs . '}');
+    }
+
+    /**
      * @param string $line The line to parse
      *
      * @return array{type: string, marker: string, content: string, start?: int, checked?: bool, taskMarker?: string, style?: string, marker_indent?: int, ambiguous?: bool, alpha_start?: int, alpha_style?: string, attrs?: string}|null

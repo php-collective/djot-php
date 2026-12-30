@@ -486,11 +486,11 @@ class AttributeParser
      *
      * @param string $line
      * @param int $from
-     * @param string $state Updated in place; 'done' or 'fail' once it stops.
+     * @param string $state 'scan' at first, updated in place; 'done' or 'fail' once it stops.
      *
      * @return int|null Where it stopped, or null if the attributes run on past the line.
      */
-    private static function scanLine(string $line, int $from, string &$state): ?int
+    public static function scanLine(string $line, int $from, string &$state): ?int
     {
         $length = strlen($line);
         for ($i = $from; $i <= $length; $i++) {
