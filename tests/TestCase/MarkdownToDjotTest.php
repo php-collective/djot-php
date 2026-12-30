@@ -1434,6 +1434,10 @@ DJOT;
                 "[x][a&b]\n\n[a&b]: /u\n\"t\"\n",
             ],
             'unbalanced parenthesis is no reference destination' => ["[r]: /path) \"Tip\"\n", "[r]: /path) \"Tip\"\n"],
+            'definition after a rejected one stays paragraph text' => [
+                "[r]: /foo) \"Tip\"\n[other]: /valid \"Title\"\n",
+                "[r]: /foo) \"Tip\"\n[other]: /valid \"Title\"\n",
+            ],
             'escaped angle bracket ends a bare destination' => ["[r]: /url\\> \"Tip\"\n", "{title=\"Tip\"}\n[r]: /url>\n"],
             'numeric references in a reference title' => ["[r]: /u \"&#X41; &#x0000041;\"\n", "{title=\"A &#x0000041;\"}\n[r]: /u\n"],
             'indented list marker at the root is code' => ["    - example\n    *literal*\n", "```\n- example\n*literal*\n```\n"],
@@ -1470,6 +1474,13 @@ DJOT;
         $title = str_repeat('a', 10000);
 
         $this->assertSame("{title=\"$title\"}\n[r]: /u\n", $this->converter->convert("[r]: /u \"$title\"\n"));
+    }
+
+    public function testLongTitledReferenceDestinationIsConverted(): void
+    {
+        $destination = 'data:image/png;base64,' . str_repeat('QUJD', 1000000);
+
+        $this->assertSame("{title=\"t\"}\n[r]: $destination\n", $this->converter->convert("[r]: $destination \"t\"\n"));
     }
 
     public function testReferenceTitleReachesTheLink(): void

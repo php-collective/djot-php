@@ -390,14 +390,15 @@ class MarkdownToDjot
                     '/^( {0,3}\[(?!\^)[^\]]+\]:)[ \t]*(<[^<>\s]*>|[^\s<]\S*)(?:[ \t]+("(?:\\\\.|[^"\\\\]++)*+"|\'(?:\\\\.|[^\'\\\\]++)*+\'|\((?:\\\\.|[^()\\\\]++)*+\)))?[ \t]*(\r?)$/',
                     $line,
                     $definition,
-                ) === 1;
+                ) === 1
+                && $this->balancedDestination($definition[2]);
             // Djot takes a reference title from an attribute block, not from the definition.
             $definedTitle = $isReferenceDefinition ? $definition[3] : '';
             $titleLine = $isReferenceDefinition && $definedTitle === '' && $i + 1 < $lineCount
                 && preg_match('/^[ \t]*("(?:\\\\.|[^"\\\\]++)*+"|\'(?:\\\\.|[^\'\\\\]++)*+\'|\((?:\\\\.|[^()\\\\]++)*+\))[ \t]*\r?$/', $lines[$i + 1], $nextTitle) === 1;
             $title = $titleLine ? $nextTitle[1] : $definedTitle;
             // Labels with escapes or references are left to the inline conversion, like their uses.
-            if ($isReferenceDefinition && $title !== '' && !$inList && strpbrk($definition[1], '&\\') === false && $this->balancedDestination($definition[2])) {
+            if ($isReferenceDefinition && $title !== '' && !$inList && strpbrk($definition[1], '&\\') === false) {
                 if (!$afterReferenceDefinition && $result !== [] && trim($result[count($result) - 1]) !== '') {
                     $result[] = '';
                 }
@@ -968,9 +969,9 @@ class MarkdownToDjot
             return true;
         }
         $depth = 0;
-        $plain = (string)preg_replace('/\\\\./', '', $destination);
-        foreach (str_split($plain) as $char) {
-            $depth += $char === '(' ? 1 : ($char === ')' ? -1 : 0);
+        $parentheses = (string)preg_replace('/\\\\.|[^()]++/', '', $destination);
+        for ($at = 0, $length = strlen($parentheses); $at < $length; $at++) {
+            $depth += $parentheses[$at] === '(' ? 1 : -1;
             if ($depth < 0) {
                 return false;
             }
