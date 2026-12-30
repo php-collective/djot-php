@@ -53,6 +53,7 @@ use Djot\Node\Node;
 use Djot\Renderer\Utility\AbbreviationBudgetTrait;
 use Djot\Renderer\Utility\EventDispatcherTrait;
 use Djot\SafeMode;
+use Djot\Util\HeadingReferenceMarkers;
 use Djot\Util\StringUtil;
 use Djot\Util\UrlSafety;
 
@@ -124,6 +125,8 @@ class HtmlRenderer implements RendererInterface
         'data-citation-id',
         'data-citation-keys',
     ];
+
+    private ?Closure $headingReferenceResolver = null;
 
     public function __construct(protected bool $xhtml = false)
     {
@@ -338,6 +341,17 @@ class HtmlRenderer implements RendererInterface
         return $number;
     }
 
+    /**
+     * @internal For HeadingReferenceExtension.
+     *
+     * @param \Closure(\Djot\Node\Document): (\Closure(\Djot\Node\Inline\HeadingReference): ?string) $resolver
+     *     Called when a render starts. What it returns gives the heading id of a reference when the render ends.
+     */
+    public function setHeadingReferenceResolver(Closure $resolver): void
+    {
+        $this->headingReferenceResolver = $resolver;
+    }
+
     public function render(Document $document): string
     {
         return $this->withRenderContext(
@@ -345,6 +359,10 @@ class HtmlRenderer implements RendererInterface
             function () use ($document): string {
                 $this->sharedRenderContext->reset();
                 $this->resetAbbreviationBudget($document->getSourceLength());
+                $references = $this->headingReferenceResolver === null
+                    ? null
+                    : new HeadingReferenceMarkers(($this->headingReferenceResolver)($document));
+                $this->sharedRenderContext->headingReferences = $references;
 
                 $html = $this->renderDocumentWithSections($document);
 
@@ -355,7 +373,7 @@ class HtmlRenderer implements RendererInterface
                     $html .= $this->renderFootnotesSection();
                 }
 
-                return $html;
+                return $references === null ? $html : $references->replace($html);
             },
         );
     }
@@ -573,6 +591,18 @@ class HtmlRenderer implements RendererInterface
 
     protected function renderNode(Node $node): string
     {
+        $references = $node instanceof HeadingReference ? $this->getRenderContext()->headingReferences : null;
+        if ($node instanceof HeadingReference && $references !== null) {
+            $url = $references->add($node);
+
+            return "<$url>" . $this->renderNodeWithEvents($node->withDestination($url)) . "</$url>";
+        }
+
+        return $this->renderNodeWithEvents($node);
+    }
+
+    private function renderNodeWithEvents(Node $node): string
+    {
         // Only dispatch events if listeners are registered (avoid object allocation)
         if ($this->hasAnyListeners()) {
             $eventName = 'render.' . $node->getType();
@@ -589,9 +619,7 @@ class HtmlRenderer implements RendererInterface
 
             // If listener provided custom HTML, use it
             if ($event->isDefaultPrevented()) {
-                $html = $event->getHtml() ?? '';
-
-                return $node instanceof HeadingReference ? $node->mark($html) : $html;
+                return $event->getHtml() ?? '';
             }
         }
 
@@ -1045,14 +1073,18 @@ class HtmlRenderer implements RendererInterface
 
     private function renderHeadingReference(HeadingReference $node): string
     {
-        $link = $node;
-        if ($this->roundTripMode) {
-            $link = clone $node;
-            $link->setAttribute('data-djot-heading-ref', $node->getTarget());
-            $link->setAttribute('data-djot-heading-ref-display', $node->getDisplayText());
+        if ($node->getChildren() === []) {
+            // A filter took the label. The importer would invent one from the URL.
+            return '';
+        }
+        $label = $node->getLabel();
+        if ($this->roundTripMode && $label !== '') {
+            $node = $node->withDestination((string)$node->getDestination());
+            $node->setAttribute('data-djot-heading-ref', $node->getTarget());
+            $node->setAttribute('data-djot-heading-ref-display', $label);
         }
 
-        return $node->mark($this->renderLink($link));
+        return $this->renderLink($node);
     }
 
     protected function renderImage(Image $node): string

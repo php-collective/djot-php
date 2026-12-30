@@ -8,7 +8,6 @@ use Djot\Node\Block\Div;
 use Djot\Node\Block\Heading;
 use Djot\Node\Document;
 use Djot\Node\Inline\Abbreviation;
-use Djot\Node\Inline\HeadingReference;
 use Djot\Node\Inline\Image;
 use Djot\Node\Inline\Link;
 use Djot\Node\Inline\Text;
@@ -82,9 +81,7 @@ final class DivSource
                 $node->removeAttribute((string)$name);
             }
         }
-        if ($node instanceof HeadingReference) {
-            $node->setPlaceholder(null);
-        } elseif ($node instanceof Link) {
+        if ($node instanceof Link) {
             $node->setReferenceLabel(null);
             if ($node->getDestination() !== null) {
                 $node->setDestination(self::allowedUrl($node->getDestination(), $safeMode));

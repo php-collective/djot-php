@@ -11,13 +11,19 @@ use Djot\Event\RenderEvent;
 use Djot\Extension\CodeGroupExtension;
 use Djot\Extension\HeadingPermalinksExtension;
 use Djot\Extension\HeadingReferenceExtension;
+use Djot\Extension\InlineFootnotesExtension;
 use Djot\Extension\SmartQuotesExtension;
 use Djot\Extension\TabsExtension;
 use Djot\Extension\WikilinksExtension;
+use Djot\Node\Inline\Link;
+use Djot\Profile;
+use Djot\Renderer\AnsiRenderer;
 use Djot\Renderer\MarkdownRenderer;
+use Djot\Renderer\PlainTextRenderer;
 use LogicException;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
+use RuntimeException;
 
 class HeadingReferenceExtensionTest extends TestCase
 {
@@ -535,5 +541,116 @@ DJOT);
             '[[a "b"_*]]',
             (new HtmlToDjot(trustedRoundTrip: true))->convert($converter->convert("# a \"b\"_*\n\n[[a \"b\"_*]]")),
         );
+    }
+
+    public function testLabelComesFromTheCurrentChildren(): void
+    {
+        $profile = Profile::full()->setMaxNesting(1)->onDisallowed(Profile::ACTION_STRIP);
+        foreach (['[[Missing|removed]]', '[[removed]]', "# T\n\n[[T|removed]]"] as $djot) {
+            $converter = new DjotConverter(profile: $profile);
+            $converter->getHtmlRenderer()->setRoundTripMode(true);
+            $converter->addExtension(new HeadingReferenceExtension());
+
+            $this->assertStringNotContainsString('removed', $converter->convert($djot));
+        }
+
+        $converter = new DjotConverter();
+        $converter->getHtmlRenderer()->setRoundTripMode(true);
+        $converter->addExtension(new HeadingReferenceExtension());
+        $document = $converter->parse("# T\n\n[[T|old]] [[No|old]]");
+        foreach ($document->getChildren()[1]->getChildren() as $node) {
+            if ($node instanceof Link) {
+                $node->getChildren()[0]->setContent('new');
+            }
+        }
+        $html = $converter->render($document);
+
+        $this->assertStringContainsString('>new</a> [[No|new]]', $html);
+        $this->assertStringNotContainsString('old', $html);
+        $this->assertStringContainsString('[[T|new]]', (new HtmlToDjot(trustedRoundTrip: true))->convert($html));
+    }
+
+    public function testReferenceInInlineFootnoteRoundTrip(): void
+    {
+        $converter = new DjotConverter();
+        $converter->getHtmlRenderer()->setRoundTripMode(true);
+        $converter->addExtension(new InlineFootnotesExtension());
+        $converter->addExtension(new HeadingReferenceExtension());
+
+        $html = $converter->convert("# T\n\nx[see [[T]] y[^1]]{.fn}\n\n[^1]: note");
+
+        $this->assertStringNotContainsString('__djot', $html);
+        $this->assertStringContainsString('see <a href="#T" class="heading-ref"', $html);
+        $this->assertSame(1, substr_count($html, 'role="doc-backlink">↩︎</a></p>' . "\n</li>\n</ol>"));
+        $this->assertStringNotContainsString('fnref2-2', $html);
+        $this->assertStringContainsString('x[see [[T]] y[^1]]{.fn}', (new HtmlToDjot(trustedRoundTrip: true))->convert($html));
+    }
+
+    public function testListenerCanPutTheHtmlIntoAnAttribute(): void
+    {
+        $converter = new DjotConverter();
+        $converter->addExtension(new HeadingReferenceExtension());
+        $converter->on('render.strong', static fn (RenderEvent $event) => $event->setHtml(
+            '<b data-html="' . htmlspecialchars($event->getChildrenHtml()) . '" title="' . strip_tags($event->getChildrenHtml()) . '">x</b>',
+        ));
+
+        $this->assertStringContainsString(
+            '<b data-html="&lt;a href=&quot;#T&quot; class=&quot;heading-ref&quot;&gt;T&lt;/a&gt; [[No]]" title="T No">x</b>',
+            $converter->convert("# T\n\n*[[T]] [[No]]*"),
+        );
+    }
+
+    public function testHeadingTextIsNoUrlInTheRoundTrip(): void
+    {
+        $converter = new DjotConverter();
+        $converter->getHtmlRenderer()->setRoundTripMode(true);
+        $converter->addExtension(new HeadingReferenceExtension());
+        $djot = "# Data: Types\n\n[[Data: Types]] [[Data: Types|File: x]]";
+
+        $this->assertStringContainsString(
+            '[[Data: Types]] [[Data: Types|File: x]]',
+            (new HtmlToDjot(trustedRoundTrip: true))->convert($converter->convert($djot)),
+        );
+    }
+
+    public function testRendererOfAnotherTypeSeesNoState(): void
+    {
+        $parser = new DjotConverter();
+        $parser->addExtension(new HeadingReferenceExtension());
+        $document = $parser->parse("# T\n\n[[T]]");
+
+        foreach ([new MarkdownRenderer(), new PlainTextRenderer(), new AnsiRenderer()] as $renderer) {
+            $plain = (new DjotConverter(renderer: $renderer))->render($document);
+            $converter = new DjotConverter(renderer: $renderer);
+            $converter->addExtension(new HeadingReferenceExtension());
+
+            $this->assertSame($plain, $converter->render($document));
+            $this->assertStringNotContainsString('__djot', $plain);
+        }
+    }
+
+    public function testFailedRenderLeavesTheDocumentUnchanged(): void
+    {
+        $converter = new DjotConverter();
+        $converter->addExtension(new HeadingReferenceExtension());
+        $fail = true;
+        $converter->on('render.strong', static function () use (&$fail): void {
+            if ($fail) {
+                throw new RuntimeException('stop');
+            }
+        });
+        $document = $converter->parse("# T\n\n[[T]] *x*");
+        $before = serialize($document);
+        try {
+            $converter->render($document);
+            $this->fail('The listener did not throw');
+        } catch (RuntimeException) {
+        }
+
+        $this->assertSame($before, serialize($document));
+        $this->assertStringContainsString('<a href="#" class="heading-ref">T</a>', (new DjotConverter())->render($document));
+        $fail = false;
+        $this->assertStringContainsString('<a href="#T" class="heading-ref">T</a>', $converter->render($document));
+        $this->assertSame($before, serialize($document));
     }
 }

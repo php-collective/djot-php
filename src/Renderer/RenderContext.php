@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Djot\Renderer;
 
+use Djot\Util\HeadingReferenceMarkers;
+
 /**
  * Per-render mutable state for HtmlRenderer.
  */
@@ -49,6 +51,11 @@ class RenderContext
      */
     public array $inlineFootnoteRenderers = [];
 
+    /**
+     * Set only while a whole document is rendered with HeadingReferenceExtension.
+     */
+    public ?HeadingReferenceMarkers $headingReferences = null;
+
     public function __construct(?HeadingIdTracker $headingIdTracker = null)
     {
         $this->headingIdTracker = $headingIdTracker ?? new HeadingIdTracker();
@@ -63,5 +70,6 @@ class RenderContext
         $this->footnoteCounter = 0;
         $this->collectedFootnotes = [];
         $this->inlineFootnoteRenderers = [];
+        $this->headingReferences = null;
     }
 }

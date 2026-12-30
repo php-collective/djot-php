@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Djot\Extension;
 
+use Closure;
 use Djot\DjotConverter;
 use Djot\Event\RenderEvent;
 use Djot\Node\Block\Heading;
@@ -11,12 +12,9 @@ use Djot\Node\Document;
 use Djot\Node\Inline\HeadingReference;
 use Djot\Node\Inline\Link;
 use Djot\Node\Inline\Text;
-use Djot\Node\Node;
 use Djot\Parser\InlineParser;
 use Djot\Renderer\HtmlRenderer;
 use Djot\Util\ExpansionBudget;
-use Djot\Util\StringUtil;
-use Random\RandomException;
 
 /**
  * Resolves [[Heading Text]] references to headings in the current document.
@@ -37,8 +35,6 @@ class HeadingReferenceExtension implements ResettableExtensionInterface, BeforeR
 {
     private ?InlineParser $inlineParser = null;
 
-    protected string $placeholderPrefix = '';
-
     /**
      * @var array<string, string>
      */
@@ -49,13 +45,6 @@ class HeadingReferenceExtension implements ResettableExtensionInterface, BeforeR
      */
     protected array $headingTargetCounts = [];
 
-    /**
-     * @var array<string, \Djot\Node\Inline\HeadingReference>
-     */
-    private array $placeholders = [];
-
-    protected int $placeholderCounter = 0;
-
     private ?ExpansionBudget $idBudget = null;
 
     public function __construct(protected string $cssClass = 'heading-ref')
@@ -65,7 +54,8 @@ class HeadingReferenceExtension implements ResettableExtensionInterface, BeforeR
     public function register(DjotConverter $converter): void
     {
         // Only works with HTML output - requires heading ID tracking
-        if (!$converter->getRenderer() instanceof HtmlRenderer) {
+        $renderer = $converter->getRenderer();
+        if (!$renderer instanceof HtmlRenderer) {
             return;
         }
 
@@ -117,8 +107,11 @@ class HeadingReferenceExtension implements ResettableExtensionInterface, BeforeR
             },
         );
 
-        $converter->addOutputTransformer(function (string $html): string {
-            return $this->resolveRenderedReferences($html);
+        $renderer->setHeadingReferenceResolver(function (Document $document): Closure {
+            $this->clear();
+            $this->idBudget = new ExpansionBudget($document->getSourceLength());
+
+            return $this->resolveId(...);
         });
     }
 
@@ -128,32 +121,12 @@ class HeadingReferenceExtension implements ResettableExtensionInterface, BeforeR
         $this->headingTargetCounts = [];
     }
 
+    /**
+     * The interface gives every converter its own copy of the extension.
+     */
     public function beforeRender(Document $document): Document
     {
-        $this->idBudget = new ExpansionBudget($document->getSourceLength());
-        // A render that failed has not released its links.
-        $this->releasePlaceholders();
-        $this->assignPlaceholders($document);
-
         return $document;
-    }
-
-    protected function generatePlaceholder(): string
-    {
-        if ($this->placeholderPrefix === '') {
-            $this->placeholderPrefix = $this->generatePlaceholderPrefix();
-        }
-
-        return $this->placeholderPrefix . $this->placeholderCounter++ . '__';
-    }
-
-    protected function generatePlaceholderPrefix(): string
-    {
-        try {
-            return '__djot_heading_ref_' . bin2hex(random_bytes(8)) . '_';
-        } catch (RandomException) {
-            return '__djot_heading_ref_' . uniqid('', true) . '_';
-        }
     }
 
     /**
@@ -180,89 +153,13 @@ class HeadingReferenceExtension implements ResettableExtensionInterface, BeforeR
         ]);
     }
 
-    /**
-     * Mirror HtmlRenderer::escape().
-     */
-    protected function escape(string $text): string
+    private function resolveId(HeadingReference $reference): ?string
     {
-        $escaped = htmlspecialchars($text, ENT_NOQUOTES | ENT_SUBSTITUTE | ENT_HTML5, 'UTF-8');
-
-        return str_replace(StringUtil::NBSP_PLACEHOLDER, '&nbsp;', $escaped);
-    }
-
-    /**
-     * Mirror HtmlRenderer::escapeAttribute().
-     */
-    protected function escapeAttribute(string $text): string
-    {
-        $escaped = htmlspecialchars($text, ENT_COMPAT | ENT_SUBSTITUTE | ENT_HTML5, 'UTF-8');
-
-        return str_replace(StringUtil::NBSP_PLACEHOLDER, '&nbsp;', $escaped);
-    }
-
-    protected function resolveRenderedReferences(string $html): string
-    {
-        if ($this->placeholders !== []) {
-            // Text, slash, placeholder, text, slash, placeholder, and so on.
-            $parts = preg_split('/<(\/?)(' . preg_quote($this->placeholderPrefix, '/') . '\d+__)>/', $html, -1, PREG_SPLIT_DELIM_CAPTURE) ?: [$html];
-            $html = $parts[0];
-            for ($i = 1, $count = count($parts); $i < $count; $i += 3) {
-                $html .= $parts[$i] === '' && isset($parts[$i + 3])
-                    ? $this->resolveRenderedReference($parts[$i + 1], $parts[$i + 2])
-                    : $parts[$i + 2];
-            }
-        }
-        $this->releasePlaceholders();
-
-        return $html;
-    }
-
-    private function resolveRenderedReference(string $placeholder, string $html): string
-    {
-        if (!isset($this->placeholders[$placeholder]) || !str_contains($html, $placeholder)) {
-            // A listener has set its own link.
-            return $html;
-        }
-        $id = $this->resolveId($placeholder);
-
-        return $id === null
-            ? $this->escape($this->placeholders[$placeholder]->toDjot())
-            : str_replace(
-                ['"' . $placeholder . '"', $placeholder],
-                // The HTML of a listener may have single quotes around the URL.
-                ['"#' . $this->escapeAttribute($id) . '"', '#' . htmlspecialchars($id, ENT_QUOTES | ENT_SUBSTITUTE | ENT_HTML5, 'UTF-8')],
-                $html,
-            );
-    }
-
-    private function resolveId(string $placeholder): ?string
-    {
-        $target = $this->normalizeQuotes($this->placeholders[$placeholder]->getTarget());
+        $target = $this->normalizeQuotes($reference->getTarget());
         $id = $this->headingTargets[$target] ?? null;
 
         return $id === null || $this->headingTargetCounts[$target] !== 1 || $this->idBudget?->charge(strlen($id)) === false
             ? null
             : $id;
-    }
-
-    private function releasePlaceholders(): void
-    {
-        foreach ($this->placeholders as $reference) {
-            $reference->setPlaceholder(null);
-        }
-        $this->placeholders = [];
-    }
-
-    private function assignPlaceholders(Node $node): void
-    {
-        if ($node instanceof HeadingReference) {
-            $placeholder = $this->generatePlaceholder();
-            $node->setPlaceholder($placeholder);
-            $this->placeholders[$placeholder] = $node;
-        }
-
-        foreach ($node->getNestedNodes() as $child) {
-            $this->assignPlaceholders($child);
-        }
     }
 }

@@ -4,26 +4,21 @@ declare(strict_types=1);
 
 namespace Djot\Node\Inline;
 
+use Djot\Renderer\HeadingIdTracker;
+
 /**
  * A `[[Heading]]` link that HeadingReferenceExtension resolves when the document is rendered.
+ *
+ * It holds nothing of a render: its URL is `#`, and its label is whatever its children are now.
  *
  * @internal
  */
 final class HeadingReference extends Link
 {
-    /**
-     * A link policy has to see a link inside the document.
-     *
-     * @var string
-     */
-    private const UNRESOLVED = '#';
-
-    private ?string $placeholder = null;
-
-    public function __construct(private readonly string $target, private readonly string $displayText)
+    public function __construct(private readonly string $target, string $label)
     {
-        parent::__construct(self::UNRESOLVED);
-        $this->appendChild(new Text($displayText));
+        parent::__construct('#');
+        $this->appendChild(new Text($label));
     }
 
     public function getTarget(): string
@@ -31,30 +26,37 @@ final class HeadingReference extends Link
         return $this->target;
     }
 
-    public function getDisplayText(): string
+    /**
+     * The label as text that can stand in `[[target|label]]`.
+     */
+    public function getLabel(): string
     {
-        return $this->displayText;
+        return trim(str_replace([']', "\n"], ['', ' '], (new HeadingIdTracker())->getPlainText($this)));
     }
 
+    /**
+     * Empty without a label: a filter may have removed it, and the target can be the same text.
+     */
     public function toDjot(): string
     {
-        return $this->target === $this->displayText ? "[[$this->target]]" : "[[$this->target|$this->displayText]]";
+        $label = $this->getLabel();
+
+        return match ($label) {
+            '' => '',
+            $this->target => "[[$label]]",
+            default => "[[$this->target|$label]]",
+        };
     }
 
     /**
-     * Set the URL that stands for the heading during one render, or null after it.
+     * A copy at the same place in the document, for one render.
      */
-    public function setPlaceholder(?string $placeholder): void
+    public function withDestination(string $destination): self
     {
-        $this->placeholder = $placeholder;
-        $this->setDestination($placeholder ?? self::UNRESOLVED);
-    }
+        $copy = clone $this;
+        $copy->parent = $this->parent;
+        $copy->setDestination($destination);
 
-    /**
-     * Mark where the rendered link starts and ends, whatever its HTML looks like.
-     */
-    public function mark(string $html): string
-    {
-        return $this->placeholder === null ? $html : "<$this->placeholder>$html</$this->placeholder>";
+        return $copy;
     }
 }
