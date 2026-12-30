@@ -227,21 +227,21 @@ class CodeGroupExtension implements ResettableExtensionInterface
         // Build wrapper attributes
         $attrs = $this->buildWrapperAttributes($wrapper);
 
+        // Add data-djot-src for round-trip support
+        if ($renderer->isRoundTripMode()) {
+            $djotSrc = DivSource::exact($wrapper, $renderer) ?? $this->reconstructDjotSource($wrapper, $codeBlocks, $renderer);
+            $attrs .= ' data-djot-src="' . StringUtil::escapeHtml($djotSrc) . '"';
+        }
+
         $loose = ['', ''];
         $slot = 0;
-        foreach ($wrapper->getChildren() as $child) {
+        foreach ($renderer->copyForRender($wrapper)->getChildren() as $child) {
             if ($child instanceof CodeBlock) {
                 $slot = 1;
             } elseif (!$this->isLeftoverCloser($child)) {
                 $loose[$slot] .= $renderer->renderNodeFragment($child);
             }
         }
-        // After the content, so that what listeners set on its nodes is the same in every render.
-        if ($renderer->isRoundTripMode()) {
-            $djotSrc = DivSource::exact($wrapper, $renderer) ?? $this->reconstructDjotSource($wrapper, $codeBlocks, $renderer);
-            $attrs .= ' data-djot-src="' . StringUtil::escapeHtml($djotSrc) . '"';
-        }
-
         // The documented CSS counts the `div` elements to find a panel, so none may stand above the panels.
         if (str_contains($loose[0], '<div')) {
             $loose[0] = "<section>\n" . $loose[0] . "</section>\n";

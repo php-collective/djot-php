@@ -27,15 +27,16 @@ final class HeadingReference extends Link
     }
 
     /**
-     * The label as text that can stand in `[[target|label]]`. It is the target if only line breaks and spaces differ.
+     * The label as text that can stand in `[[target|label]]`. It is the target if no other one was written.
      */
     public function getLabel(): string
     {
-        $label = trim(str_replace(']', '', (new HeadingIdTracker())->getPlainText($this)));
-        $label = preg_replace('/\s*\n\s*/', "\n", $label) ?? $label;
-        $words = static fn (string $text): string => preg_replace('/\s+/', ' ', $text) ?? $text;
+        $label = (new HeadingIdTracker())->getPlainText($this);
+        if ($label === $this->target) {
+            return $label;
+        }
 
-        return $words($label) === $words($this->target) ? $this->target : $label;
+        return trim(preg_replace('/\n\s*\n/', "\n", str_replace(']', '', $label)) ?? $label);
     }
 
     /**
@@ -57,8 +58,7 @@ final class HeadingReference extends Link
      */
     public function withDestination(string $destination): self
     {
-        $copy = clone $this;
-        $copy->parent = $this->parent;
+        $copy = $this->copyInPlace();
         $copy->setDestination($destination);
 
         return $copy;

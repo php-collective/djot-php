@@ -53,6 +53,7 @@ use Djot\Node\Node;
 use Djot\Renderer\Utility\AbbreviationBudgetTrait;
 use Djot\Renderer\Utility\EventDispatcherTrait;
 use Djot\SafeMode;
+use Djot\Util\DivSource;
 use Djot\Util\HeadingReferenceMarkers;
 use Djot\Util\StringUtil;
 use Djot\Util\UrlSafety;
@@ -350,6 +351,20 @@ class HtmlRenderer implements RendererInterface
     public function setHeadingReferenceResolver(Closure $resolver): void
     {
         $this->headingReferenceResolver = $resolver;
+    }
+
+    /**
+     * The div to render in place of a group, so that listeners do not change what its source is rebuilt from.
+     *
+     * @internal
+     */
+    public function copyForRender(Div $group): Div
+    {
+        if (!$this->roundTripMode || DivSource::exact($group, $this) !== null) {
+            return $group;
+        }
+
+        return $this->getRenderContext()->copies[] = $group->copyInPlace();
     }
 
     public function render(Document $document): string

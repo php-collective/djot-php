@@ -767,4 +767,16 @@ DJOT);
         $this->assertStringContainsString('title=&quot;long', $plain);
         $this->assertLessThan(200, substr_count($html, 'title=&quot;long'));
     }
+
+    public function testWrittenLabelIsKept(): void
+    {
+        $converter = new DjotConverter();
+        $converter->getHtmlRenderer()->setRoundTripMode(true);
+        $converter->addExtension(new HeadingReferenceExtension());
+
+        $this->assertSame("<p>[[Hello World|Hello  World]]</p>\n", $converter->convert('[[Hello World|Hello  World]]'));
+        $html = $converter->convert("# Hello World\n\n[[Hello World|Hello  World]]");
+        $this->assertStringContainsString('>Hello  World</a>', $html);
+        $this->assertStringContainsString('[[Hello World|Hello  World]]', (new HtmlToDjot(trustedRoundTrip: true))->convert($html));
+    }
 }

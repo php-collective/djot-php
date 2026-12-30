@@ -369,5 +369,18 @@ abstract class Node
         }
     }
 
+    /**
+     * A copy that knows the parent without being its child.
+     *
+     * @internal
+     */
+    public function copyInPlace(): static
+    {
+        $copy = clone $this;
+        $copy->parent = $this->parent;
+
+        return $copy;
+    }
+
     abstract public function getType(): string;
 }

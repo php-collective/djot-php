@@ -6,8 +6,24 @@ namespace Djot\Test\TestCase\Extension;
 
 use Djot\Converter\HtmlToDjot;
 use Djot\DjotConverter;
+use Djot\Extension\AdmonitionExtension;
+use Djot\Extension\AsciiHeadingIdsExtension;
+use Djot\Extension\AutolinkExtension;
+use Djot\Extension\CitationsExtension;
 use Djot\Extension\CodeGroupExtension;
+use Djot\Extension\DefaultAttributesExtension;
+use Djot\Extension\ExternalLinksExtension;
+use Djot\Extension\FigureGroupExtension;
+use Djot\Extension\FrontmatterExtension;
+use Djot\Extension\HeadingLevelShiftExtension;
+use Djot\Extension\HeadingPermalinksExtension;
 use Djot\Extension\HeadingReferenceExtension;
+use Djot\Extension\InlineFootnotesExtension;
+use Djot\Extension\LineBlockDivExtension;
+use Djot\Extension\MentionsExtension;
+use Djot\Extension\MermaidExtension;
+use Djot\Extension\SemanticSpanExtension;
+use Djot\Extension\SmartQuotesExtension;
 use Djot\Extension\TableOfContentsExtension;
 use Djot\Extension\TabsExtension;
 use Djot\Node\Document;
@@ -1250,5 +1266,82 @@ DJOT;
 
         $this->assertStringContainsString("::: code-group\n[http://example.org]() <https://example.org>", $djot);
         $this->assertStringEndsWith("\n[http://example.org]()\n", $djot);
+    }
+
+    public function testRebuiltSourceHoldsNothingOfOtherExtensions(): void
+    {
+        $content = "## Title\n\n*b* [k]{kbd} [e](https://example.org) [a][out] x[n _e_]{.fn} [[Head]] y[^1]\n\n"
+            . "::: note\n### In\n\np *q*\n:::\n\n- i\n\n| h |\n|---|\n| c |\n^ cap";
+        $djot = "# Head\n\n:::: code-group\n$content\n\n```php\nx\n```\n::::\n\n"
+            . "::::: tabs\n$content\n\n:::: tab\n### L *l*\n\n$content\n::::\n:::::\n\n[out]: /u\n\n[^1]: note *n*";
+        $groups = [new TabsExtension(), new CodeGroupExtension()];
+        $others = [
+            new DefaultAttributesExtension(array_fill_keys(
+                ['strong', 'emphasis', 'heading', 'paragraph', 'link', 'table', 'list', 'list_item', 'span'],
+                ['class' => 'added', 'data-added' => '1'],
+            )),
+            new AdmonitionExtension(),
+            new AsciiHeadingIdsExtension(),
+            new AutolinkExtension(),
+            new CitationsExtension(),
+            new ExternalLinksExtension(),
+            new FigureGroupExtension(),
+            new FrontmatterExtension(),
+            new HeadingLevelShiftExtension(),
+            new HeadingPermalinksExtension(),
+            new InlineFootnotesExtension(),
+            new LineBlockDivExtension(),
+            new MentionsExtension(),
+            new MermaidExtension(),
+            new SemanticSpanExtension(),
+            new SmartQuotesExtension('en'),
+            new TableOfContentsExtension(position: 'top'),
+        ];
+        $sources = static function (string $html): array {
+            preg_match_all('/<div class="(?:tabs|code-group)[^>]*data-djot-src="([^"]*)"/', $html, $matches);
+
+            return $matches[1];
+        };
+
+        $results = [];
+        foreach ([$groups, [...$groups, ...$others], [...$others, ...$groups]] as $extensions) {
+            $converter = new DjotConverter();
+            $converter->getHtmlRenderer()->setRoundTripMode(true);
+            $converter->addExtension(new HeadingReferenceExtension());
+            foreach ($extensions as $extension) {
+                $converter->addExtension($extension);
+            }
+            $document = $converter->parse($djot);
+            $html = $converter->render($document);
+            $this->assertSame($html, $converter->render($document));
+            $results[] = $sources($html);
+        }
+
+        $this->assertCount(2, $results[0]);
+        $this->assertStringContainsString("## Title\n\n*b* [k]{kbd} [e](https://example.org) [a](/u)", $results[0][0]);
+        $this->assertSame($results[0], $results[1]);
+        $this->assertSame($results[0], $results[2]);
+    }
+
+    public function testPermalinkStaysOutOfTheRebuiltSource(): void
+    {
+        $converter = new DjotConverter();
+        $converter->getHtmlRenderer()->setRoundTripMode(true);
+        $converter->addExtension(new TabsExtension());
+        $converter->addExtension(new CodeGroupExtension());
+        $converter->addExtension(new HeadingPermalinksExtension());
+
+        $html = $converter->convert(
+            "::: code-group\n## Title\n\n[a][out]\n\n```php\nx\n```\n:::\n\n"
+            . ":::: tabs\n::: tab\n### L\n\n## Title\n\n## Title\n\n[a][out]\n:::\n::::\n\n[out]: /u",
+        );
+        $djot = (new HtmlToDjot(trustedRoundTrip: true))->convert($html);
+
+        $this->assertStringContainsString("::: code-group\n## Title\n\n[a](/u)", $djot);
+        $this->assertStringContainsString("### L\n\n## Title\n\n## Title\n\n[a](/u)", $djot);
+        foreach (['Title', 'Title-1', 'Title-2'] as $id) {
+            $this->assertStringContainsString('<h2 id="' . $id . '"', $html);
+            $this->assertStringContainsString('<a href="#' . $id . '" class="permalink"', $html);
+        }
     }
 }

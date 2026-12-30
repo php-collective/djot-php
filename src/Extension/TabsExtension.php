@@ -287,7 +287,7 @@ class TabsExtension implements ResettableExtensionInterface
         }
 
         $loose = ['', ''];
-        foreach ($wrapper->getChildren() as $child) {
+        foreach ($renderer->copyForRender($wrapper)->getChildren() as $child) {
             if ($this->isLeftoverCloser($child)) {
                 continue;
             }
