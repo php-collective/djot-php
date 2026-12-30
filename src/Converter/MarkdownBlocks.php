@@ -288,7 +288,10 @@ final class MarkdownBlocks
         if (!$opened) {
             $isRow = in_array($this->leaf, ['separator', 'table'], true) && $matched === count($this->containers);
             $this->closeContainers($matched);
-            if ($isRow) {
+            // A pipe alone is no row, but text below the table.
+            if ($isRow && rtrim($text, " \t") === '|') {
+                $this->addBlankLine();
+            } elseif ($isRow) {
                 $this->addTableRow($text);
 
                 return $index;
@@ -510,12 +513,20 @@ final class MarkdownBlocks
         $row = trim($row);
         $row = str_starts_with($row, '|') ? substr($row, 1) : $row;
 
-        return (int)preg_match_all('/(?:\\\\.|[^\\\\|])*+\|/', $row) + ($this->endsWithPipe($row) ? 0 : 1);
+        return $this->countPipes($row) + ($this->endsWithPipe($row) ? 0 : 1);
     }
 
     private function endsWithPipe(string $row): bool
     {
-        return preg_match('/(?<!\\\\)(?:\\\\\\\\)*+\|$/', $row) === 1;
+        return str_ends_with($row, '|') && !str_ends_with($row, '\\|');
+    }
+
+    /**
+     * The pipes that end a cell: one right after a backslash never does, not even after two.
+     */
+    private function countPipes(string $row): int
+    {
+        return substr_count($row, '|') - substr_count($row, '\\|');
     }
 
     /**
@@ -533,7 +544,7 @@ final class MarkdownBlocks
         $start = str_starts_with($row, '|') ? '' : '| ';
         $end = $row !== '|' && $this->endsWithPipe($row) ? substr($text, strlen($row)) : ' |';
         if ($this->leaf === 'table') {
-            $this->replaceText($text, $this->fitRow($start . $row . $end));
+            $this->replaceText($text, $this->padRow($start . $row . $end));
 
             return;
         }
@@ -543,22 +554,41 @@ final class MarkdownBlocks
     }
 
     /**
-     * $row, which has a pipe at both ends, with as many cells as the header.
+     * $row, which has a pipe at both ends, with at least as many cells as the header.
      */
-    private function fitRow(string $row): string
+    private function padRow(string $row): string
     {
-        // Djot reads a pipe in a code span as text, so the cells cannot be told apart by their pipes.
-        if (preg_match('/`[^`|]*+\|[^`]*+`/', (string)preg_replace('/\\\\.|`[^`|]*+`/', '', $row)) === 1) {
+        $missing = $this->columns + 1 - $this->countPipes($row);
+        if ($missing <= 0 || !$this->hasPlainCells($row)) {
             return $row;
-        }
-        preg_match_all('/\\\\.(*SKIP)(*FAIL)|\|/', $row, $pipes, PREG_OFFSET_CAPTURE);
-        $missing = $this->columns + 1 - count($pipes[0]);
-        if ($missing <= 0) {
-            return substr($row, 0, $pipes[0][$this->columns][1] + 1);
         }
         $this->padding += $missing;
 
-        return $this->padding > self::MAX_PADDING ? $row : rtrim($row) . str_repeat(' |', $missing);
+        return $this->padding > self::MAX_PADDING ? $row : rtrim($row, " \t") . str_repeat(' |', $missing);
+    }
+
+    /**
+     * Whether each pipe in $row ends a cell in Djot too, where code spans can hold one.
+     */
+    private function hasPlainCells(string $row): bool
+    {
+        if (str_contains($row, '\\`')) {
+            return false;
+        }
+        preg_match_all('/`++/', $row, $runs, PREG_OFFSET_CAPTURE);
+        $open = null;
+        foreach ($runs[0] as [$run, $at]) {
+            if ($open === null) {
+                $open = [$run, $at];
+            } elseif ($open[0] === $run) {
+                if ($this->countPipes(substr($row, $open[1], $at - $open[1])) > 0) {
+                    return false;
+                }
+                $open = null;
+            }
+        }
+
+        return $open === null;
     }
 
     /**

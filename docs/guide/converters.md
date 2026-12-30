@@ -54,7 +54,7 @@ $converter->convertFileAndSave('/path/to/input.md', '/path/to/output.djot');
 - Safe to run on mixed Markdown/Djot content
 - Finds blocks and emphasis by the CommonMark and GFM rules, and adds the blank lines Djot needs between blocks
 - Setext headings (text underlined with `===` or `---`) become `#` and `##` headings, and indented code becomes a fenced block
-- Tables get outer pipes and a separator without spaces, and every row as many cells as the header
+- Tables get outer pipes, a separator without spaces, and the missing cells of short rows; cells beyond the header are kept
 - Keeps the language and a `[label]` of a code fence; other words after the language are dropped
 - A block that follows text in a list item gets a blank line above it, which makes the list loose
 

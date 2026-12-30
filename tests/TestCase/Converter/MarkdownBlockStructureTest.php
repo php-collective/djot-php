@@ -145,13 +145,50 @@ class MarkdownBlockStructureTest extends TestCase
         $this->assertSame("| A |\n|:---|\n| text |", (new MarkdownToDjot())->convert("A\n:---\ntext"));
     }
 
-    public function testTableRowsGetTheWidthOfTheHeader(): void
+    /**
+     * @return array<string, array{string, string}>
+     */
+    public static function tableRowProvider(): array
+    {
+        return [
+            'missing cells are added' => ['a|b', '| a|b | |'],
+            'missing cells after an outer pipe' => ['|1|', '|1| | |'],
+            'extra cells are kept' => ['1|2|3|4', '| 1|2|3|4 |'],
+            'escaped pipe' => ['q\\|r|s', '| q\\|r|s | |'],
+            'escaped pipe after a backslash' => ['| a\\\\|b | c | d |', '| a\\\\|b | c | d |'],
+            'row that ends in an escaped pipe' => ['a\\|', '| a\\| | | |'],
+            'code' => ['QaQ | QQb Q cQQ', '| QaQ | QQb Q cQQ | |'],
+            'pipe in code' => ['| Qa|bQ |', '| Qa|bQ |'],
+            'pipe in code between two backticks' => ['| QQa|bQQ | c | d |', '| QQa|bQQ | c | d |'],
+            'code that may stay open' => ['| QQa Q |', '| QQa Q |'],
+        ];
+    }
+
+    #[DataProvider('tableRowProvider')]
+    public function testTableRowsHaveAtLeastTheCellsOfTheHeader(string $row, string $expected): void
+    {
+        $row = str_replace('Q', '`', $row);
+        $djot = (new MarkdownToDjot())->convert("x | y | z\n--|--|--\n" . $row);
+
+        $this->assertStringStartsWith("| x | y | z |\n|--|--|--|\n", $djot);
+        $this->assertSame(str_replace('Q', '`', $expected), str_replace('\\`', '`', explode("\n", $djot)[2]));
+    }
+
+    public function testRowsWithPipesInTheirTextKeepTheLastCell(): void
+    {
+        $rows = "| a\\\\|b | c |\n| ``a|b`` | c |";
+        $djot = (new MarkdownToDjot())->convert("x | y\n--|--\n" . $rows);
+
+        $this->assertSame("| x | y |\n|--|--|\n" . $rows, $djot);
+        $this->assertSame(2, substr_count((new DjotConverter())->convert($djot), '<td>c</td>'));
+    }
+
+    public function testPipeAloneEndsATable(): void
     {
         $this->assertSame(
-            "| x | y | z |\n|--|--|--|\n| a|b | |\n| 1|2|3|\n| q\\|r|s | |",
-            (new MarkdownToDjot())->convert("x | y | z\n--|--|--\na|b\n1|2|3|4\nq\\|r|s"),
+            "| A|B |\n|-|-|\n\n|\nnext | two | three",
+            (new MarkdownToDjot())->convert("A|B\n-|-\n|\nnext | two | three"),
         );
-        $this->assertSame("|a|b|\n|-|-|\n|1| |\n|1|2|", (new MarkdownToDjot())->convert("|a|b|\n|-|-|\n|1|\n|1|2|3|"));
     }
 
     public function testPaddingOfTableRowsIsLimited(): void

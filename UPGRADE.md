@@ -43,7 +43,7 @@ Nothing changes in how lists nest if you use `nestedListsWithoutBlankLine`, `blo
 
 - Tables get their header row when the separator has spaces (`| --- | --- |`), when the outer pipes are missing, and right below a paragraph. A cell or row that is not a table in GFM stays text.
 - Indented code in list items, quotes and footnotes becomes a fenced block. Before, its content was converted as text.
-- Rows have as many cells as the header: missing cells are added, extra ones are dropped.
+- A row with fewer cells than the header gets the missing ones. Extra cells are kept, although GFM drops them.
 - Emphasis can span lines and hold links, but does not cross the edge of a link text. `*` also works inside words (`2*3*4`), `_` does not. What stays text is escaped where Djot would read it as markup.
 - A NUL character becomes U+FFFD.
 - Only the first word of a fence's info string and a `[label]` are kept: ` ```php app/User.php ` becomes ` ```php `.
