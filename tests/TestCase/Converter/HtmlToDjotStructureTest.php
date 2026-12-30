@@ -292,6 +292,7 @@ class HtmlToDjotStructureTest extends TestCase
                 "\u{20AC}",
                 "<p>\u{20AC}</p>",
             ],
+            'quotes inside the charset' => ["<meta charset=\" 'windows-1252' \"><p>\x80</p>", "\u{20AC}", "<p>\u{20AC}</p>"],
             'character reference in the charset' => ["<meta charset=\"windows&#45;1252\"><p>\x80</p>", "\u{20AC}", "<p>\u{20AC}</p>"],
             'alias of a 7-bit charset' => ["<meta charset=csISO2022JP><p>\x1B\$B\$\"\x1B(B</p>", "\u{3042}", "<p>\u{3042}</p>"],
         ];

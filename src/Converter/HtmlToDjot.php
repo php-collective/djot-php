@@ -276,7 +276,7 @@ class HtmlToDjot
             }
             $text = static fn (string $name): string => html_entity_decode(trim($values[$name][0] ?? '', '"\''), ENT_QUOTES | ENT_HTML5);
             $source = isset($values['charset']) ? 'charset' : 'content';
-            $pattern = $source === 'charset' ? '/^\s*+\K[\w:.-]++/' : '/charset\s*+=\s*+["\']?+\s*+\K[\w:.-]++/i';
+            $pattern = $source === 'charset' ? '/^[\s"\']*+\K[\w:.-]++/' : '/charset\s*+=\s*+["\']?+\s*+\K[\w:.-]++/i';
             if (
                 ($source === 'content' && strtolower(trim($text('http-equiv'))) !== 'content-type')
                 || preg_match($pattern, $text($source), $declared) !== 1
@@ -297,10 +297,10 @@ class HtmlToDjot
         if (!$isEscaped && preg_match('//u', $html) === 1) {
             return $renamed;
         }
-        if (preg_match('/^(?:iso-?8859-?1|latin-?1)$/i', $charset) === 1) {
+        $decoded = function_exists('iconv') ? @iconv($charset, 'UTF-8', $renamed) : false;
+        if ($decoded === false && preg_match('/^(?:iso-?8859-?1|latin-?1)$/i', $charset) === 1) {
             return (string)preg_replace_callback('/[\x80-\xFF]/', $this->decodeLatin1Byte(...), $renamed);
         }
-        $decoded = function_exists('iconv') ? @iconv($charset, 'UTF-8', $renamed) : false;
 
         return $decoded === false ? $renamed : $decoded;
     }
