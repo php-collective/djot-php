@@ -1456,6 +1456,28 @@ DJOT;
                 "[r]: /u \"Tip\"\n(Overview)\n---\n",
                 "{title=\"Tip\"}\n[r]: /u\n\n## (Overview)\n",
             ],
+            'later reference definition with a title keeps the first' => [
+                "[r]\n\n[r]: /first\n[r]: /second \"Tip\"\n",
+                "[r][]\n\n[r]: /first\n",
+            ],
+            'later duplicate titled definitions are dropped' => [
+                "[r]: /a \"A\"\n[R]: /b \"B\"\n[r]: /c\n\"C\"\nTitle\n===\n",
+                "{title=\"A\"}\n[r]: /a\n\n# Title\n",
+            ],
+            'dropped duplicate definition before an indented line' => [
+                "[r]: /u \"t\"\n[r]: /v \"t\"\n  ~~~\ny\n ~~~\n",
+                "{title=\"t\"}\n[r]: /u\n\n  ~~~\ny\n ~~~\n",
+            ],
+            'blank reference label with a title' => ["[ ]: /url \"Tip\"\n", "[ ]: /url \"Tip\"\n"],
+            'reference label with an unescaped bracket and a title' => ["[[text]: /url \"Tip\"\n", "[[text]: /url \"Tip\"\n"],
+            'titled reference label with emphasis' => [
+                "[x][*text*]\n\n[*text*]: /url\n\"Tip\"\n",
+                "[x][_text_]\n\n{title=\"Tip\"}\n[_text_]: /url\n",
+            ],
+            'quoted underline below a quote in a nested item' => [
+                "- parent\n  - child\n  > title\n> ---\n",
+                "- parent\n\n  - child\n\n  > title\n> ---\n",
+            ],
         ];
     }
 

@@ -149,6 +149,8 @@ class MarkdownToDjot
         $literalEnd = null;
         // The previous line was a complete link reference definition, which leaves no paragraph text.
         $afterReferenceDefinition = false;
+        // Normalized labels of the reference definitions written so far
+        $definedLabels = [];
         $inFootnote = false;
         // Content column of the outermost open list item
         $outerItemColumn = 0;
@@ -393,14 +395,27 @@ class MarkdownToDjot
                 ) === 1
                 // Validity only matters with a title or a line below.
                 && (($definition[3] === '' && ($i + 1 >= $lineCount || trim($lines[$i + 1]) === ''))
-                    || $this->balancedDestination($definition[2]));
+                    || ($this->balancedDestination($definition[2]) && $this->validReferenceLabel($definition[1])));
             // Djot takes a reference title from an attribute block, not from the definition.
             $definedTitle = $isReferenceDefinition ? $definition[3] : '';
+            $label = $isReferenceDefinition ? $this->normalizeReferenceLabel(substr(ltrim($definition[1]), 1, -2)) : '';
             $titleLine = $isReferenceDefinition && $definedTitle === '' && $i + 1 < $lineCount
                 && preg_match('/^[ \t]*("(?:\\\\.|[^"\\\\]++)*+"|\'(?:\\\\.|[^\'\\\\]++)*+\'|\((?:\\\\.|[^()\\\\]++)*+\))[ \t]*\r?$/', $lines[$i + 1], $nextTitle) === 1;
             $title = $titleLine ? $nextTitle[1] : $definedTitle;
             // Labels with escapes or references are left to the inline conversion, like their uses.
             if ($isReferenceDefinition && $title !== '' && !$inList && strpbrk($definition[1], '&\\') === false) {
+                // Markdown keeps the first definition of a label, Djot the last one.
+                if (isset($definedLabels[$label])) {
+                    $i += $titleLine ? 1 : 0;
+                    if ($afterReferenceDefinition && $i + 1 < $lineCount && preg_match('/^[ \t]+\S/', $lines[$i + 1]) === 1) {
+                        $result[] = '';
+                    }
+                    $afterReferenceDefinition = $inParagraph = true;
+                    $prevLineType = 'text';
+
+                    continue;
+                }
+                $definedLabels[$label] = true;
                 if (!$afterReferenceDefinition && $result !== [] && trim($result[count($result) - 1]) !== '') {
                     $result[] = '';
                 }
@@ -417,7 +432,8 @@ class MarkdownToDjot
                 ) ?? $definition[2];
                 // A Djot destination is one token.
                 $destination = (string)preg_replace_callback('/\s/', static fn (array $match): string => rawurlencode($match[0]), $destination);
-                $result[] = $definition[1] . ' ' . $destination . $definition[4];
+                // The same inline conversion as the label's uses
+                $result[] = $this->convertLine($lines, $i, $definition[1], false) . ' ' . $destination . $definition[4];
                 $i += $titleLine ? 1 : 0;
                 // Djot appends an indented line to the destination.
                 if ($i + 1 < $lineCount && preg_match('/^[ \t]+\S/', $lines[$i + 1]) === 1) {
@@ -431,6 +447,9 @@ class MarkdownToDjot
             // Without a title, the next line may still hold one.
             $isReferenceDefinition = $isReferenceDefinition && !$titleLine
                 && ($i + 1 >= $lineCount || preg_match('/^\s*["\'(]/', $lines[$i + 1]) !== 1);
+            if ($isReferenceDefinition) {
+                $definedLabels[$label] = true;
+            }
 
             // Djot has no setext headings, so write them with `#` markers.
             $underline = !$isLiteral && (!$inParagraph || $afterReferenceDefinition) && !$inList
@@ -885,8 +904,13 @@ class MarkdownToDjot
                 return null;
             }
             $indent = str_repeat(' ', strspn($line, ' '));
-            // Continuation lines keep the indentation of an enclosing list item.
-            $item = $itemColumns !== [] && strlen($indent) >= (int)end($itemColumns) ? (int)end($itemColumns) : 0;
+            // Continuation lines keep the indentation of the deepest list item the quote is in.
+            $item = 0;
+            foreach ($itemColumns as $column) {
+                if ($column <= strlen($indent)) {
+                    $item = $column;
+                }
+            }
             $quote = '/^ {' . $item . '}(?: {0,3}> ?){' . $depth . '}/';
             for ($i = $start; $i < $lineCount && preg_match($quote, $lines[$i], $match) === 1; $i++) {
                 $prefixes[] = rtrim($match[0]) . ' ';
@@ -1743,6 +1767,16 @@ class MarkdownToDjot
         $title = preg_replace('/\\\\(.)/s', '$1', $title) ?? $title;
 
         return '"' . str_replace(['\\', '"'], ['\\\\', '\\"'], $title) . '"';
+    }
+
+    /**
+     * Whether $label, `[...]:` with its indentation, is a valid Markdown link label.
+     */
+    protected function validReferenceLabel(string $label): bool
+    {
+        $inner = substr(ltrim($label), 1, -2);
+
+        return trim($inner) !== '' && preg_match('/^.{0,999}$/su', $inner) === 1 && preg_match('/^(?:\\\\.|[^\\\\\[\]])*$/s', $inner) === 1;
     }
 
     protected function normalizeReferenceLabel(string $label): string
