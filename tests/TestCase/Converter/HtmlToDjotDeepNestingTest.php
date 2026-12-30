@@ -70,6 +70,11 @@ class HtmlToDjotDeepNestingTest extends TestCase
             'script' => ['<p>a <textarea><script>keep &amp; me</script></textarea> b</p>', "a \\<script>keep & me\\</script> b\n"],
             'bold' => ['<p><textarea>a <b>x</b></textarea></p>', "a \\<b>x\\</b>\n"],
             'attribute with an angle bracket' => ['<p><textarea title="a>b"><i>x</i></textarea></p>', "\\<i>x\\</i>\n"],
+            'attribute with a less-than sign' => ['<p><textarea title="a < b"><i>x</i></textarea></p>', "\\<i>x\\</i>\n"],
+            'opening tag as text' => ['<p><textarea><script>a</script><textarea>b</textarea></p>', "\\<script>a\\</script>\\<textarea>b\n"],
+            'custom element' => ['<p><textarea-widget><b>x</b></textarea-widget></p>', "*x*\n"],
+            'inside an attribute' => ['<p><a href="/u" title="<textarea>">a</a> <b>x</b> <a href="/v" title="</textarea>">b</a></p>', "[a](/u){title=\"<textarea>\"} *x* [b](/v){title=\"</textarea>\"}\n"],
+            'without an end tag' => ['<p>a</p><textarea><p><b>x</b></p>', "a\n\n*x*\n"],
             'inside a comment' => ['<p>a<!-- <textarea> --><b>x</b></p><p><textarea>y</textarea></p>', "a*x*\n\ny\n"],
             'inside a script' => ['<script>"<textarea>"</script><p><b>x</b></p><p><textarea>y</textarea></p>', "*x*\n\ny\n"],
         ];

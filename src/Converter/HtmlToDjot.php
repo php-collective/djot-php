@@ -224,11 +224,16 @@ class HtmlToDjot
             return $html;
         }
 
+        // Every tag is matched, so that a textarea in a comment, a script or an attribute value is not taken for one.
+        $attributes = '(?:[^=>]++|=\s*+(?:"[^"]*+"|\'[^\']*+\')|=)*+(?:>|\z)';
+
         return preg_replace_callback(
-            '/<!--.*?(?:-->|$)(*SKIP)(*FAIL)'
-            . '|<(script|style|title|xmp)\b[^<>]*>(?:[^<]++|<(?!\/?\1\b))*+<\/\1\b(*SKIP)(*FAIL)'
-            . '|(<textarea\b(?:[^<>"\']|"[^"<]*"|\'[^\'<]*\')*+>)((?:[^<]++|<(?!\/?textarea\b))*+)(?=<\/textarea\b)/is',
-            static fn (array $match): string => $match[2] . str_replace('<', '&lt;', $match[3]),
+            '/<!--(?:[^-]++|-(?!->))*+(?:-->|\z)'
+            . '|(<(script|style|title|xmp|textarea)(?=[\s\/>])' . $attributes . ')((?:[^<]++|<(?!\/\2[\s\/>]))*+)(<\/\2|\z)'
+            . '|<\/?[a-z]' . $attributes . '/is',
+            static fn (array $match): string => strtolower($match[2] ?? '') === 'textarea' && $match[4] !== ''
+                ? $match[1] . str_replace('<', '&lt;', $match[3]) . $match[4]
+                : $match[0],
             $html,
         ) ?? $html;
     }
