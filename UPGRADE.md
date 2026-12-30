@@ -1,6 +1,6 @@
 # Upgrade Guide
 
-## Upgrading to 0.2.0
+## Upgrading to 0.1.39
 
 ### Breaking change: a tab in indentation counts as one column
 
