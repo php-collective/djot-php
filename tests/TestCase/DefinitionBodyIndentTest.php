@@ -132,7 +132,7 @@ class DefinitionBodyIndentTest extends TestCase
             ],
             'closing line of a multi-line attribute is no dd attribute line' => [
                 ": t\n\n  {.note % comment\n  {#d}\n",
-                "<dl>\n<dt>t</dt>\n<dd>\n</dd>\n</dl>\n",
+                "<dl>\n<dt>t</dt>\n<dd>\n<p>{.note % comment\n</p>\n</dd>\n</dl>\n",
             ],
             'id with a non-ASCII letter is still a dd attribute line' => [
                 ": t\n\n  intro\n  {#café .note}\n",
@@ -258,9 +258,10 @@ class DefinitionBodyIndentTest extends TestCase
                 ": t\n\n  | a |\n  ^ caption\n  {#d}\n",
                 "<dl>\n<dt>t</dt>\n<dd id=\"d\">\n<table>\n<caption>caption</caption>\n<tr>\n<td>a</td>\n</tr>\n</table>\n</dd>\n</dl>\n",
             ],
-            'multi-line attribute read with the body indent keeps a lazy line' => [
+            // djot.js ends the dl before `lazy`; the body's lazy-line tracker keeps it.
+            'multi-line attribute indented past its brace before the body indent' => [
                 ": t\n\n {.a\n  .b\n  .c}\n  ---\nlazy\n",
-                "<dl>\n<dt>t</dt>\n<dd>\n<p>\n—\nlazy</p>\n</dd>\n</dl>\n",
+                "<dl>\n<dt>t</dt>\n<dd>\n<hr class=\"a b c\">\n<p>lazy</p>\n</dd>\n</dl>\n",
             ],
             'attribute line after a nested term belongs to the outer description' => [
                 ": outer\n\n  : inner\n  {#desc}\n",

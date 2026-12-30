@@ -1539,7 +1539,8 @@ class InlineParser
 
                 // Track anchor links for validation
                 if (preg_match('/^#(.+)$/', $url, $anchorMatch)) {
-                    $this->blockParser->trackAnchorLink($anchorMatch[1], $this->currentLine, $pos + 1);
+                    $location = $this->warningLocation($pos, substr($text, $pos, $destinationEnd - $pos));
+                    $this->blockParser->trackAnchorLink($anchorMatch[1], $location['line'], $location['column']);
                 }
 
                 $endPos = $urlEnd + 1;
@@ -1610,7 +1611,8 @@ class InlineParser
 
                     // Track anchor links for validation
                     if (preg_match('/^#(.+)$/', $refDef->url, $anchorMatch)) {
-                        $this->blockParser->trackAnchorLink($anchorMatch[1], $this->currentLine, $pos + 1);
+                        $location = $this->warningLocation($pos, substr($text, $pos, $refEnd - $pos + 1));
+                        $this->blockParser->trackAnchorLink($anchorMatch[1], $location['line'], $location['column']);
                     }
 
                     // Apply attributes from reference definition first

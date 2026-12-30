@@ -524,10 +524,11 @@ class AttributeParser
      * @param string $line
      * @param int $from
      * @param string $state 'scan' at first, updated in place; 'done' or 'fail' once it stops.
+     * @param bool $extended Whether djot-php's extensions apply: a key without `=`, a single-quoted value.
      *
      * @return int|null Where it stopped, or null if the attributes run on past the line.
      */
-    public static function scanLine(string $line, int $from, string &$state): ?int
+    public static function scanLine(string $line, int $from, string &$state, bool $extended = false): ?int
     {
         $length = strlen($line);
         for ($i = $from; $i <= $length; $i++) {
@@ -568,17 +569,31 @@ class AttributeParser
 
                     break;
                 case 'key':
-                    $state = $char === '=' ? 'value' : ($keyChar ? 'key' : 'fail');
+                    $state = match (true) {
+                        $char === '=' => 'value',
+                        $keyChar => 'key',
+                        !$extended => 'fail',
+                        $char === '}' => 'done',
+                        $char === '%' => 'comment',
+                        self::whitespaceLength($line, $i) > 0 => 'scan',
+                        default => 'fail',
+                    };
 
                     break;
                 case 'value':
-                    $state = $char === '"' ? 'quoted' : ($keyChar ? 'bare' : 'fail');
+                    $state = match (true) {
+                        $char === '"' => 'quoted',
+                        $extended && $char === "'" => 'squoted',
+                        $keyChar => 'bare',
+                        default => 'fail',
+                    };
 
                     break;
                 case 'quoted':
+                case 'squoted':
                     if ($char === '\\') {
                         $i++;
-                    } elseif ($char === '"') {
+                    } elseif ($char === ($state === 'quoted' ? '"' : "'")) {
                         $state = 'scan';
                     }
 
