@@ -474,11 +474,9 @@ class AttributeParser
         if (($line[0] ?? '') !== '{' || ($line[1] ?? '') === '%') {
             return false;
         }
-        // Neither does a bare `{`, an open quoted value or an open comment count: later lines
-        // of text or other blocks could complete it as attributes and vanish from the output.
         $state = 'scan';
 
-        return trim($line) !== '{' && self::scanLine($line, 1, $state) === null && !in_array($state, ['quoted', 'comment'], true);
+        return self::scanLine($line, 1, $state) === null;
     }
 
     /**
