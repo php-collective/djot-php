@@ -35,6 +35,7 @@ use Djot\Node\Node;
 use Djot\NodeType;
 use Djot\Profile;
 use Djot\ProfileViolation;
+use Djot\Util\DivSource;
 
 /**
  * Filters a document AST according to a Profile
@@ -71,8 +72,15 @@ class ProfileFilter
         }
         $this->filterChildren($doc, $profile, 0);
         $this->cleanupEmptyContainers($doc);
+        // A link policy does not see the URLs of unused definitions.
+        $changed = $this->violations !== [] || $profile->getLinkPolicy() !== null;
         if (!$profile->isTypeAllowed(NodeType::ABBREVIATION)) {
+            $changed = $changed || $doc->getAbbreviations() !== [];
             $doc->setAbbreviations([]);
+        }
+        if ($changed) {
+            // A definition in the lines of a div belongs to the document, so any source may hold what was filtered.
+            DivSource::forget($doc);
         }
 
         return $doc;

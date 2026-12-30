@@ -65,6 +65,30 @@ final class DivSource
     }
 
     /**
+     * The lines a code group was parsed from, or null if the source has to be rebuilt.
+     *
+     * The parser and ProfileFilter drop the lines that depend on other lines or hold filtered content.
+     */
+    public static function exact(Div $codeGroup, HtmlRenderer $active): ?string
+    {
+        // The lines may hold what safe mode removes.
+        return $active->isSafeModeEnabled() ? null : $codeGroup->getSource();
+    }
+
+    /**
+     * Have the source of every div below the node rebuilt.
+     */
+    public static function forget(Node $node): void
+    {
+        if ($node instanceof Div) {
+            $node->setSource(null);
+        }
+        foreach ($node->getNestedNodes() as $child) {
+            self::forget($child);
+        }
+    }
+
+    /**
      * Keep the div and all groups in it as they are now. A group inside another one is already known.
      */
     public function snapshot(Div $div, HtmlRenderer $active): void
@@ -108,7 +132,7 @@ final class DivSource
             if ($renderer === null || !$div instanceof Div || $div === $this->current || !self::isGroup($div)) {
                 return;
             }
-            $this->imported[$div] ??= $this->import($div, $renderer);
+            $this->imported[$div] ??= ($div->hasClass('code-group') ? self::exact($div, $renderer) : null) ?? $this->import($div, $renderer);
             $event->setHtml('<div data-djot-src="' . StringUtil::escapeHtml($this->imported[$div]) . "\"></div>\n");
         });
 

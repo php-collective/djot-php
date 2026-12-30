@@ -1258,7 +1258,7 @@ DJOT;
         $converter = new DjotConverter(profile: Profile::full());
         $converter->getHtmlRenderer()->setRoundTripMode(true);
         $converter->addExtension(new CodeGroupExtension());
-        $this->assertStringContainsString("*b* `&lt;b&gt;&lt;/b&gt;`{=html}\n", $converter->convert($djot));
+        $this->assertStringContainsString("*b* `&lt;b&gt;`{=html}\n", $converter->convert($djot));
     }
 
     public function testRoundTripOutputHasNoDefinitionsOfDeniedAbbreviations(): void

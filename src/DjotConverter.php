@@ -26,6 +26,7 @@ use Djot\Renderer\SoftBreakMode;
 use Djot\Transform\RenderAwareTransformerInterface;
 use Djot\Transform\TransformerInterface;
 use Djot\Util\CycleCollection;
+use Djot\Util\DivSource;
 use LengthException;
 use LogicException;
 use RuntimeException;
@@ -517,6 +518,10 @@ class DjotConverter
             $document = $transformer instanceof RenderAwareTransformerInterface
                 ? $transformer->transformForRenderer($document, $this->renderer)
                 : $transformer->transform($document);
+        }
+        if ($transformers !== []) {
+            // The source lines of a div do not know about the change.
+            DivSource::forget($document);
         }
 
         return $document;
