@@ -4,14 +4,19 @@ declare(strict_types=1);
 
 namespace Djot\Test\TestCase\Extension;
 
+use Closure;
 use Djot\Converter\HtmlToDjot;
 use Djot\DjotConverter;
+use Djot\Event\RenderEvent;
+use Djot\Extension\CodeGroupExtension;
 use Djot\Extension\HeadingPermalinksExtension;
 use Djot\Extension\HeadingReferenceExtension;
 use Djot\Extension\SmartQuotesExtension;
 use Djot\Extension\TabsExtension;
 use Djot\Extension\WikilinksExtension;
+use Djot\Renderer\MarkdownRenderer;
 use LogicException;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 
 class HeadingReferenceExtensionTest extends TestCase
@@ -435,5 +440,100 @@ DJOT);
 
         $this->assertStringContainsString('<a href="#Intro" class="heading-ref">Intro</a>', $html);
         $this->assertStringContainsString('<a href="__djot_heading_ref_manual" data-heading-ref="Intro">doc</a>', $html);
+    }
+
+    #[DataProvider('listenerProvider')]
+    public function testHtmlOfAListenerIsResolved(Closure $listener, string $link): void
+    {
+        $converter = new DjotConverter();
+        $converter->on('render.link', $listener);
+        $converter->addExtension(new HeadingReferenceExtension());
+        $late = new DjotConverter();
+        $late->addExtension(new HeadingReferenceExtension());
+        $late->on('render.link', $listener);
+
+        foreach ([$converter, $late] as $each) {
+            $this->assertStringContainsString("<p>$link [[No]]</p>", $each->convert("{id=\"a'b\"}\n# T\n\n[[T]] [[No]]"));
+        }
+    }
+
+    /**
+     * @return array<string, array{\Closure, string}>
+     */
+    public static function listenerProvider(): array
+    {
+        return [
+            'data-href' => [
+                static fn (RenderEvent $event) => $event->getNode()->setAttribute('data-href', 'other'),
+                '<a href="#a\'b" class="heading-ref" data-href="other">T</a>',
+            ],
+            'title' => [
+                static fn (RenderEvent $event) => $event->getNode()->setAttribute('title', 'x > "y"'),
+                '<a href="#a\'b" class="heading-ref" title="x &gt; &quot;y&quot;">T</a>',
+            ],
+            'attributes before and after' => [
+                static fn (RenderEvent $event) => $event->setHtml(
+                    '<a data-href="x" title="a>b" href="' . $event->getNode()->getDestination() . '" rel="c>d"><b>T</b></a>',
+                ),
+                '<a data-href="x" title="a>b" href="#a\'b" rel="c>d"><b>T</b></a>',
+            ],
+            'single quotes' => [
+                static fn (RenderEvent $event) => $event->setHtml("<a href='" . $event->getNode()->getDestination() . "'>T</a>"),
+                "<a href='#a&apos;b'>T</a>",
+            ],
+        ];
+    }
+
+    public function testListenerCanSetItsOwnUrl(): void
+    {
+        $converter = new DjotConverter();
+        $converter->addExtension(new HeadingReferenceExtension());
+        $converter->on('render.link', static fn (RenderEvent $event) => $event->getNode()->setDestination('/own'));
+
+        $this->assertSame("<p><a href=\"/own\" class=\"heading-ref\">No</a></p>\n", $converter->convert('[[No]]'));
+    }
+
+    public function testConverterWithoutTheExtensionShowsNoPlaceholder(): void
+    {
+        $parser = new DjotConverter();
+        $parser->addExtension(new HeadingReferenceExtension());
+        $document = $parser->parse("# T\n\n[[T]]");
+        $parser->render($document);
+
+        $this->assertStringContainsString('<a href="#" class="heading-ref">T</a>', (new DjotConverter())->render($document));
+        $this->assertSame("# T\n\n[T](#)\n", (new DjotConverter(renderer: new MarkdownRenderer()))->render($document));
+    }
+
+    public function testReferenceInARebuiltGroupOfAnotherConverter(): void
+    {
+        $parser = new DjotConverter();
+        $parser->addExtension(new HeadingReferenceExtension());
+        $renderer = new DjotConverter();
+        $renderer->getHtmlRenderer()->setRoundTripMode(true);
+        $renderer->addExtension(new CodeGroupExtension());
+        $renderer->addExtension(new TabsExtension());
+        $renderer->addExtension(new HeadingReferenceExtension());
+
+        $html = $renderer->render($parser->parse(
+            "# Title\n\n::: code-group\n[[Title]] [a][d]\n\n```\nx\n```\n:::\n\n"
+            . ":::: tabs\n::: tab\n### [[Title]]\n\n[[Title|x]] [a][d]\n:::\n::::\n\n[d]: /url",
+        ));
+        $djot = (new HtmlToDjot(trustedRoundTrip: true))->convert($html);
+
+        $this->assertStringNotContainsString('__djot_heading_ref_', $html);
+        $this->assertStringContainsString("::: code-group\n[[Title]] [a](/url)", $djot);
+        $this->assertStringContainsString("### [[Title]]\n\n[[Title|x]] [a](/url)", $djot);
+    }
+
+    public function testRoundTripKeepsPunctuationInTheReference(): void
+    {
+        $converter = new DjotConverter();
+        $converter->getHtmlRenderer()->setRoundTripMode(true);
+        $converter->addExtension(new HeadingReferenceExtension());
+
+        $this->assertStringContainsString(
+            '[[a "b"_*]]',
+            (new HtmlToDjot(trustedRoundTrip: true))->convert($converter->convert("# a \"b\"_*\n\n[[a \"b\"_*]]")),
+        );
     }
 }

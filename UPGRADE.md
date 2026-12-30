@@ -59,7 +59,7 @@ Nothing changes in how lists nest if you use `nestedListsWithoutBlankLine`, `blo
 - Table captions take part in everything that walks the document: heading references, citation and mention resolvers, `InlineFootnotesToParenthesesTransform`, and profiles.
 - A table is the parent of its caption (`getParent()`).
 - `CitationsExtension` numbers the citations of every document from 1. Before, a second `convert()` went on with the next number.
-- `HeadingReferenceExtension` finds headings with quotes of the locale set by `SmartQuotesExtension`, and keeps `$10` in an unresolved reference.
+- `HeadingReferenceExtension` finds headings with quotes of the locale set by `SmartQuotesExtension`, and keeps `$10` in an unresolved reference. In round-trip mode the link always has `data-djot-heading-ref-display`, so quotes and `*` in a reference survive.
 - Rendering one parsed document twice gives the same output with `HeadingReferenceExtension`, `SemanticSpanExtension`, `FigureGroupExtension` and `HeadingPermalinksExtension`. Permalinks are no longer part of the document after `render()`.
 - `MentionsExtension` leaves the `@example` in `me@example.org` as text.
 
@@ -83,6 +83,7 @@ The public method `ListParser::disambiguateListStyle()` is gone. `BlockParser` s
 
 ### Subclasses of the extensions and nodes
 
+- `HeadingReferenceExtension` no longer has `$roundTripMode`, `$placeholders`, `rebuildPlaceholdersForDocument()`, `collectPlaceholders()` and `stripInternalHeadingReferenceAttribute()`. The link node has no `data-heading-ref` attribute any more, and its URL is `#` outside of a render.
 - `TabsExtension::renderDefinitionListToDjot()`, `renderTableToDjot()` and `renderAlignedSeparator()` are gone. `HtmlToDjot` writes these blocks.
 - `Link::setReferenceLabel()` and `Image::setReferenceLabel()` accept `null`. Change the parameter to `?string` if you override them.
 

@@ -160,7 +160,7 @@ class HtmlRenderer implements RendererInterface
             Strong::class => 'renderStrong',
             Link::class => 'renderLink',
             Mention::class => 'renderLink',
-            HeadingReference::class => 'renderLink',
+            HeadingReference::class => 'renderHeadingReference',
             Image::class => 'renderImage',
             Code::class => 'renderCode',
             RawInline::class => 'renderRawInline',
@@ -576,7 +576,9 @@ class HtmlRenderer implements RendererInterface
 
             // If listener provided custom HTML, use it
             if ($event->isDefaultPrevented()) {
-                return $event->getHtml() ?? '';
+                $html = $event->getHtml() ?? '';
+
+                return $node instanceof HeadingReference ? $node->mark($html) : $html;
             }
         }
 
@@ -1026,6 +1028,18 @@ class HtmlRenderer implements RendererInterface
         $html .= $attrs . '>' . $this->renderChildren($node) . '</a>';
 
         return $html;
+    }
+
+    private function renderHeadingReference(HeadingReference $node): string
+    {
+        $link = $node;
+        if ($this->roundTripMode) {
+            $link = clone $node;
+            $link->setAttribute('data-djot-heading-ref', $node->getTarget());
+            $link->setAttribute('data-djot-heading-ref-display', $node->getDisplayText());
+        }
+
+        return $node->mark($this->renderLink($link));
     }
 
     protected function renderImage(Image $node): string

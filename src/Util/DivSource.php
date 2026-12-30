@@ -6,6 +6,7 @@ namespace Djot\Util;
 
 use Djot\Node\Block\Div;
 use Djot\Node\Block\Heading;
+use Djot\Node\Inline\HeadingReference;
 use Djot\Node\Inline\Image;
 use Djot\Node\Inline\Link;
 use Djot\Node\Node;
@@ -76,7 +77,9 @@ final class DivSource
 
     private static function detachNode(Node $node): void
     {
-        if ($node instanceof Link || $node instanceof Image) {
+        if ($node instanceof HeadingReference) {
+            $node->setPlaceholder(null);
+        } elseif ($node instanceof Link || $node instanceof Image) {
             $node->setReferenceLabel(null);
         } elseif ($node instanceof Heading && $node->getFoldedAttribute('id') === null) {
             // The importer keeps the generated id of a heading in a block, but writes no empty one.
