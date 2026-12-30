@@ -389,4 +389,15 @@ DJOT);
         $this->assertStringNotContainsString('__djot_heading_ref_', $html);
         $this->assertStringContainsString("[[Head]] and [[Head|x]]\n:::", (new HtmlToDjot(trustedRoundTrip: true))->convert($html));
     }
+
+    public function testAuthoredLinkWithTheMarkerPrefixIsUntouched(): void
+    {
+        $converter = new DjotConverter();
+        $converter->addExtension(new HeadingReferenceExtension());
+
+        $html = $converter->convert("# Intro\n\n[doc](__djot_heading_ref_manual){data-heading-ref=Intro} [doc](__djot_heading_ref_manual) [[Intro]]");
+
+        $this->assertStringContainsString('<a href="__djot_heading_ref_manual" data-heading-ref="Intro">doc</a> <a href="__djot_heading_ref_manual">doc</a>', $html);
+        $this->assertStringContainsString('<a href="#Intro" class="heading-ref">Intro</a>', $html);
+    }
 }

@@ -33,11 +33,6 @@ use Random\RandomException;
  */
 class HeadingReferenceExtension implements ResettableExtensionInterface, BeforeRenderExtensionInterface
 {
-    /**
-     * @var string
-     */
-    private const PLACEHOLDER = '__djot_heading_ref_';
-
     protected bool $roundTripMode = false;
 
     private ?InlineParser $inlineParser = null;
@@ -172,9 +167,9 @@ class HeadingReferenceExtension implements ResettableExtensionInterface, BeforeR
     protected function generatePlaceholderPrefix(): string
     {
         try {
-            return self::PLACEHOLDER . bin2hex(random_bytes(8)) . '_';
+            return '__djot_heading_ref_' . bin2hex(random_bytes(8)) . '_';
         } catch (RandomException) {
-            return self::PLACEHOLDER . uniqid('', true) . '_';
+            return '__djot_heading_ref_' . uniqid('', true) . '_';
         }
     }
 
@@ -225,21 +220,16 @@ class HeadingReferenceExtension implements ResettableExtensionInterface, BeforeR
     protected function resolveRenderedReferences(string $html): string
     {
         if ($this->placeholders !== []) {
-            $prefixes = array_map(
-                fn (string $prefix): string => preg_quote($this->escapeAttribute($prefix), '/'),
-                array_filter([self::PLACEHOLDER, $this->placeholderPrefix], static fn (string $prefix): bool => $prefix !== ''),
-            );
             // One pass for all references keeps the time linear.
             $html = preg_replace_callback(
-                '/<a\b(?P<before>[^>]*)\bhref="(?P<placeholder>(?:' . implode('|', $prefixes) . ')[^"]*)"(?P<after>[^>]*)>(?P<text>[^<]*)<\/a>/',
+                '/<a\b(?P<before>[^>]*)\bhref="(?P<placeholder>' . preg_quote($this->escapeAttribute($this->placeholderPrefix), '/') . '[^"]*)"(?P<after>[^>]*)>(?P<text>[^<]*)<\/a>/',
                 $this->resolveRenderedReference(...),
                 $html,
             ) ?? $html;
         }
 
+        // The random prefix and the counter stay: they tell the links of all documents parsed so far from written ones.
         $this->placeholders = [];
-        $this->placeholderCounter = 0;
-        $this->placeholderPrefix = '';
 
         return $html;
     }
@@ -291,8 +281,8 @@ class HeadingReferenceExtension implements ResettableExtensionInterface, BeforeR
 
             if (
                 $placeholder !== null
-                && (str_starts_with($placeholder, self::PLACEHOLDER)
-                    || ($this->placeholderPrefix !== '' && str_starts_with($placeholder, $this->placeholderPrefix)))
+                && $this->placeholderPrefix !== ''
+                && str_starts_with($placeholder, $this->placeholderPrefix)
                 && $target !== null
             ) {
                 $displayText = '';
