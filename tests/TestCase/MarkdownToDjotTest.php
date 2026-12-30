@@ -1405,6 +1405,12 @@ DJOT;
             'escaped quote in a reference title' => ["[r]: /u \"a \\\"q\\\" b\"\n", "{title=\"a \\\"q\\\" b\"}\n[r]: /u\n"],
             'indented code after a paragraph that left the list' => ["- item\n\n Text\n\n    *literal*\n", "- item\n\n Text\n\n```\n*literal*\n```\n"],
             'setext heading in a tight parenthesis list' => ["1) first\n2) Title\n   ---\n3) next\n", "1) first\n2) ## Title\n3) next\n"],
+            'setext heading in a nested list under a parenthesis item' => ["1) parent\n   - Child\n     ===\n", "1) parent\n\n   - # Child\n"],
+            'indented code marker after a wide ordered item' => ["100. item\n\n    - *literal*\n", "100. item\n\n```\n- *literal*\n```\n"],
+            'reference destination with a space and an escaped reference' => [
+                "[r]: /a&#32;b\\&amp;c&#92;_d \"Tip\"\n",
+                "{title=\"Tip\"}\n[r]: /a%20b&amp;c\\_d\n",
+            ],
             'indented list marker at the root is code' => ["    - example\n    *literal*\n", "```\n- example\n*literal*\n```\n"],
             'quote outside the list item' => ["- item\n\n  > Title\n> ---\n", "- item\n\n  > Title\n> ---\n"],
             'pre element in a block quote' => ["> <pre>\n>\n> Title\n> ---\n> </pre>\n", "> <pre>\n>\n> Title\n> ---\n> </pre>\n"],
@@ -1432,6 +1438,13 @@ DJOT;
         $this->converter->convert(str_repeat("- a\n\n  b\n", 4000));
         $this->converter->convert(str_repeat("> a\n", 16000));
         $this->assertLessThan(5.0, microtime(true) - $start);
+    }
+
+    public function testLongReferenceTitleIsConverted(): void
+    {
+        $title = str_repeat('a', 10000);
+
+        $this->assertSame("{title=\"$title\"}\n[r]: /u\n", $this->converter->convert("[r]: /u \"$title\"\n"));
     }
 
     public function testReferenceTitleReachesTheLink(): void

@@ -307,9 +307,10 @@ class MarkdownToDjot
             }
 
             // A line indented less than any item's content after a blank line has left the list.
-            $leftList = $wasInList && $prevLineType === 'blank'
-                && preg_match('/^(?:[-+*]|\d{1,9}[.)])(?:\s|$)/', $trimmed) !== 1
-                && $this->column(substr($line, 0, strspn($line, " \t")), 0) < $outerItemColumn;
+            $lineColumn = $this->column(substr($line, 0, strspn($line, " \t")), 0);
+            // A marker there starts a sibling item, unless it is indented code.
+            $leftList = $wasInList && $prevLineType === 'blank' && $lineColumn < $outerItemColumn
+                && ($lineColumn >= 4 || preg_match('/^(?:[-+*]|\d{1,9}[.)])(?:\s|$)/', $trimmed) !== 1);
             $inList = $inList && !$leftList;
             if (
                 !$isLiteral && !$inHtmlBlock && !$inParagraph && (!$wasInList || $leftList) && !$inFootnote
@@ -364,7 +365,7 @@ class MarkdownToDjot
                 if (
                     $prevLineType !== 'blank' && $i !== $containerHeadingEnd + 1
                     && ($isQuote ? $prevLineType !== 'blockquote' : preg_match('/^\s*(?:[-+*]|\d{1,9}[.)])\s/', $line) === 1)
-                    && ($isQuote || !$wasInList || $isNestedContent)
+                    && ($isQuote || !$wasInList || ($currentIndent >= $outerItemColumn && ($prevLineType !== 'list' || $currentIndent > $prevIndent)))
                 ) {
                     $result[] = '';
                 }
@@ -382,14 +383,14 @@ class MarkdownToDjot
 
             $isReferenceDefinition = !$isLiteral && !$inHtmlBlock && (!$inParagraph || $afterReferenceDefinition)
                 && preg_match(
-                    '/^( {0,3}\[(?!\^)[^\]]+\]:)[ \t]*(<[^<>\s]*>|[^\s<]\S*)(?:[ \t]+("(?:\\\\.|[^"\\\\])*"|\'(?:\\\\.|[^\'\\\\])*\'|\((?:\\\\.|[^()\\\\])*\)))?[ \t]*(\r?)$/',
+                    '/^( {0,3}\[(?!\^)[^\]]+\]:)[ \t]*(<[^<>\s]*>|[^\s<]\S*)(?:[ \t]+("(?:\\\\.|[^"\\\\]++)*+"|\'(?:\\\\.|[^\'\\\\]++)*+\'|\((?:\\\\.|[^()\\\\]++)*+\)))?[ \t]*(\r?)$/',
                     $line,
                     $definition,
                 ) === 1;
             // Djot takes a reference title from an attribute block, not from the definition.
             $definedTitle = $isReferenceDefinition ? $definition[3] : '';
             $titleLine = $isReferenceDefinition && $definedTitle === '' && $i + 1 < $lineCount
-                && preg_match('/^[ \t]*("(?:\\\\.|[^"\\\\])*"|\'(?:\\\\.|[^\'\\\\])*\'|\((?:\\\\.|[^()\\\\])*\))[ \t]*\r?$/', $lines[$i + 1], $nextTitle) === 1;
+                && preg_match('/^[ \t]*("(?:\\\\.|[^"\\\\]++)*+"|\'(?:\\\\.|[^\'\\\\]++)*+\'|\((?:\\\\.|[^()\\\\]++)*+\))[ \t]*\r?$/', $lines[$i + 1], $nextTitle) === 1;
             $title = $titleLine ? $nextTitle[1] : $definedTitle;
             if ($isReferenceDefinition && $title !== '' && !$inList) {
                 if (!$afterReferenceDefinition && $result !== [] && trim($result[count($result) - 1]) !== '') {
@@ -399,8 +400,16 @@ class MarkdownToDjot
                 if ($attribute !== '') {
                     $result[] = $attribute . $definition[4];
                 }
-                $destination = html_entity_decode(trim($definition[2], '<>'), ENT_QUOTES | ENT_HTML5, 'UTF-8');
-                $result[] = $definition[1] . ' ' . preg_replace('/\\\\([!-\/:-@\[-`{-~])/', '$1', $destination) . $definition[4];
+                $destination = preg_replace_callback(
+                    '/\\\\[!-\/:-@\[-`{-~]|&(?:#[0-9]+|#x[0-9A-Fa-f]+|[A-Za-z][A-Za-z0-9]+);/',
+                    static fn (array $match): string => $match[0][0] === '\\'
+                        ? substr($match[0], 1)
+                        : html_entity_decode($match[0], ENT_QUOTES | ENT_HTML5, 'UTF-8'),
+                    trim($definition[2], '<>'),
+                ) ?? $definition[2];
+                // A Djot destination is one token.
+                $destination = (string)preg_replace_callback('/\s/', static fn (array $match): string => rawurlencode($match[0]), $destination);
+                $result[] = $definition[1] . ' ' . $destination . $definition[4];
                 $i += $titleLine ? 1 : 0;
                 // Djot appends an indented line to the destination.
                 if ($i + 1 < $lineCount && preg_match('/^[ \t]+\S/', $lines[$i + 1]) === 1) {
