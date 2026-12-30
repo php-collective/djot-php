@@ -383,6 +383,14 @@ class MarkdownRenderer implements RendererInterface
 
     protected function renderParagraph(Paragraph $node): string
     {
+        return $this->renderText($node) . "\n\n";
+    }
+
+    /**
+     * The inline content of $node as the text of a paragraph.
+     */
+    private function renderText(Paragraph|Caption $node): string
+    {
         $this->atLineStart = true;
         $content = $this->renderChildren($node);
         $this->atLineStart = false;
@@ -394,7 +402,7 @@ class MarkdownRenderer implements RendererInterface
             $content,
         ) ?? $content;
 
-        return $this->keepOuterBreaks($content) . "\n\n";
+        return $this->keepOuterBreaks($content);
     }
 
     /**
@@ -1461,7 +1469,7 @@ class MarkdownRenderer implements RendererInterface
 
     protected function renderCaption(Caption $node): string
     {
-        return trim($this->renderChildren($node)) . "\n\n";
+        return trim($this->renderText($node)) . "\n\n";
     }
 
     /**

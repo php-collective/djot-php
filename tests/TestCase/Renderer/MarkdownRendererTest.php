@@ -1508,4 +1508,13 @@ DJOT;
 
         $this->assertSame("| A |\n| --- |\n| B |\n\n**Totals**\n\nafter\n", (new MarkdownRenderer())->render($document));
     }
+
+    public function testCaptionLikeABlockStaysText(): void
+    {
+        $render = static fn (string $djot): string => (new MarkdownRenderer())->render((new DjotConverter())->parse($djot));
+
+        $this->assertSame("| A |\n\n1\\. First\n", $render("| A |\n^ 1. First"));
+        $this->assertSame("| A |\n\n\\- item\n", $render("| A |\n^ - item"));
+        $this->assertSame("> q\n\n\\- item\n", $render("> q\n^ - item"));
+    }
 }
