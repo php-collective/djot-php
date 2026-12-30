@@ -1854,6 +1854,12 @@ class InlineParser
                         continue;
                     }
                 }
+                $skipEnd = $this->quotePairSkipEnd($text, $i);
+                if ($skipEnd !== null) {
+                    $i = $skipEnd - 1;
+
+                    continue;
+                }
                 if ($char === '[' && ($text[$i + 1] ?? '') === '^' && $lastBracket !== false && $lastBracket >= $i + 2) {
                     $end = strpos($text, ']', $i + 2);
                     if ($end !== false) {
@@ -1937,6 +1943,45 @@ class InlineParser
         }
 
         return $this->quotePairEnds[$pos] ?? null;
+    }
+
+    /**
+     * End (exclusive) of an attribute payload, autolink, link destination or
+     * reference label at $i, whose quotes never pair with quotes in the text.
+     */
+    private function quotePairSkipEnd(string $text, int $i): ?int
+    {
+        $char = $text[$i];
+        if ($char === '{') {
+            $attrEnd = $this->findAttributeEnd($text, $i);
+            if (
+                $attrEnd !== null
+                && !isset($this->invalidAttributeStarts[$i])
+                && preg_match('/^\s*[.#a-zA-Z%]/', substr($text, $i + 1, $attrEnd - $i - 1)) === 1
+                && AttributeParser::isValid(substr($text, $i + 1, $attrEnd - $i - 1))
+            ) {
+                return $attrEnd + 1;
+            }
+
+            return null;
+        }
+        if ($char === '<') {
+            return $this->findAutolinkEnd($text, $i);
+        }
+        if ($char !== ']') {
+            return null;
+        }
+        $next = $text[$i + 1] ?? '';
+        if ($next === '(') {
+            return $this->findLinkDestinationEnd($text, $i + 1);
+        }
+        if ($next === '[') {
+            $labelEnd = strpos($text, ']', $i + 2);
+
+            return $labelEnd === false ? null : $labelEnd + 1;
+        }
+
+        return null;
     }
 
     /**

@@ -824,6 +824,15 @@ class BlockParser
     protected function parseBlocks(Node $parent, array $lines, int $indent, ?array $lineMap = null): void
     {
         if ($this->nestingDepth >= self::MAX_NESTING_DEPTH) {
+            // A definition body still gives its trailing attribute line to the dd.
+            $body = $this->definitionBody;
+            if (
+                $body !== null && $body['last'] !== null && $body['depth'] === $this->nestingDepth + 1
+                && $lines === $body['lines']
+            ) {
+                $this->definitionBody['trailing'] = true;
+                $lines = array_slice($lines, 0, $body['last']);
+            }
             $text = implode("\n", $lines);
             if (trim($text) !== '') {
                 $paragraph = new Paragraph();
