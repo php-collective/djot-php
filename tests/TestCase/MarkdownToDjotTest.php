@@ -1604,6 +1604,11 @@ DJOT;
                 "10. a\n\n    [x](/u \"T\")\n",
                 '<ol start="10"><li><p>a</p><p><a href="/u" title="T">x</a></p></li></ol>',
             ],
+            'title right after a footnote reference' => [
+                "a[^r][b](/u \"t\")\n",
+                '<p>a<a id="fnref1" href="#fn1" role="doc-noteref"><sup>1</sup></a><a href="/u" title="t">b</a></p>'
+                    . '<section role="doc-endnotes"><hr><ol><li id="fn1"><p><a href="#fnref1" role="doc-backlink">↩︎</a></p></li></ol></section>',
+            ],
             'title on an indented quote line' => [
                 "> para\n>     [x](/u \"T\")\n",
                 '<blockquote><p>para<a href="/u" title="T">x</a></p></blockquote>',
@@ -1722,6 +1727,22 @@ DJOT;
             'link right after a reference' => [
                 "[r]: /1\n\n[x][r][R](/foo)\n",
                 '<p><a href="/1">x</a><a href="/foo">R</a></p>',
+            ],
+            'title right after a collapsed reference' => [
+                "[r]: /1\n\n[r][][b](/u \"t\")\n",
+                '<p><a href="/1">r</a><a href="/u" title="t">b</a></p>',
+            ],
+            'example in top-level HTML' => [
+                "[r]: /1\n\n<pre>\n[r]: /a&amp;b\n</pre>\n\n[r]\n",
+                '<p>&lt;pre&gt;[r]: /a&amp;b&lt;/pre&gt;</p><p><a href="/1">r</a></p>',
+            ],
+            'after unclosed HTML in the item before' => [
+                "- <pre>\n- new\n\n  [r]: /u\n\n[r]\n",
+                '<ul><li><p>&lt;pre&gt;</p></li><li><p>new</p></li></ul><p><a href="/u">r</a></p>',
+            ],
+            'defined again in a third-level item, with a title' => [
+                "[r]: /1 \"t\"\n\n- - - [r]: /2\n\n[r]\n",
+                '<ul><li><ul><li><ul><li></li></ul></li></ul></li></ul><p><a href="/1" title="t">r</a></p>',
             ],
             'brackets in a link destination' => ["[r]: /1\n\n[x](/u?[r]=1)\n", '<p><a href="/u?[r]=1">x</a></p>'],
             'label over two lines' => ["[a b]: /1\n[A B]: /2\n\n[x][A\nB]\n", '<p><a href="/1">x</a></p>'],
