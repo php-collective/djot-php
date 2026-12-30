@@ -8,9 +8,11 @@ use Djot\DjotConverter;
 use Djot\Node\Block\TableCell;
 use Djot\Node\Block\TableRow;
 use Djot\Parser\BlockParser;
+use Djot\Parser\MixedTableSpanIndex;
 use Djot\Parser\UnitTableSpanIndex;
 use Djot\Renderer\MarkdownRenderer;
 use PHPUnit\Framework\TestCase;
+use ReflectionProperty;
 
 class MixedTableSpanIndexTest extends TestCase
 {
@@ -230,6 +232,7 @@ class MixedTableSpanIndexTest extends TestCase
     {
         $shapes = [
             'separators' => [1000, static fn (int $n): string => '|a|' . str_repeat('<|', $n) . "\n" . str_repeat("|^|\n|---|\n", $n)],
+            'separators right below the wide row' => [1000, static fn (int $n): string => "|a|b|\n|^|x|\n|a|" . str_repeat('<|', $n) . "\n" . str_repeat("|---|\n", $n)],
             'expiring wide row' => [1000, static fn (int $n): string => '|^|<|' . str_repeat(' |', $n) . "\n" . str_repeat("| |\n", $n)],
         ];
         $time = static function (string $source): float {
@@ -255,6 +258,21 @@ class MixedTableSpanIndexTest extends TestCase
 
             $this->assertLessThan(20.0, $large / max($small, 0.0001), $name);
         }
+    }
+
+    /**
+     * Cells that end below a longer span leave the index instead of piling up per column.
+     */
+    public function testExpiredCellsLeaveTheIndex(): void
+    {
+        $source = "|a|<|b|\n" . str_repeat("|<|x|^|^|^|\n|<|<|<|^|x|\n", 50);
+        $table = (new DjotConverter())->parse($source)->getChildren()[0];
+        $rows = $table->getChildren();
+        $index = new MixedTableSpanIndex();
+        $index->findOrigin($rows, 0, count($rows));
+
+        $buried = (new ReflectionProperty($index, 'buried'))->getValue($index);
+        $this->assertLessThan(5, array_sum(array_map(count(...), $buried)));
     }
 
     public function testHeaderRowKeepsTheIndexedCells(): void

@@ -4273,7 +4273,7 @@ class BlockParser
                         // Replace last row
                         $table->replaceChild($lastRowIndex, $headerRow);
                         $unitSpans?->replaceRow($headerRow, $lastRowIndex);
-                        $mixedSpans?->replaceCells($lastRow->getChildren(), $headerRow->getChildren());
+                        $mixedSpans?->replaceLastRow($headerRow, $lastRowIndex);
                         if ($indexedSpans) {
                             $oldCells = $lastRow->getChildren();
                             $newCells = $headerRow->getChildren();
@@ -4475,8 +4475,8 @@ class BlockParser
                     }
                     if (!$indexedSpans && $unitSpans === null) {
                         if ($mixedEligible) {
-                            $mixedSpans ??= MixedTableSpanIndex::fromRows($tableChildren);
-                            $cellAbove = $mixedSpans->findOrigin($colPosition, $currentRowIndex);
+                            $mixedSpans ??= new MixedTableSpanIndex();
+                            $cellAbove = $mixedSpans->findOrigin($tableChildren, $colPosition, $currentRowIndex);
                         } else {
                             $cellAbove = $this->findRowspanCellAbove($tableChildren, $currentRowIndex, $colPosition);
                         }
@@ -4615,8 +4615,8 @@ class BlockParser
 
                     // Look in previous rows for the cell that spans into this column
                     if ($mixedEligible) {
-                        $mixedSpans ??= MixedTableSpanIndex::fromRows($tableChildren);
-                        $cellFound = $mixedSpans->findOrigin($targetCol, $currentRowIndex);
+                        $mixedSpans ??= new MixedTableSpanIndex();
+                        $cellFound = $mixedSpans->findOrigin($tableChildren, $targetCol, $currentRowIndex);
                     } else {
                         $cellFound = $this->findRowspanCellAbove($tableChildren, $currentRowIndex, $targetCol);
                     }
@@ -4648,7 +4648,7 @@ class BlockParser
             $rowHasCells = !$mixedEligible || in_array('cell', array_column($rowCellData, 'type'), true);
             if ($hasRowspans && !$indexedSpans && $unitSpans === null && $rowHasCells) {
                 if ($mixedEligible) {
-                    $mixedSpans ??= MixedTableSpanIndex::fromRows($tableChildren);
+                    $mixedSpans ??= new MixedTableSpanIndex();
                     $occupiedColumns = $mixedSpans->overlappingColumns($tableChildren, $currentRowIndex);
                     $remove = [];
                     foreach ($rowCellData as $cellInfo) {
@@ -4661,7 +4661,6 @@ class BlockParser
                     $this->removeOverlappingCells($table, $row, $rowCellData, $currentRowIndex);
                 }
             }
-            $mixedSpans?->addRow($row, $currentRowIndex);
 
             if ($indexedSpans) {
                 foreach ($rowCellData as $cellInfo) {

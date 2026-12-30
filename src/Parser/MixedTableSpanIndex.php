@@ -6,7 +6,6 @@ namespace Djot\Parser;
 
 use Djot\Node\Block\TableCell;
 use Djot\Node\Block\TableRow;
-use Djot\Node\Node;
 
 /**
  * Legacy rowspan placement for tables with colspans, kept incrementally.
@@ -15,6 +14,9 @@ use Djot\Node\Node;
  * that row, and a cell grows only while it reaches the row above, so a
  * placement never changes once its row is added. Only cells that still reach
  * the next row are kept, so memory is bounded by the live spans, not the table.
+ *
+ * Every map holds the same slot object per cell, so a header row swaps its cells
+ * without touching the columns they span.
  *
  * @internal
  */
@@ -30,144 +32,121 @@ final class MixedTableSpanIndex
     /**
      * Column => the cell of that row at the same column counted without skips (BlockParser::getCellRowspanAt()).
      *
-     * @var array<int, \Djot\Node\Block\TableCell>
+     * @var array<int, \Djot\Parser\MixedTableSlot>
      */
-    private array $occupancyCell = [];
+    private array $occupancySlot = [];
 
     /**
-     * Cells whose span reaches the next row, by object id; flat maps keep a wide row cheap.
+     * Cells whose span reaches the next row.
      *
-     * @var array<int, \Djot\Node\Block\TableCell>
+     * @var list<\Djot\Parser\MixedTableSlot>
      */
-    private array $liveCell = [];
+    private array $live = [];
 
     /**
-     * @var array<int, int>
+     * Cells of the last added row, in order.
+     *
+     * @var list<\Djot\Parser\MixedTableSlot>
      */
-    private array $liveRow = [];
-
-    /**
-     * @var array<int, int>
-     */
-    private array $liveStart = [];
-
-    /**
-     * @var array<int, int>
-     */
-    private array $liveEnd = [];
+    private array $lastRow = [];
 
     /**
      * Column => the live cell placed over it in the lowest row.
      *
-     * @var array<int, \Djot\Node\Block\TableCell>
+     * @var array<int, \Djot\Parser\MixedTableSlot>
      */
-    private array $topCell = [];
+    private array $top = [];
 
     /**
-     * Column => older live cells under the top one, oldest first; entries may have expired.
+     * Column => older live cells under the top one by object id, oldest first.
      *
-     * @var array<int, list<\Djot\Node\Block\TableCell>>
+     * @var array<int, array<int, \Djot\Parser\MixedTableSlot>>
      */
     private array $buried = [];
 
-    /**
-     * Most entries $live held since it was last rebuilt; unset() never shrinks a PHP array.
-     */
-    private int $livePeak = 0;
+    private int $nextRow = 0;
 
     /**
+     * Add the finished rows not indexed yet; a table without further lookups costs nothing.
+     *
      * @param array<\Djot\Node\Node> $rows
      */
-    public static function fromRows(array $rows): self
+    private function sync(array $rows): void
     {
-        $index = new self();
-        foreach ($rows as $rowIndex => $row) {
+        for ($count = count($rows); $this->nextRow < $count; $this->nextRow++) {
+            $row = $rows[$this->nextRow];
             if ($row instanceof TableRow) {
-                $index->addRow($row, $rowIndex);
+                $this->addRow($row, $this->nextRow);
             }
         }
-
-        return $index;
     }
 
-    /**
-     * Add a finished row; call in row order, after the row's own rowspan markers are applied.
-     */
-    public function addRow(TableRow $row, int $rowIndex): void
+    private function addRow(TableRow $row, int $rowIndex): void
     {
-        $expired = [];
-        foreach ($this->liveRow as $id => $liveRow) {
-            if ($liveRow + $this->liveCell[$id]->getRowspan() <= $rowIndex) {
-                $expired[] = $id;
+        $live = [];
+        foreach ($this->live as $slot) {
+            if ($slot->row + $slot->cell->getRowspan() <= $rowIndex) {
+                $this->drop($slot);
+            } else {
+                $live[] = $slot;
             }
         }
-        foreach ($expired as $id) {
-            $this->drop($id);
-        }
-        // Iterating a sparse array still walks its holes, so rebuild it once it has shrunk.
-        if (count($this->liveRow) * 4 < $this->livePeak) {
-            $this->liveCell = array_filter($this->liveCell, static fn (): bool => true);
-            $this->liveRow = array_filter($this->liveRow, static fn (): bool => true);
-            $this->liveStart = array_filter($this->liveStart, static fn (): bool => true);
-            $this->liveEnd = array_filter($this->liveEnd, static fn (): bool => true);
-            $this->livePeak = count($this->liveRow);
-        }
+        $this->live = $live;
 
-        /** @var list<\Djot\Node\Block\TableCell> $cells */
-        $cells = [];
+        $this->lastRow = [];
         foreach ($row->getChildren() as $cell) {
             if ($cell instanceof TableCell) {
-                $cells[] = $cell;
+                $slot = new MixedTableSlot($cell, $rowIndex);
+                $this->lastRow[] = $slot;
+                $this->live[] = $slot;
             }
         }
         $position = 0;
         $naive = 0;
-        $cellCount = count($cells);
-        $naiveEnd = $cells === [] ? 0 : $cells[0]->getColspan();
-        foreach ($cells as $cell) {
+        $naiveEnd = $this->lastRow === [] ? 0 : $this->lastRow[0]->cell->getColspan();
+        foreach ($this->lastRow as $slot) {
             while (isset($this->occupancyRow[$position])) {
-                $above = $this->occupancyCell[$position] ?? null;
-                if ($this->occupancyRow[$position] + ($above !== null ? $above->getRowspan() : 1) <= $rowIndex) {
+                $above = $this->occupancySlot[$position] ?? null;
+                if ($this->occupancyRow[$position] + ($above !== null ? $above->cell->getRowspan() : 1) <= $rowIndex) {
                     break;
                 }
                 $position++;
             }
-            $end = $position + $cell->getColspan();
-            for ($column = $position; $column < $end; $column++) {
-                while ($naive < $cellCount && $naiveEnd <= $column) {
+            $slot->start = $position;
+            $slot->end = $position + $slot->cell->getColspan();
+            for (; $position < $slot->end; $position++) {
+                while (isset($this->lastRow[$naive]) && $naiveEnd <= $position) {
                     $naive++;
-                    $naiveEnd += isset($cells[$naive]) ? $cells[$naive]->getColspan() : 0;
+                    $naiveEnd += isset($this->lastRow[$naive]) ? $this->lastRow[$naive]->cell->getColspan() : 0;
                 }
-                $this->occupancyRow[$column] = $rowIndex;
-                if (isset($cells[$naive])) {
-                    $this->occupancyCell[$column] = $cells[$naive];
+                $this->occupancyRow[$position] = $rowIndex;
+                if (isset($this->lastRow[$naive])) {
+                    $this->occupancySlot[$position] = $this->lastRow[$naive];
                 } else {
-                    unset($this->occupancyCell[$column]);
+                    unset($this->occupancySlot[$position]);
                 }
-                if (isset($this->topCell[$column])) {
-                    $this->buried[$column][] = $this->topCell[$column];
+                if (isset($this->top[$position])) {
+                    $this->buried[$position][spl_object_id($this->top[$position])] = $this->top[$position];
                 }
-                $this->topCell[$column] = $cell;
+                $this->top[$position] = $slot;
             }
-            $id = spl_object_id($cell);
-            $this->liveCell[$id] = $cell;
-            $this->liveRow[$id] = $rowIndex;
-            $this->liveStart[$id] = $position;
-            $this->liveEnd[$id] = $end;
-            $position = $end;
         }
-        $this->livePeak = max($this->livePeak, count($this->liveRow));
     }
 
     /**
      * The cell a rowspan marker at $column in row $rowIndex extends: the lowest placed
      * cell over that column whose span reaches the row above.
+     *
+     * @param array<\Djot\Node\Node> $rows The rows above
+     * @param int $column
+     * @param int $rowIndex
      */
-    public function findOrigin(int $column, int $rowIndex): ?TableCell
+    public function findOrigin(array $rows, int $column, int $rowIndex): ?TableCell
     {
-        $cell = $this->topCell[$column] ?? null;
+        $this->sync($rows);
+        $slot = $this->top[$column] ?? null;
 
-        return $cell !== null && $this->liveRow[spl_object_id($cell)] + $cell->getRowspan() >= $rowIndex ? $cell : null;
+        return $slot !== null && $slot->row + $slot->cell->getRowspan() >= $rowIndex ? $slot->cell : null;
     }
 
     /**
@@ -177,17 +156,18 @@ final class MixedTableSpanIndex
      * the cells that reach past $rowIndex. Rows without such a cell mark nothing, so only
      * the rows of live cells are walked.
      *
-     * @param array<\Djot\Node\Node> $rows
+     * @param array<\Djot\Node\Node> $rows The rows above
      * @param int $rowIndex
      *
      * @return array<int, true>
      */
     public function overlappingColumns(array $rows, int $rowIndex): array
     {
+        $this->sync($rows);
         $sourceRows = [];
-        foreach ($this->liveRow as $id => $row) {
-            if ($row + $this->liveCell[$id]->getRowspan() > $rowIndex) {
-                $sourceRows[$row] = true;
+        foreach ($this->live as $slot) {
+            if ($slot->row + $slot->cell->getRowspan() > $rowIndex) {
+                $sourceRows[$slot->row] = true;
             }
         }
         ksort($sourceRows);
@@ -219,74 +199,38 @@ final class MixedTableSpanIndex
     }
 
     /**
-     * Swap the cells of the last added row, recreated as a header row; slot by slot, same spans.
-     *
-     * @param array<\Djot\Node\Node> $oldCells
-     * @param array<\Djot\Node\Node> $newCells
+     * Swap the cells of the last finished row for those of its header row; same order, same spans.
      */
-    public function replaceCells(array $oldCells, array $newCells): void
+    public function replaceLastRow(TableRow $headerRow, int $rowIndex): void
     {
-        $replacements = [];
-        $old = array_values(array_filter($oldCells, static fn (Node $cell): bool => $cell instanceof TableCell));
-        $new = array_values(array_filter($newCells, static fn (Node $cell): bool => $cell instanceof TableCell));
-        foreach ($old as $slot => $cell) {
-            if (isset($new[$slot])) {
-                $replacements[spl_object_id($cell)] = $new[$slot];
-            }
-        }
-        if ($replacements === []) {
+        if ($this->nextRow <= $rowIndex) {
             return;
         }
-        // Only the last added row is recreated. Its cells are all still live, and only
-        // the columns they were placed over can name them.
-        foreach ($replacements as $id => $replacement) {
-            for ($column = $this->liveStart[$id] ?? 0; $column < ($this->liveEnd[$id] ?? 0); $column++) {
-                $cell = $this->occupancyCell[$column] ?? null;
-                if ($cell !== null && isset($replacements[spl_object_id($cell)])) {
-                    $this->occupancyCell[$column] = $replacements[spl_object_id($cell)];
-                }
-            }
-        }
-        foreach ($replacements as $id => $replacement) {
-            if (!isset($this->liveCell[$id])) {
-                continue;
-            }
-            $old = $this->liveCell[$id];
-            $newId = spl_object_id($replacement);
-            $this->liveCell[$newId] = $replacement;
-            $this->liveRow[$newId] = $this->liveRow[$id];
-            $this->liveStart[$newId] = $this->liveStart[$id];
-            $this->liveEnd[$newId] = $this->liveEnd[$id];
-            unset($this->liveCell[$id], $this->liveRow[$id], $this->liveStart[$id], $this->liveEnd[$id]);
-            for ($column = $this->liveStart[$newId]; $column < $this->liveEnd[$newId]; $column++) {
-                // The last added row is the lowest, so its cells are on top.
-                if (($this->topCell[$column] ?? null) === $old) {
-                    $this->topCell[$column] = $replacement;
-                }
+        $slot = 0;
+        foreach ($headerRow->getChildren() as $cell) {
+            if ($cell instanceof TableCell && isset($this->lastRow[$slot])) {
+                $this->lastRow[$slot++]->cell = $cell;
             }
         }
     }
 
-    private function drop(int $id): void
+    private function drop(MixedTableSlot $slot): void
     {
-        $cell = $this->liveCell[$id];
-        for ($column = $this->liveStart[$id]; $column < $this->liveEnd[$id]; $column++) {
-            if (($this->topCell[$column] ?? null) !== $cell) {
-                continue;
-            }
-            unset($this->topCell[$column]);
-            while (($this->buried[$column] ?? []) !== []) {
-                $below = array_pop($this->buried[$column]);
-                if (($this->liveCell[spl_object_id($below)] ?? null) === $below) {
-                    $this->topCell[$column] = $below;
-
-                    break;
+        $id = spl_object_id($slot);
+        for ($column = $slot->start; $column < $slot->end; $column++) {
+            if ($this->top[$column] !== $slot) {
+                unset($this->buried[$column][$id]);
+            } else {
+                $below = isset($this->buried[$column]) ? array_pop($this->buried[$column]) : null;
+                if ($below !== null) {
+                    $this->top[$column] = $below;
+                } else {
+                    unset($this->top[$column]);
                 }
             }
             if (($this->buried[$column] ?? null) === []) {
                 unset($this->buried[$column]);
             }
         }
-        unset($this->liveCell[$id], $this->liveRow[$id], $this->liveStart[$id], $this->liveEnd[$id]);
     }
 }
