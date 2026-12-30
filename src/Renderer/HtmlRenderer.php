@@ -354,6 +354,15 @@ class HtmlRenderer implements RendererInterface
 
     public function render(Document $document): string
     {
+        try {
+            return $this->renderDocument($document);
+        } finally {
+            $this->sharedRenderContext->releaseNodes();
+        }
+    }
+
+    private function renderDocument(Document $document): string
+    {
         return $this->withRenderContext(
             $this->sharedRenderContext,
             function () use ($document): string {

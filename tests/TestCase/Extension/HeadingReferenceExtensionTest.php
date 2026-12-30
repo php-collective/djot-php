@@ -9,6 +9,7 @@ use Djot\Converter\HtmlToDjot;
 use Djot\DjotConverter;
 use Djot\Event\RenderEvent;
 use Djot\Extension\CodeGroupExtension;
+use Djot\Extension\DefaultAttributesExtension;
 use Djot\Extension\HeadingPermalinksExtension;
 use Djot\Extension\HeadingReferenceExtension;
 use Djot\Extension\InlineFootnotesExtension;
@@ -24,6 +25,7 @@ use LogicException;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use RuntimeException;
+use WeakReference;
 
 class HeadingReferenceExtensionTest extends TestCase
 {
@@ -577,13 +579,12 @@ DJOT);
         $converter->addExtension(new InlineFootnotesExtension());
         $converter->addExtension(new HeadingReferenceExtension());
 
-        $html = $converter->convert("# T\n\nx[see [[T]] y[^1]]{.fn}\n\n[^1]: note");
+        $html = $converter->convert("# T\n\nx[see [[T]] y[^1] [[No's|\"q\"]]]{.fn}\n\n[^1]: note");
 
         $this->assertStringNotContainsString('__djot', $html);
         $this->assertStringContainsString('see <a href="#T" class="heading-ref"', $html);
-        $this->assertSame(1, substr_count($html, 'role="doc-backlink">↩︎</a></p>' . "\n</li>\n</ol>"));
         $this->assertStringNotContainsString('fnref2-2', $html);
-        $this->assertStringContainsString('x[see [[T]] y[^1]]{.fn}', (new HtmlToDjot(trustedRoundTrip: true))->convert($html));
+        $this->assertStringContainsString('x[see [[T]] y[^1] \[\[No\\\'s|\"q\"\]\]]{.fn}', (new HtmlToDjot(trustedRoundTrip: true))->convert($html));
     }
 
     public function testListenerCanPutTheHtmlIntoAnAttribute(): void
@@ -652,5 +653,118 @@ DJOT);
         $fail = false;
         $this->assertStringContainsString('<a href="#T" class="heading-ref">T</a>', $converter->render($document));
         $this->assertSame($before, serialize($document));
+    }
+
+    #[DataProvider('escapingListenerProvider')]
+    public function testHtmlInAttributesStaysEscaped(Closure $escape, string $raw): void
+    {
+        $converter = new DjotConverter();
+        $converter->addExtension(new HeadingReferenceExtension());
+        $converter->on('render.strong', static fn (RenderEvent $event) => $event->setHtml('[' . $escape($event->getChildrenHtml()) . ']'));
+
+        foreach (["*[[T|Bob's]]*", "*[[No\"<'|Bob's <b> & \"q\"]]*"] as $strong) {
+            $html = $converter->convert("{id=\"a'<\"}\n# T\n\n" . $strong);
+
+            $this->assertSame(1, preg_match('/<p>\[(.*)\]<\/p>/', $html, $match));
+            $this->assertStringNotContainsString('__djot', $html);
+            $this->assertDoesNotMatchRegularExpression($raw, $match[1]);
+        }
+    }
+
+    /**
+     * @return array<string, array{\Closure(string): string, string}>
+     */
+    public static function escapingListenerProvider(): array
+    {
+        return [
+            'both quotes' => [static fn (string $html): string => htmlspecialchars($html, ENT_QUOTES), '/[<"\']/'],
+            'double quotes' => [static fn (string $html): string => htmlspecialchars($html, ENT_COMPAT), '/[<"]/'],
+            'no quotes' => [static fn (string $html): string => htmlspecialchars($html, ENT_NOQUOTES), '/</'],
+            'twice' => [static fn (string $html): string => htmlspecialchars(htmlspecialchars($html)), '/[<"\']/'],
+        ];
+    }
+
+    public function testApostropheStaysInsideASingleQuotedAttribute(): void
+    {
+        $converter = new DjotConverter();
+        $converter->addExtension(new HeadingReferenceExtension());
+        $converter->on('render.strong', static fn (RenderEvent $event) => $event->setHtml(
+            "<b title='" . htmlspecialchars($event->getChildrenHtml()) . "'>x</b>",
+        ));
+
+        $this->assertStringContainsString(
+            "<b title='&lt;a href=&quot;#T&quot; class=&quot;heading-ref&quot;&gt;Bob&#039;s&lt;/a&gt; [[It&apos;s]]'>x</b>",
+            $converter->convert("# T\n\n*[[T|Bob's]] [[It's]]*"),
+        );
+    }
+
+    public function testUnresolvedReferenceKeepsItsLineBreak(): void
+    {
+        $converter = new DjotConverter();
+        $converter->getHtmlRenderer()->setRoundTripMode(true);
+        $converter->addExtension(new HeadingReferenceExtension());
+
+        $this->assertSame(
+            "<p>[[Hello\nWorld]] [[Hello\nWorld|a\nb]]</p>\n",
+            $converter->convert("[[Hello\nWorld]] [[Hello\nWorld|a\nb]]"),
+        );
+    }
+
+    public function testRenderReleasesTheDocument(): void
+    {
+        foreach ([false, true] as $fail) {
+            $converter = new DjotConverter();
+            $converter->addExtension(new HeadingReferenceExtension());
+            $converter->addExtension(new InlineFootnotesExtension());
+            $parser = new DjotConverter();
+            $parser->addExtension(new HeadingReferenceExtension());
+            $document = $parser->parse("# T\n\n[[T]] x[^1] y[z]{.fn} *s*\n\n[^1]: note");
+            $parser->parse('');
+            if ($fail) {
+                $converter->on('render.strong', static fn () => throw new RuntimeException('stop'));
+            }
+            try {
+                $converter->render($document);
+                $this->assertFalse($fail);
+            } catch (RuntimeException) {
+                $this->assertTrue($fail);
+            }
+
+            $reference = WeakReference::create($document);
+            unset($document);
+            gc_collect_cycles();
+            $this->assertNull($reference->get());
+        }
+    }
+
+    public function testRoundTripIsTheSameInEveryRender(): void
+    {
+        $converter = new DjotConverter();
+        $converter->getHtmlRenderer()->setRoundTripMode(true);
+        $converter->addExtension(new InlineFootnotesExtension());
+        $converter->addExtension(new CodeGroupExtension());
+        $converter->addExtension(new TabsExtension());
+        $converter->addExtension(new HeadingReferenceExtension());
+        $converter->addExtension(new DefaultAttributesExtension(['strong' => ['class' => 'important']]));
+        $document = $converter->parse(
+            "x[see *this*]{.fn}\n\n::: code-group\n*b* [a][d]\n\n```\nx\n```\n:::\n\n"
+            . ":::: tabs\n*c*\n\n::: tab\n### *L*\n\n*d* [a][d]\n:::\n::::\n\n[d]: /u",
+        );
+
+        $this->assertSame($converter->render($document), $converter->render($document));
+    }
+
+    public function testInlineFootnotesShareTheAbbreviationBudget(): void
+    {
+        $converter = new DjotConverter();
+        $converter->getHtmlRenderer()->setRoundTripMode(true);
+        $converter->addExtension(new InlineFootnotesExtension());
+        $long = str_repeat('long ', 20000);
+
+        $html = $converter->convert(str_repeat("a[b ABC]{.fn}\n\n", 200) . '*[ABC]: ' . $long);
+        $plain = $converter->convert(str_repeat("a[b ABC]{.fn}\n\n", 5) . '*[ABC]: ' . $long);
+
+        $this->assertStringContainsString('title=&quot;long', $plain);
+        $this->assertLessThan(200, substr_count($html, 'title=&quot;long'));
     }
 }

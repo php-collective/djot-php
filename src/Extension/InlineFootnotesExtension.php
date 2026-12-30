@@ -8,7 +8,6 @@ use Djot\DjotConverter;
 use Djot\Event\RenderEvent;
 use Djot\Node\Inline\Span;
 use Djot\Renderer\HtmlRenderer;
-use Djot\Util\DivSource;
 
 /**
  * Converts spans with `.fn` class to inline footnotes
@@ -93,9 +92,7 @@ class InlineFootnotesExtension implements ExtensionInterface
             // Output the footnote reference in the same structure as regular footnotes
             $html = '<a id="fnref' . $number . '" href="#fn' . $number . '" role="doc-noteref"';
             if ($renderer->isRoundTripMode()) {
-                // Apart from the running render, which counts footnotes and marks heading references.
-                $source = DivSource::renderer($renderer);
-                $contentHtml = implode('', array_map($source->renderNodeFragment(...), $node->getChildren()));
+                $contentHtml = $event->getChildrenHtml();
                 $html .= ' data-djot-inline-footnote-html="'
                     . htmlspecialchars($contentHtml, ENT_COMPAT | ENT_SUBSTITUTE | ENT_HTML5, 'UTF-8') . '"';
                 if ($cssClass !== 'fn') {

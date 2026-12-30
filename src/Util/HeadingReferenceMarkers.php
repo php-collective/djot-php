@@ -46,27 +46,30 @@ final class HeadingReferenceMarkers
             return $html;
         }
 
-        // Text, bracket, slash, URL, text, and so on. A listener may have escaped the HTML into an attribute.
-        $parts = preg_split('/(<|&lt;)(\/?)(' . $this->prefix . '\d+__)(?:>|&gt;)/', $html, -1, PREG_SPLIT_DELIM_CAPTURE) ?: [$html];
+        // Text, bracket, slash, URL, text, and so on. A listener may have escaped the HTML, even more than once.
+        $parts = preg_split('/(<|&(?:amp;)*+lt;)(\\\\?\/|)(' . $this->prefix . '\d+__)(?:>|&(?:amp;)*+gt;)/', $html, -1, PREG_SPLIT_DELIM_CAPTURE) ?: [$html];
         $html = $parts[0];
         for ($i = 1, $count = count($parts); $i < $count; $i += 4) {
             [$bracket, $slash, $url, $text] = array_slice($parts, $i, 4);
             if ($slash !== '') {
                 $html .= $text;
-            } elseif (($parts[$i + 6] ?? null) !== $url) {
-                // The end of the link was cut off.
+            } elseif (array_slice($parts, $i + 4, 3) !== [$bracket, '/', $url]) {
+                // The end of the link was cut off or changed.
                 $html .= str_replace($url, '#', $text);
-            } elseif ($bracket === '<') {
-                $html .= $this->replaceLink($url, $text);
             } else {
-                $html .= StringUtil::escapeHtml($this->replaceLink($url, htmlspecialchars_decode($text, ENT_QUOTES | ENT_HTML5)));
+                $html .= $this->replaceLink($url, $text, $bracket === '<' ? 0 : 1 + substr_count($bracket, 'amp;'));
             }
         }
 
         return $html;
     }
 
-    private function replaceLink(string $url, string $html): string
+    /**
+     * @param string $url
+     * @param string $html
+     * @param int $escaped How often a listener has escaped the HTML. It stays as it is, only the new text is escaped as often.
+     */
+    private function replaceLink(string $url, string $html, int $escaped): string
     {
         if (!str_contains($html, $url)) {
             // A listener has set its own link.
@@ -74,23 +77,24 @@ final class HeadingReferenceMarkers
         }
         $id = ($this->resolve)($this->references[$url]);
         if ($id === null) {
-            return str_replace(
-                StringUtil::NBSP_PLACEHOLDER,
-                '&nbsp;',
-                htmlspecialchars($this->references[$url]->toDjot(), ENT_NOQUOTES | ENT_SUBSTITUTE | ENT_HTML5, 'UTF-8'),
-            );
+            return $this->escape($this->references[$url]->toDjot(), ENT_NOQUOTES, $escaped);
         }
 
         return str_replace(
             ['"' . $url . '"', $url],
             // The HTML of a listener may have single quotes around the URL.
-            ['"#' . $this->escapeId($id, ENT_COMPAT) . '"', '#' . $this->escapeId($id, ENT_QUOTES)],
+            ['"#' . $this->escape($id, ENT_COMPAT, $escaped) . '"', '#' . $this->escape($id, ENT_QUOTES, $escaped)],
             $html,
         );
     }
 
-    private function escapeId(string $id, int $quotes): string
+    private function escape(string $text, int $quotes, int $again): string
     {
-        return str_replace(StringUtil::NBSP_PLACEHOLDER, '&nbsp;', htmlspecialchars($id, $quotes | ENT_SUBSTITUTE | ENT_HTML5, 'UTF-8'));
+        $text = str_replace(StringUtil::NBSP_PLACEHOLDER, '&nbsp;', htmlspecialchars($text, $quotes | ENT_SUBSTITUTE | ENT_HTML5, 'UTF-8'));
+        while ($again-- > 0) {
+            $text = htmlspecialchars($text, ENT_QUOTES | ENT_SUBSTITUTE | ENT_HTML5, 'UTF-8');
+        }
+
+        return $text;
     }
 }

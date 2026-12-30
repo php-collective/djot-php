@@ -27,11 +27,15 @@ final class HeadingReference extends Link
     }
 
     /**
-     * The label as text that can stand in `[[target|label]]`.
+     * The label as text that can stand in `[[target|label]]`. It is the target if only line breaks and spaces differ.
      */
     public function getLabel(): string
     {
-        return trim(str_replace([']', "\n"], ['', ' '], (new HeadingIdTracker())->getPlainText($this)));
+        $label = trim(str_replace(']', '', (new HeadingIdTracker())->getPlainText($this)));
+        $label = preg_replace('/\s*\n\s*/', "\n", $label) ?? $label;
+        $words = static fn (string $text): string => preg_replace('/\s+/', ' ', $text) ?? $text;
+
+        return $words($label) === $words($this->target) ? $this->target : $label;
     }
 
     /**

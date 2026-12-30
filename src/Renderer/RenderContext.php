@@ -68,6 +68,14 @@ class RenderContext
         $this->footnoteNumbers = [];
         $this->pendingFootnoteLabels = [];
         $this->footnoteCounter = 0;
+        $this->releaseNodes();
+    }
+
+    /**
+     * Every node keeps its whole document in memory.
+     */
+    public function releaseNodes(): void
+    {
         $this->collectedFootnotes = [];
         $this->inlineFootnoteRenderers = [];
         $this->headingReferences = null;
