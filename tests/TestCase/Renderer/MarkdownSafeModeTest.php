@@ -30,6 +30,8 @@ class MarkdownSafeModeTest extends TestCase
             'display math with a backtick' => ['$$``a`b``', '$$a`b$$', '$``a`b``$', '$``a`b``$'],
             'raw inline after a bare URL' => ['https://example.org`foo`{=html}', 'https://example.orgfoo', 'https://example.org`foo`', 'https://example.org'],
             'raw tag after a bare URL' => ['https://example.org`<b>`{=html}', 'https://example.org<b>', 'https://example.org `<b>`', 'https://example.org'],
+            'math after a bare URL' => ['https://example.org$`a<b`', 'https://example.org$a<b$', 'https://example.org $`a<b`$', 'https://example.org $`a<b`$'],
+            'math with a control character' => ["$`x\x08y`", '$xy$', '$xy$', '$xy$'],
             'math with text' => ['$`\text{a<b}`', '$\text{a<b}$', '$`\text{a<b}`$', '$`\text{a<b}`$'],
             'math with a URL' => ['$`[a] (https://example.com)`', '$[a] (https://example.com)$', '$`[a] (https://example.com)`$', '$`[a] (https://example.com)`$'],
             'display math without markup' => ["\$\$`a <\nb_1 = [c]`", "\$\$a <\nb_1 = [c]\$\$", "\$\$a <\nb_1 = [c]\$\$", "\$\$a <\nb_1 = [c]\$\$"],
