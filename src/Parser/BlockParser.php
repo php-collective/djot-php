@@ -812,6 +812,25 @@ class BlockParser
     }
 
     /**
+     * Whether a line could open a fence or a comment that swallows a later line.
+     *
+     * Conservative: at the nesting limit nothing is parsed, so any candidate keeps master's output.
+     *
+     * @param array<int, string> $lines
+     */
+    protected function bodyMayOpenFenceOrComment(array $lines): bool
+    {
+        foreach ($lines as $line) {
+            $trimmed = ltrim($line);
+            if (str_starts_with($trimmed, '```') || str_starts_with($trimmed, '~~~') || str_starts_with($trimmed, '{')) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /**
      * Recurse into block content, but cap nesting depth so pathologically
      * nested input degrades to literal text instead of overflowing the stack
      * (or exhausting memory). See MAX_NESTING_DEPTH.
@@ -829,6 +848,7 @@ class BlockParser
             if (
                 $body !== null && $body['last'] !== null && $body['depth'] === $this->nestingDepth + 1
                 && $lines === $body['lines']
+                && !$this->bodyMayOpenFenceOrComment(array_slice($lines, 0, $body['last']))
             ) {
                 $this->definitionBody['trailing'] = true;
                 $lines = array_slice($lines, 0, $body['last']);

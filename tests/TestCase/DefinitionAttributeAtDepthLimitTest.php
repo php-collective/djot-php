@@ -22,4 +22,28 @@ class DefinitionAttributeAtDepthLimitTest extends TestCase
 
         $this->assertStringContainsString("<dd id=\"d\">\n<p>body</p>\n</dd>", (new DjotConverter())->convert($source));
     }
+
+    public function testAttributeShapedLineInUnclosedFenceStaysContentAtNestingLimit(): void
+    {
+        $prefix = str_repeat('> ', 199);
+        $source = implode("\n", array_map(
+            static fn (string $line): string => rtrim($prefix . $line),
+            [': t', '', '  ```', '  data', '  {#d}'],
+        )) . "\n";
+        $html = (new DjotConverter())->convert($source);
+
+        $this->assertStringContainsString('{#d}', $html);
+        $this->assertStringNotContainsString('<dd id="d">', $html);
+    }
+
+    public function testAttributeShapedLineAfterOpenCommentStaysOutOfDdAtNestingLimit(): void
+    {
+        $prefix = str_repeat('> ', 199);
+        $source = implode("\n", array_map(
+            static fn (string $line): string => rtrim($prefix . $line),
+            [': t', '', '  {% note', '  {#d}'],
+        )) . "\n";
+
+        $this->assertStringNotContainsString('<dd id="d">', (new DjotConverter())->convert($source));
+    }
 }
