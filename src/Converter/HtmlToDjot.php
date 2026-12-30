@@ -742,8 +742,8 @@ class HtmlToDjot
     protected function needsInlineSeparator(string $left, string $right): bool
     {
         $last = substr($left, -1);
-        // `$` right before a code span opens inline math (`$`x``), `!` before a link an image.
-        if (($last === '$' && $right[0] === '`') || ($last === '!' && $right[0] === '[')) {
+        // `$` right before a code span opens inline math (`$`x``), or makes display math of it; `!` before a link an image.
+        if (($last === '$' && preg_match('/^\$?`/', $right) === 1) || ($last === '!' && $right[0] === '[')) {
             $backslashes = 0;
             for ($i = strlen($left) - 2; $i >= 0 && $left[$i] === '\\'; $i--) {
                 $backslashes++;
@@ -1955,7 +1955,7 @@ class HtmlToDjot
         $delimiter = $isDisplay ? '$$' : '$';
         $backticks = StringUtil::findSafeCodeFence($content, 1);
 
-        return $delimiter . $backticks . $content . $backticks . $delimiter;
+        return $delimiter . $backticks . $left . $content . $right . $backticks;
     }
 
     protected function extractMathText(DOMNode $node): string
@@ -1978,6 +1978,9 @@ class HtmlToDjot
 
         return $text;
     }
+        // TeX ignores the space.
+        $left = str_starts_with($content, '`') ? ' ' : '';
+        $right = str_ends_with($content, '`') ? ' ' : '';
 
     protected function processList(DOMElement $node): string
     {
@@ -2857,6 +2860,11 @@ class HtmlToDjot
             $content = $this->getInnerHtml($node);
         } else {
             $content = $node->textContent;
+        $math = $this->processMathSpan($node);
+        if ($math !== null) {
+            return $math;
+        }
+
         }
 
         // Find the appropriate backtick fence
@@ -2876,6 +2884,31 @@ class HtmlToDjot
         if (!is_string($html)) {
             $html = '';
         }
+
+    /**
+     * The math that HtmlRenderer writes as `<span class="math inline">\(x\)</span>`, null for any other span.
+     */
+    protected function processMathSpan(DOMElement $node): ?string
+    {
+        $classes = $this->getElementClassList($node);
+        $delimiters = ['inline' => '\\\\\((.+)\\\\\)', 'display' => '\\\\\[(.+)\\\\\]'][$classes[1] ?? ''] ?? null;
+        if ($delimiters === null || $classes[0] !== 'math') {
+            return null;
+        }
+        foreach ($node->childNodes as $child) {
+            if (!$child instanceof DOMText) {
+                return null;
+            }
+        }
+        $isMath = preg_match('/^' . $delimiters . '$/Ds', $node->textContent, $match) === 1 && trim($match[1]) !== '';
+        $attributes = $node->cloneNode(false);
+        if (!$isMath || !$attributes instanceof DOMElement) {
+            return null;
+        }
+        $attributes->setAttribute('class', implode(' ', array_slice($classes, 2)));
+
+        return $this->renderMath((string)preg_replace('/\R/', ' ', $match[1]), $classes[1] === 'display') . $this->formatInlineAttributes($attributes);
+    }
 
         $backticks = StringUtil::findSafeCodeFence($html, 1);
 

@@ -149,4 +149,61 @@ class HtmlToDjotStructureTest extends TestCase
         $this->assertStringNotContainsString('a1000=', $djot);
         $this->assertStringEndsWith("b\n\nc\n", $djot);
     }
+
+    /**
+     * @return array<string, array{string}>
+     */
+    public static function mathProvider(): array
+    {
+        return [
+            'inline' => ['a $`x^2` b'],
+            'display' => ['$$`x < y`'],
+            'class and attributes' => ['$`x`{#b .a k=v}'],
+            'the class again' => ['$`x`{.math .inline}'],
+            'backtick' => ['$``a`b``'],
+            'backticks at the ends' => ['$`` `x` ``'],
+            'delimiter inside' => ['$`a\)b`'],
+            'after a dollar sign' => ['c ${}$`x`'],
+            'before code' => ['$`x`{}`y`'],
+            'in emphasis' => ['*$`x`*'],
+            'in a table' => ["| \$`a|b` | c |\n|---|---|\n| \$\$`d` | e |"],
+        ];
+    }
+
+    #[DataProvider('mathProvider')]
+    public function testRenderedMathStaysMath(string $djot): void
+    {
+        $this->assertSame($djot . "\n", (new HtmlToDjot())->convert((new DjotConverter())->convert($djot)));
+    }
+
+    /**
+     * @return array<string, array{string}>
+     */
+    public static function noMathProvider(): array
+    {
+        return [
+            'delimiters of the other kind' => ['<span class="math inline">\[x\]</span>'],
+            'no delimiters' => ['<span class="math display">x</span>'],
+            'text after the delimiter' => ['<span class="math inline">\(x\) y</span>'],
+            'markup inside' => ['<span class="math inline">\(<em>x</em>\)</span>'],
+            'empty' => ['<span class="math inline">\(\)</span>'],
+            'other class first' => ['<span class="big math inline">\(x\)</span>'],
+            'class alone' => ['<span class="math">\(x\)</span>'],
+        ];
+    }
+
+    #[DataProvider('noMathProvider')]
+    public function testOtherSpansDoNotBecomeMath(string $span): void
+    {
+        $djot = (new HtmlToDjot())->convert('<p>' . $span . '</p>');
+
+        $this->assertStringNotContainsString('$', $djot);
+        $this->assertSame('<p>' . $span . "</p>\n", (new DjotConverter())->convert($djot));
+    }
+
+    public function testBackticksAtTheEndsOfMath(): void
+    {
+        $this->assertSame("\$`` `x` ``\n", (new HtmlToDjot())->convert('<span class="math inline">\(`x`\)</span>'));
+        $this->assertSame("\$\$`a b`\n", (new HtmlToDjot())->convert("<span class=\"math display\">\\[a\nb\\]</span>"));
+    }
 }
