@@ -259,4 +259,12 @@ class WikilinksExtensionTest extends TestCase
 
         $this->assertStringContainsString('href="/wiki/Main_Page"', $html);
     }
+
+    public function testNoLinkInsideLinkText(): void
+    {
+        $converter = new DjotConverter();
+        $converter->addExtension(new WikilinksExtension());
+
+        $this->assertSame("<p><a href=\"u\">a Page b label</a></p>\n", $converter->convert('[a [[Page]] b [[Page|label]]](u)'));
+    }
 }

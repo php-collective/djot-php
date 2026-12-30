@@ -711,6 +711,10 @@ $inlineParser = $converter->getParser()->getInlineParser();
 
 // Register @mention pattern
 $inlineParser->addInlinePattern('/@([a-zA-Z0-9_]+)/', function ($match, $groups, $p) {
+    // HTML links cannot nest: `[ask @bob](url)` keeps the name as text.
+    if ($p->isInsideLink()) {
+        return new Text($match);
+    }
     $link = new Link('https://example.com/users/' . $groups[1]);
     $link->appendChild(new Text('@' . $groups[1]));
     return $link;

@@ -11,6 +11,7 @@ use Djot\Node\Document;
 use Djot\Node\Inline\Link;
 use Djot\Node\Inline\Text;
 use Djot\Node\Node;
+use Djot\Parser\InlineParser;
 use Djot\Renderer\HtmlRenderer;
 use Djot\Util\StringUtil;
 use Random\RandomException;
@@ -96,9 +97,12 @@ class HeadingReferenceExtension implements ResettableExtensionInterface, BeforeR
         // Pattern: [[Heading Text]] or [[Heading Text|Display Text]]
         $inlineParser->addInlinePattern(
             '/\[\[([^\]|#][^\]|]*)(?:\|([^\]]+))?\]\]/',
-            function (string $match, array $groups): Link {
+            function (string $match, array $groups, InlineParser $parser): Link|Text {
                 $target = trim($groups[1]);
                 $displayText = isset($groups[2]) ? trim($groups[2]) : $target;
+                if ($parser->isInsideLink()) {
+                    return new Text($displayText);
+                }
                 $placeholder = $this->generatePlaceholder();
                 $this->placeholders[$placeholder] = [
                     'target' => $target,

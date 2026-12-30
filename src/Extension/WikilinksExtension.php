@@ -8,6 +8,7 @@ use Closure;
 use Djot\DjotConverter;
 use Djot\Node\Inline\Link;
 use Djot\Node\Inline\Text;
+use Djot\Parser\InlineParser;
 
 /**
  * Parses [[wikilinks]] into navigational links
@@ -78,7 +79,7 @@ class WikilinksExtension implements ExtensionInterface
 
         $inlineParser->addInlinePattern(
             $pattern,
-            function (string $match, array $groups) use ($urlGenerator): Link {
+            function (string $match, array $groups, InlineParser $parser) use ($urlGenerator): Link|Text {
                 $page = trim($groups[1]);
                 $displayText = isset($groups[2]) ? trim($groups[2]) : null;
 
@@ -89,13 +90,16 @@ class WikilinksExtension implements ExtensionInterface
                     $anchor = '#' . $anchor;
                 }
 
-                // Generate URL
-                $url = $urlGenerator($page) . $anchor;
-
                 // Determine display text
                 if ($displayText === null) {
                     $displayText = $page ?: $anchor;
                 }
+                if ($parser->isInsideLink()) {
+                    return new Text($displayText);
+                }
+
+                // Generate URL
+                $url = $urlGenerator($page) . $anchor;
 
                 $link = new Link($url);
                 $link->setAttribute('data-wikilink', $page);

@@ -365,6 +365,8 @@ class InlineParser
      */
     private array $singleQuoteOpeners = [];
 
+    private bool $inLink = false;
+
     protected int $lastQuoteEnd = -1;
 
     protected string $lastQuoteContext = '';
@@ -382,6 +384,9 @@ class InlineParser
      * Example - @mentions:
      * ```php
      * $parser->addInlinePattern('/@([a-zA-Z0-9_]+)/', function($match, $groups, $parser) {
+     *     if ($parser->isInsideLink()) {
+     *         return new Text($match);
+     *     }
      *     $link = new Link('https://example.com/users/' . $groups[1]);
      *     $link->appendChild(new Text('@' . $groups[1]));
      *     return $link;
@@ -622,9 +627,12 @@ class InlineParser
         $this->inlineDepth++;
         $previousOrigin = $this->textOrigin;
         $this->textOrigin = $origin;
+        $outerInLink = $this->inLink;
+        $this->inLink = $outerInLink || $parent instanceof Link;
         try {
             $this->parseInlinesImpl($parent, $text);
         } finally {
+            $this->inLink = $outerInLink;
             $this->textOrigin = $previousOrigin;
             $this->colonQuoteText = $outerColonQuoteText;
             $this->colonQuoteEdges = $outerColonQuoteEdges;
@@ -680,6 +688,16 @@ class InlineParser
     public function isParsing(): bool
     {
         return $this->inlineDepth > 0;
+    }
+
+    /**
+     * Whether the text being parsed is the text of a link.
+     *
+     * A custom pattern that creates links should return a `Text` node then, because HTML links cannot nest.
+     */
+    public function isInsideLink(): bool
+    {
+        return $this->inLink;
     }
 
     /**

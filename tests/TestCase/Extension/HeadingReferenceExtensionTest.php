@@ -316,4 +316,15 @@ DJOT);
         $this->assertStringContainsString('<a href="#javascript-x" class="heading-ref">javascript:x</a>', $html);
         $this->assertStringNotContainsString('__djot_heading_ref_', $html);
     }
+
+    public function testNoLinkInsideLinkText(): void
+    {
+        $converter = new DjotConverter();
+        $converter->addExtension(new HeadingReferenceExtension());
+
+        $this->assertStringContainsString(
+            '<p><a href="u">a Intro b label</a></p>',
+            $converter->convert("# Intro\n\n[a [[Intro]] b [[Intro|label]]](u)"),
+        );
+    }
 }
