@@ -5256,16 +5256,10 @@ class BlockParser
                     ? $nextLine[0] === ' ' || $nextLine[0] === "\t"
                     : $this->leadingColumns($nextLine) + $lost > $this->leadingColumns($lines[$start])
             ) {
-                $strip = $nextLine[0] === "\t" && $lost < $baseIndent
-                    ? 1
-                    : strspn($nextLine, " \t", 0, max(0, $baseIndent - $lost));
-                $spaces = strspn($nextLine, ' ', 0, $strip);
-                if ($spaces > 0 && $spaces < $strip) {
-                    // A tab after the spaces is code in a fence, and indentation elsewhere.
-                    $scanner->scanTo($lines, $j);
-                    $strip = $scanner->isInCode() ? $spaces : $strip;
-                }
-                $contentLines[] = substr($nextLine, $strip);
+                // A tab after spaces stays: it may be code. Elsewhere it is indentation to the block parsers.
+                $contentLines[] = $nextLine[0] === "\t" && $lost < $baseIndent
+                    ? substr($nextLine, 1)
+                    : substr($nextLine, strspn($nextLine, ' ', 0, max(0, $baseIndent - $lost)));
             } elseif (
                 !$this->endsLazyContinuation($nextLine) && !$this->opensUnfinishedAttributes($nextLine)
                 && $scanner->takesLazyLine($lines, $nextLine, $j)

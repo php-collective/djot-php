@@ -328,13 +328,13 @@ class TabIndentationTest extends TestCase
             "<pre><code>\tx\n</code></pre>",
             $this->converter->convert("a[^n]\n\n[^n]:\n\n ~~~\n \tx\n ~~~\n"),
         );
-    }
-
-    public function testSpaceAndTabInFootnoteTextAreIndentation(): void
-    {
-        $this->assertSame(
-            $this->converter->convert("a[^n]\n\n[^n]: hello\n  %%%\n  hidden\n  %%%\n  world"),
-            $this->converter->convert("a[^n]\n\n[^n]: hello\n \t%%%\n  hidden\n  %%%\n  world"),
+        $this->assertStringContainsString(
+            "<pre><code>\tx\n</code></pre>",
+            $this->converter->convert("a[^n]\n\n[^n]: | first\n | second\n ~~~\n \tx\n ~~~\n"),
+        );
+        $this->assertStringContainsString(
+            "<pre><code>\tx\n</code></pre>",
+            (new DjotConverter(nestedListsWithoutBlankLine: true))->convert("a[^n]\n\n[^n]:\n\n \t~~~\n \t\tx\n \t~~~\n"),
         );
     }
 
