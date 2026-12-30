@@ -614,6 +614,20 @@ DJOT;
         $this->assertStringContainsString('<div class="custom">Raw HTML</div>', $result);
     }
 
+    public function testIndentedRawBlock(): void
+    {
+        $this->assertSame("<b>x</b>\n", $this->converter->convert(" ```=html\n <b>x</b>\n ```"));
+        $this->assertSame("<b>x</b>\n  <i>y</i>\n", $this->converter->convert("  ```=html\n<b>x</b>\n    <i>y</i>\n```"));
+        $this->assertSame(
+            "<ul>\n<li>\n<p>a</p>\n<b>x</b>\n</li>\n</ul>\n",
+            $this->converter->convert("- a\n\n   ```=html\n   <b>x</b>\n   ```"),
+        );
+        $this->assertSame(
+            "<ul>\n<li>\n<b>x</b>\n</li>\n</ul>\n",
+            $this->converter->convert("-\n  ```=html\n  <b>x</b>\n  ```"),
+        );
+    }
+
     public function testRawBlockWithoutSpaceBeforeFormat(): void
     {
         $source = "```=html\n<b>x</b>\n```";

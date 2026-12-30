@@ -162,24 +162,25 @@ class FencedBlockParser
      *
      * @param string $line The line to check
      *
-     * @return array{fence: string, length: int, format: string}|null
+     * @return array{fence: string, length: int, format: string, indent: string}|null
      */
     public function parseRawBlockOpener(string $line): ?array
     {
         // Fast early exit: raw blocks start with ` and contain =
-        if (!isset($line[0]) || $line[0] !== '`' || !str_contains($line, '=')) {
+        if (($line[strspn($line, " \t")] ?? '') !== '`' || !str_contains($line, '=')) {
             return null;
         }
 
         // Match opening fence with =format, with or without whitespace before =.
-        if (!preg_match('/^(`{3,})[ \t]*=(\w+)[ \t]*$/', $line, $matches)) {
+        if (!preg_match('/^([ \t]*)(`{3,})[ \t]*=(\w+)[ \t]*$/', $line, $matches)) {
             return null;
         }
 
         return [
-            'fence' => $matches[1],
-            'length' => strlen($matches[1]),
-            'format' => $matches[2],
+            'fence' => $matches[2],
+            'length' => strlen($matches[2]),
+            'format' => $matches[3],
+            'indent' => $matches[1],
         ];
     }
 
