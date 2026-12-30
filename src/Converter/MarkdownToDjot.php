@@ -353,7 +353,7 @@ class MarkdownToDjot
                 && !$this->interruptsParagraph($lines[$i + 1])
                 // Either line may start a list, quote, definition, attribute block or caption for the Djot parser.
                 && preg_match(
-                    '/^\s*(?:[#>{:^]|\[[^\]]+\]:|(?:[-+*]|\d{1,9}[.)])(?:\s|$)|[-=]+\s*$)/m',
+                    '/^\s*(?:#{1,6}(?:\s|$)|:(?:\s|$|::)|[>{^]|\[[^\]]+\]:|(?:[-+*]|\d{1,9}[.)])(?:\s|$)|[-=]+\s*$)/m',
                     $lines[$i] . "\n" . $lines[$i + 1],
                 ) !== 1
             ) {

@@ -1323,4 +1323,12 @@ DJOT;
 
         $this->assertStringContainsString("Try `ls\n| grep *foo*` next.", $this->converter->convert($markdown));
     }
+
+    public function testHardBreakBeforeHashOrColonText(): void
+    {
+        $converter = new MarkdownToDjot();
+
+        $this->assertSame("First\\\n#42 is fixed", trim($converter->convert("First  \n#42 is fixed\n")));
+        $this->assertSame("First\\\n:smile: x", trim($converter->convert("First  \n:smile: x\n")));
+    }
 }
