@@ -1367,20 +1367,44 @@ class BlockParser
             return null;
         }
 
-        if (!str_contains($line, '}')) {
-            $closed = false;
+        // The first `}` ends the block, inside the comment too, as in djot.js.
+        $openPos = (int)strpos($line, '{%');
+        $closer = AttributeParser::blockEnd($lines, $start, $openPos, $state);
+        // A `}` in a quoted value after the comment does not end the block.
+        $oneLine = $closer !== null ? $closer[0] === $start : $state === 'fail' && str_contains($line, '}');
+        if ($closer !== null && !$oneLine) {
+            // Attributes after the comment go to the next block, as on one line.
+            $raw = substr($line, $openPos + 1);
+            // A line break and the indentation after it read as one space, as in djot.js.
+            $raw = rtrim($raw, " \t");
+            for ($at = $start + 1; $at < $closer[0]; $at++) {
+                $raw .= ' ' . trim($lines[$at], " \t");
+            }
+            $raw .= ' ' . ltrim(substr($lines[$closer[0]], 0, $closer[1]), " \t");
+            if (trim(AttributeParser::removeComments($raw)) !== '') {
+                if (!AttributeParser::isValid($raw) || AttributeParser::parse($raw) === []) {
+                    // Attributes this parser cannot read stay text rather than vanish.
+                    return $this->tryParseParagraph($parent, $lines, $start, $lineMap, substr_replace($line, '\\', $openPos, 0));
+                }
+                $this->parseAttributeString(trim($raw));
+                array_push($this->pendingAttributeSourceLines, ...array_slice($lines, $start, $closer[0] - $start + 1));
+
+                return $closer[0] - $start + 1;
+            }
+        }
+        if (!$oneLine && $closer === null && ($state === 'fail' || $state === 'outdented')) {
+            // Text the attribute grammar rejects is a paragraph, as in djot.js; no comment is open.
+            return $this->tryParseParagraph($parent, $lines, $start, $lineMap, substr_replace($line, '\\', $openPos, 0));
+        }
+        if (!$oneLine) {
+            $closed = $closer !== null;
             $invalidContinuation = false;
-            for ($next = $start + 1, $total = count($lines); $next < $total; $next++) {
+            for ($next = $start + 1, $total = count($lines); !$closed && $next < $total; $next++) {
                 if (IndentationHelper::isBlankLine($lines[$next])) {
                     break;
                 }
                 if (preg_match('/^[ \t]+\S/', $lines[$next]) !== 1) {
                     $invalidContinuation = true;
-
-                    break;
-                }
-                if (str_contains($lines[$next], '%}')) {
-                    $closed = true;
 
                     break;
                 }
@@ -1457,10 +1481,8 @@ class BlockParser
                     $content .= $afterOpen . "\n";
                 }
             } else {
-                // Look for closing %}
-                $closePos = strpos($currentLine, '%}');
-                if ($closePos !== false) {
-                    $content .= substr($currentLine, 0, $closePos);
+                if ($closer !== null && $closer[0] === $i) {
+                    $content .= rtrim(substr($currentLine, 0, $closer[1]), '%');
                     $i++;
                     $closed = true;
 
