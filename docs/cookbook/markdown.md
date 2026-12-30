@@ -7,6 +7,7 @@ Common recipes and customizations for the MarkdownRenderer.
 - [Basic Usage](#basic-usage)
 - [Djot to Markdown Conversion](#djot-to-markdown-conversion)
 - [Content Migration](#content-migration)
+- [Math](#math)
 - [Custom Symbol Handling](#custom-symbol-handling)
 - [Footnote Formatting](#footnote-formatting)
 - [Link Transformation](#link-transformation)
@@ -181,6 +182,15 @@ Follow these steps:
 
 1. Update dependencies
 2. Run migrations
+```
+
+## Math
+
+Math is written between dollar signs with its content unchanged: `` $`x^2` `` becomes `$x^2$`. A Markdown reader without math support reads the content as Markdown or HTML, so a link or tag inside it becomes live there. For untrusted input, use a reader with math support, sanitize its HTML, or deny math with a [profile](/guide/profiles):
+
+```php
+$profile = Profile::article()->denyInline([NodeType::MATH]);
+$converter = new DjotConverter(renderer: new MarkdownRenderer(), profile: $profile);
 ```
 
 ## Custom Symbol Handling
