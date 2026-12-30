@@ -29,6 +29,11 @@ class BbcodeToDjot
     protected array $literals = [];
 
     /**
+     * Start of the placeholders, which is not in the source
+     */
+    protected string $literalKey = '';
+
+    /**
      * Convert BBCode to Djot markup
      */
     public function convert(string $bbcode): string
@@ -40,6 +45,9 @@ class BbcodeToDjot
         $djot = str_replace("\r", "\n", $djot);
 
         $this->literals = [];
+        do {
+            $this->literalKey = "\x02L" . bin2hex(random_bytes(6)) . 'x';
+        } while (str_contains($djot, $this->literalKey));
         $djot = $this->convertCode($djot);
         $djot = $this->convertImages($djot);
         $djot = $this->convertLinks($djot);
@@ -63,8 +71,13 @@ class BbcodeToDjot
 
     protected function holdLiteral(string $djot): string
     {
-        $placeholder = "\x02L" . count($this->literals) . "\x02";
-        $this->literals[$placeholder] = str_contains($djot, "\x02") ? strtr($djot, $this->literals) : $djot;
+        $placeholder = $this->literalKey . count($this->literals) . "\x02";
+        // Not strtr(), which reads all literals each time.
+        $this->literals[$placeholder] = (string)preg_replace_callback(
+            '/\x02L\w+\x02/',
+            fn (array $match): string => $this->literals[$match[0]] ?? $match[0],
+            $djot,
+        );
 
         return $placeholder;
     }
@@ -75,7 +88,7 @@ class BbcodeToDjot
     protected function restoreLiterals(string $djot): string
     {
         $djot = preg_replace_callback(
-            '/^((?:[ >]|[-+*] |[0-9a-zA-Z]+\. )*)(\x02L\d+\x02)$/m',
+            '/^((?:[ >]|[-+*] |[0-9a-zA-Z]+\. )*)(\x02L\w+\x02)$/m',
             function (array $match): string {
                 $prefix = (string)preg_replace('/[^>]/', ' ', $match[1]);
 
@@ -175,9 +188,18 @@ class BbcodeToDjot
      */
     protected function holdBareUrls(string $text, bool $asLink): string
     {
+        $part = '[^\s\[\]<>()\x02]++';
+
         return preg_replace_callback(
-            '/\bhttps?:\/\/[^\s\[\]<>()\x02]*_[^\s\[\]<>()\x02]*(?<![.,;:!?\'"])/i',
-            fn (array $match): string => $this->holdLiteral($asLink ? '<' . $match[0] . '>' : str_replace('_', '\\_', $match[0])),
+            '/\bhttps?:\/\/(?:' . $part . '|\((?:' . $part . '|\((?:' . $part . ')?\))*+\))++/i',
+            function (array $match) use ($asLink): string {
+                $url = rtrim($match[0], '.,;:!?\'"');
+                if (!str_contains($url, '_')) {
+                    return $match[0];
+                }
+
+                return $this->holdLiteral($asLink ? '<' . $url . '>' : str_replace('_', '\\_', $url)) . substr($match[0], strlen($url));
+            },
             $text,
         ) ?? $text;
     }
@@ -451,7 +473,10 @@ class BbcodeToDjot
 
         // [spoiler]...[/spoiler] -> ::: spoiler\n...\n:::
         $text = $this->replaceTags($text, 'spoiler', static function (string $content, string $title): string {
-            $attribute = $title === '' || $title === '0' ? '' : '{title="' . trim($title) . "\"}\n";
+            $title = trim((string)preg_replace(['/\s+/', '/^ ?(["\'])(.*)\1 ?$/'], [' ', '$2'], $title));
+            // escapeText() has been here, so a backslash may be an escape already.
+            $title = (string)preg_replace('/"|\\\\(?![*_`])/', '\\\\$0', $title);
+            $attribute = $title === '' || $title === '0' ? '' : '{title="' . $title . "\"}\n";
 
             return $attribute . "::: spoiler\n" . trim($content) . "\n:::\n";
         });
@@ -461,7 +486,7 @@ class BbcodeToDjot
 
         // [youtube]ID[/youtube] -> ![](https://youtube.com/watch?v=ID)
         $text = preg_replace(
-            '/\[youtube\](\x02L\d+\x02)\[\/youtube\]/i',
+            '/\[youtube\](\x02L\w+\x02)\[\/youtube\]/i',
             '![YouTube Video](https://www.youtube.com/watch?v=$1)',
             $text,
         ) ?? $text;
@@ -476,14 +501,14 @@ class BbcodeToDjot
     {
         return $this->replaceTags($text, 'table', function (string $content): string {
             $rows = [];
-            $this->replaceTags($content, 'tr', function (string $row) use (&$rows): string {
+            $outside = $this->replaceTags($content, 'tr', function (string $row) use (&$rows): string {
                 $cells = [];
                 // The end tag of a cell is not always that of its start tag.
                 $row = (string)preg_replace('/\[(\/?)th\]/i', '[$1td]', $row);
-                $this->replaceTags($row, 'td', static function (string $cell) use (&$cells): string {
+                $outside = $this->replaceTags($row, 'td', static function (string $cell) use (&$cells): string {
                     $cells[] = str_replace('|', '\\|', trim($cell));
 
-                    return '';
+                    return "\n\n";
                 });
                 if ($cells !== []) {
                     $rows[] = '| ' . implode(' | ', $cells) . ' |';
@@ -493,11 +518,13 @@ class BbcodeToDjot
                     }
                 }
 
-                return '';
+                return "\n\n" . $outside . "\n\n";
             });
+            // Text outside the cells goes before the table, as browsers do with HTML.
+            $outside = (string)preg_replace('/\[\/?(?:t[rdh]|thead|tbody|tfoot)(?:[= ][^\]]*)?\]/i', "\n\n", $outside);
 
             // Djot needs a blank line before a table.
-            return "\n\n" . implode("\n", $rows) . "\n\n";
+            return "\n\n" . trim($outside) . "\n\n" . implode("\n", $rows) . "\n\n";
         });
     }
 

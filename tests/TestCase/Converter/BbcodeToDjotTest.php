@@ -470,4 +470,38 @@ BBCODE;
             'URLs' => ['http://a_b'],
         ];
     }
+
+    public function testBareUrlKeepsParenthesesInPairs(): void
+    {
+        $this->assertSame(
+            "<https://en.wikipedia.org/wiki/Foo_(film)>\n",
+            $this->converter->convert('https://en.wikipedia.org/wiki/Foo_(film)'),
+        );
+        $this->assertSame(
+            "(see <https://e.x/a_b>), <https://e.x/a_(b_(c))>.\n",
+            $this->converter->convert('(see https://e.x/a_b), https://e.x/a_(b_(c)).'),
+        );
+    }
+
+    public function testSpoilerTitleWithQuotes(): void
+    {
+        $djot = $this->converter->convert('[spoiler=He said "a_b" \ c]x[/spoiler]');
+
+        $this->assertStringContainsString('<div class="spoiler" title="He said &quot;a_b&quot; \ c">', (new DjotConverter())->convert($djot));
+        $this->assertStringContainsString('{title="My title"}', $this->converter->convert('[spoiler="My title"]x[/spoiler]'));
+    }
+
+    public function testTextInATableOutsideItsCellsIsKept(): void
+    {
+        $this->assertSame(
+            "intro\n\nfoo\n\n> q\n\n| a | b |\n|---|---|\n",
+            $this->converter->convert('[table]intro[tr]foo[td]a[/td][td]b[/td][/tr][quote]q[/quote][/table]'),
+        );
+        $this->assertSame("a\n", $this->converter->convert('[table][tr][td]a[/td][/table]'));
+    }
+
+    public function testTextLikeAPlaceholderStaysText(): void
+    {
+        $this->assertSame("a \x02L0\x02 `x`\n", $this->converter->convert("a \x02L0\x02 [c]x[/c]"));
+    }
 }
