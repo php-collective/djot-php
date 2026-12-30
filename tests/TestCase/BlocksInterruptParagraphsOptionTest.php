@@ -425,4 +425,36 @@ class BlocksInterruptParagraphsOptionTest extends TestCase
             }
         }
     }
+
+    public function testCodeOnTheMarkerLineHidesTheDivFence(): void
+    {
+        $blocks = [
+            "- ``` js\n  :::\n  ```",
+            "- a\n- ~~~ js\n  :::\n  ~~~\n- b",
+            "- - ``` js\n    :::\n    ```\n  - b",
+            "1. ```\n   a\n\n   :::\n   ```",
+        ];
+        foreach ($blocks as $block) {
+            foreach ([[], ['blocksInterruptParagraphs' => true]] as $options) {
+                $converter = new DjotConverter(...$options);
+
+                $this->assertSame(
+                    "<div class=\"note\">\n" . $converter->convert($block) . "</div>\n<p>after</p>\n",
+                    $converter->convert("::: note\n$block\n:::\n\nafter"),
+                    $block,
+                );
+            }
+        }
+    }
+
+    public function testIndentedMarkerInADivStaysText(): void
+    {
+        $body = "text\n  - x\n\n    ~~~\n:::\n    ~~~";
+        $converter = new DjotConverter(blocksInterruptParagraphs: true);
+
+        $this->assertSame(
+            "<div class=\"note\">\n" . $converter->convert($body) . "</div>\n<p>after</p>\n",
+            $converter->convert("::: note\n$body\n:::\n\nafter"),
+        );
+    }
 }
