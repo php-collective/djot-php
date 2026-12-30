@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Djot\Test\TestCase\Parser;
 
 use Djot\DjotConverter;
+use Djot\Extension\AutolinkExtension;
 use Djot\Extension\SmartQuotesExtension;
 use Djot\Node\Block\Paragraph;
 use Djot\Node\Inline\Span;
@@ -36,6 +37,8 @@ class SmartQuoteAfterColonTest extends TestCase
             'openers dropped by finished links' => ["'a [b 'c](url) ", 'x '],
             'openers before image candidates' => ['"a ![x](url) ', '', 'key:"a '],
             'single quote openers under colon quotes' => ["'a ", 'b" x:" '],
+            'colon closers over both kinds of openers' => ['\'a "b ', "x:' "],
+            'colon quotes in emphasis' => ['*":"* ', "_'a:'_ "],
         ];
     }
 
@@ -118,10 +121,10 @@ class SmartQuoteAfterColonTest extends TestCase
             'quote in an email djot.js reads as an autolink' => ['<a"b@x.y> _a"_ key:"value"', '_a”_ key:“value”'],
             'quote in image text before braced emphasis' => ['![x"y](u) {_a"_} a:""b "w"', '<em>a“</em> a:““b “w”'],
             // The span is parsed once as an image candidate and again as a span.
-            // In a container, an opener the parser cannot see outside may take the closer, so nothing is paired.
-            'colon quote in emphasis' => ['_"a:"_', '<em>“a:“</em>'],
-            'opener in emphasis that may close an outer quote' => ['_b"c d:"_', '<em>b“c d:“</em>'],
-            'opener in emphasis after a closed pair' => ['_"a b" c"d e:"_', '<em>“a b” c“d e:“</em>'],
+            // A container without an open quote outside it pairs its own quotes.
+            'colon quote in emphasis' => ['_"a:"_', '<em>“a:”</em>'],
+            'opener inside a word in emphasis' => ['_b"c d:"_', '<em>b“c d:”</em>'],
+            'opener in emphasis after a closed pair' => ['_"a b" c"d e:"_', '<em>“a b” c“d e:”</em>'],
             'single quote at the start of emphasis' => ["_'a x:\"b\"_", '<em>’a x:“b”</em>'],
             'colon quote after an explicit pair' => ['{"a"} x:"b"', '<p>“a” x:“b”</p>'],
             'opener closed in the same text' => ['"a b"c d:"', '<p>“a b”c d:“</p>'],
@@ -404,7 +407,7 @@ class SmartQuoteAfterColonTest extends TestCase
             'en math next to emphasis quotes' => ['en', "_'quoted'_ and \$`a:'b`", "<p><em>‘quoted’</em> and <span class=\"math inline\">\\(a:'b\\)</span></p>\n"],
             'en contraction after an enclosed opener' => ['en', "_a 'b_ k:'can't'", "<p><em>a ‘b</em> k:’can’t’</p>\n"],
             'en colon closer after a closed opener' => ['en', "'This is *important*:'", "<p>‘This is <strong>important</strong>:’</p>\n"],
-            // Other glyphs: every quote renders as the heuristics alone render it.
+            // Other glyphs: every single quote renders as the heuristics alone render it.
             'de colon apostrophe partner' => ['de', "key:'value' x", "<p>key:‚value‘ x</p>\n"],
             'fr colon apostrophe partner' => ['fr', "key:'value' x", "<p>key:‹\u{00A0}value\u{00A0}› x</p>\n"],
             'de digit run' => ['de', "key:''123'", "<p>key:‚’123‘</p>\n"],
@@ -445,7 +448,7 @@ class SmartQuoteAfterColonTest extends TestCase
     }
 
     /**
-     * The colon rule runs with English glyphs only; other locales render exactly as the heuristics alone.
+     * The colon rule reads single quotes with English glyphs only; other locales keep the heuristics for them.
      */
     #[DataProvider('localeProvider')]
     public function testQuotesAfterAColonPerLocale(string $locale, string $source, string $html): void
@@ -454,6 +457,17 @@ class SmartQuoteAfterColonTest extends TestCase
         $converter->addExtension(new SmartQuotesExtension(locale: $locale));
 
         self::assertSame($html, $converter->convert($source));
+    }
+
+    public function testColonQuotesPairWithExtensions(): void
+    {
+        $autolink = new DjotConverter();
+        $autolink->addExtension(new AutolinkExtension());
+        $german = new DjotConverter();
+        $german->addExtension(new SmartQuotesExtension(locale: 'de'));
+
+        self::assertSame("<p>“:” <a href=\"http://a.b\">http://a.b</a></p>\n", $autolink->convert('":" http://a.b'));
+        self::assertSame("<p>„:“ <strong>„a/“</strong></p>\n", $german->convert('":" *"a/"*'));
     }
 
     public function testNestedParseNeedsNoCloneOfTheParser(): void

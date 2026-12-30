@@ -490,6 +490,10 @@ final class BorrowedHtmlLayout
         if (strpbrk($text, '*_`[') === false) {
             return $this->escapeText($text);
         }
+        $text = $this->curlQuotesAroundMarkup($text);
+        if ($text === null) {
+            return null;
+        }
         $flat = $this->renderFlatInline($text, $definitions);
         if ($flat !== false) {
             return $flat;
@@ -928,6 +932,45 @@ final class BorrowedHtmlLayout
 
         return preg_match('/[{}^\\\\<>~!@$=#\']|\.\.\.|\/\*|\*\/|``|\+\-|\(c\)|\(r\)|\(tm\)/', $withoutContractions) === 1
             || substr_count($text, ':') >= 2;
+    }
+
+    /**
+     * Curl the double quotes of a text that also holds code or links, which split it into fragments
+     * where escapeText() cannot see both quotes of a pair. The quotes alternate, see inlineComplex().
+     *
+     * @return string|null Null when a link holds a quote, which the inline parser pairs.
+     */
+    private function curlQuotesAroundMarkup(string $text): ?string
+    {
+        if (!str_contains($text, '"')) {
+            return $text;
+        }
+        $out = '';
+        $opening = true;
+        $length = strlen($text);
+        for ($at = 0; $at < $length;) {
+            $plain = strcspn($text, '"`[', $at);
+            $out .= substr($text, $at, $plain);
+            $at += $plain;
+            if ($at >= $length) {
+                break;
+            }
+            if ($text[$at] === '"') {
+                $out .= $opening ? '“' : '”';
+                $opening = !$opening;
+                $at++;
+
+                continue;
+            }
+            $pattern = $text[$at] === '`' ? '/\G`[^`"]*`/' : '/\G\[[^\[\]"]*\](?:\([^()\s"]*\)|\[[^\[\]"]*\])/';
+            if (preg_match($pattern, $text, $match, 0, $at) !== 1) {
+                return null;
+            }
+            $out .= $match[0];
+            $at += strlen($match[0]);
+        }
+
+        return $out;
     }
 
     /**

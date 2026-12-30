@@ -118,9 +118,9 @@ class DefinitionBodyIndentTest extends TestCase
                 ": t\n\n  intro\n  {title=\"See #one\\\" now\"}\n",
                 "<dl>\n<dt>t</dt>\n<dd title=\"See #one&quot; now\">\n<p>intro</p>\n</dd>\n</dl>\n",
             ],
-            'id with a non-ASCII letter next to a numeric key stays text' => [
+            'id with a non-ASCII letter next to a numeric key' => [
                 "{#café 1=foo}\nhello\n",
-                "<p>{#café 1=foo}\nhello</p>\n",
+                "<p id=\"café\" 1=\"foo\">hello</p>\n",
             ],
             'shorthand glued to a quoted value stays text in a body' => [
                 ": t\n\n  {title=\"v\"#d}\nhello\n",

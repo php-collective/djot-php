@@ -296,4 +296,22 @@ class LineBlockDivExtensionTest extends TestCase
         $this->assertStringContainsString('<div class="warning">', $html);
         $this->assertStringNotContainsString('line-block', $html);
     }
+
+    public function testIndentedClosingFence(): void
+    {
+        foreach (["\t:::", '    :::'] as $fence) {
+            self::assertSame(
+                "<div class=\"line-block\">\n<p>x</p>\n</div>\n",
+                $this->converter()->convert("::: |\nx\n" . $fence),
+            );
+        }
+    }
+
+    public function testTabStopsCountCharacters(): void
+    {
+        $html = $this->converter()->convert("::: |\né\tb\n日本\tb\n:::");
+
+        $this->assertStringContainsString('é' . str_repeat('&nbsp;', 3) . 'b', $html);
+        $this->assertStringContainsString('日本' . str_repeat('&nbsp;', 2) . 'b', $html);
+    }
 }

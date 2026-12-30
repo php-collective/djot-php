@@ -22,6 +22,13 @@ class AttributeParser
     private const KEY_CHARS = 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_:-';
 
     /**
+     * The whitespace of whitespaceLength() that is not ASCII, for a pattern without the `u` modifier.
+     *
+     * @var string
+     */
+    private const UNICODE_SPACE = '\xC2\xA0|\xE1\x9A\x80|\xE2\x80[\x80-\x8A\xA8\xA9\xAF]|\xE2\x81\x9F|\xE3\x80\x80|\xEF\xBB\xBF';
+
+    /**
      * Find a closing attribute brace outside quoted values and escapes.
      */
     public static function findEnd(string $text, int $start = 0): ?int
@@ -151,7 +158,8 @@ class AttributeParser
      * Check whether an attribute string is a fully valid attribute spec
      *
      * Per djot spec, identifiers, class names, keys, and unquoted values may
-     * only contain ASCII alphanumerics, `_`, `:`, and `-`. Any other character
+     * only contain ASCII alphanumerics, `_`, `:`, and `-`; an identifier may also
+     * hold non-ASCII characters, as in djot.js. Any other character
      * outside a quoted value invalidates the entire spec, which then renders
      * as literal text.
      *
@@ -166,7 +174,7 @@ class AttributeParser
         $shorthand = $anyShorthandName ? '[^\s.#=}]+' : $name;
         $token = '(?:'
             . '\.' . $shorthand
-            . '|#' . $shorthand
+            . '|#' . ($anyShorthandName ? $shorthand : '(?:[a-zA-Z0-9_:-]|(?!' . self::UNICODE_SPACE . ')[\x80-\xFF])++')
             . '|' . $name . '="[^"\\\\]*+(?:\\\\.[^"\\\\]*+)*+"'
             . '|' . $name . "='[^'\\\\]*+(?:\\\\.[^'\\\\]*+)*+'"
             . '|' . $name . '=' . $name
