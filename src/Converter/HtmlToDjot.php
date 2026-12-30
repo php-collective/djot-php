@@ -150,6 +150,8 @@ class HtmlToDjot
         $this->abbreviationDefinitions = [];
         $this->abbreviationMap = [];
 
+        $html = $this->escapeTextareaMarkup($html);
+
         // Wrap in root element if needed
         if (!preg_match('/<(html|body|div)[^>]*>/i', $html)) {
             $html = '<div>' . $html . '</div>';
@@ -203,7 +205,6 @@ class HtmlToDjot
      */
     protected function loadHtml(string $prefix, string $html, string $suffix): DOMDocument
     {
-        $html = $this->escapeTextareaMarkup($html);
         $doc = $this->parseHtml($prefix . $html . $suffix, $tooDeep);
         foreach ([self::MAX_HTML_DEPTH, 0] as $depth) {
             if (!$tooDeep) {
@@ -2783,7 +2784,7 @@ class HtmlToDjot
         $converter->codeBlocks = &$this->codeBlocks;
         $converter->codeBlockNonce = $this->codeBlockNonce;
 
-        $doc = $this->loadHtml('<?xml encoding="UTF-8"><span>', $html, '</span>');
+        $doc = $this->loadHtml('<?xml encoding="UTF-8"><span>', $this->escapeTextareaMarkup($html), '</span>');
 
         $root = $doc->documentElement;
         if (!$root instanceof DOMElement) {
