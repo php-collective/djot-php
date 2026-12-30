@@ -2623,7 +2623,7 @@ class BlockParser
                 if (
                     !$scanner->isVerbatim()
                     && $nextIndent >= $contentIndent
-                    && preg_match('/^\{([^{}]+)\}\s*$/', $nextTrimmed, $attrMatch)
+                    && $this->termAttributeLine($nextTrimmed) !== null
                     && !$attributeInsideCode
                 ) {
                     // This is a list item attribute line - don't add to content
@@ -2793,7 +2793,8 @@ class BlockParser
                 $potentialAttrLine = $lines[$i];
                 $trimmedAttrLine = ltrim($potentialAttrLine);
                 if (
-                    preg_match('/^\{([^{}]+)\}\s*$/', $trimmedAttrLine, $attrMatch)
+                    $this->termAttributeLine($trimmedAttrLine) !== null
+                    && preg_match('/^\{([^{}]+)\}\s*$/', $trimmedAttrLine, $attrMatch)
                     && IndentationHelper::getLeadingSpaces($potentialAttrLine) >= $contentIndent
                 ) {
                     // Peek ahead: is there more item content at content indent

@@ -94,6 +94,14 @@ class ContainerLazyLineTest extends TestCase
                 "[^n]: a\n{.c\n\nref[^n]",
                 "<p>{.c</p>\n<p>ref<a id=\"fnref1\" href=\"#fn1\" role=\"doc-noteref\"><sup>1</sup></a></p>\n<section role=\"doc-endnotes\">\n<hr>\n<ol>\n<li id=\"fn1\">\n<p>a<a href=\"#fnref1\" role=\"doc-backlink\">↩︎</a></p>\n</li>\n</ol>\n</section>\n",
             ],
+            'braced inline line in an item' => [
+                "- a\n  {+b+}\n  c",
+                "<ul>\n<li>\na\n<ins>b</ins>\nc\n</li>\n</ul>\n",
+            ],
+            'braced inline line at the end of an item' => [
+                "- a\n  {=b=}",
+                "<ul>\n<li>\na\n<mark>b</mark>\n</li>\n</ul>\n",
+            ],
         ];
     }
 }
