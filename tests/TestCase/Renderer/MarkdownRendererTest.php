@@ -1545,4 +1545,24 @@ DJOT;
         // Eight times the input: quadratic work takes 64 times as long.
         $this->assertLessThan(32, $time(16000) / max(0.002, $time(2000)));
     }
+
+    #[DataProvider('emptyLineProvider')]
+    public function testNoBlankLineInsideAParagraph(string $empty): void
+    {
+        $markdown = (new MarkdownRenderer())->render((new DjotConverter())->parse("{+a\n$empty\n+}\n<b>"));
+
+        $this->assertSame("<ins>a\n</ins>\n\\<b>\n", $markdown);
+    }
+
+    /**
+     * @return array<string, array{string}>
+     */
+    public static function emptyLineProvider(): array
+    {
+        return [
+            'control character' => ["\x07"],
+            'comment' => ['{% x %}'],
+            'empty span' => ['[]{.b}'],
+        ];
+    }
 }

@@ -506,6 +506,8 @@ class MarkdownRenderer implements RendererInterface
         $breaks = substr_count($content, self::HARD_BREAK, strlen($body));
 
         $body = preg_replace('/^' . self::HARD_BREAK . '/m', '<br>', $body) ?? $body;
+        // Content that prints nothing can leave a line blank, and a closing tag after that would open an HTML block.
+        $body = preg_replace('/\n(?:[\x00-\x05\x07\x0B \t]*+\n)++/', "\n", $body) ?? $body;
         // Alone on the first line, the tag would open an HTML block.
         $body = preg_replace('/\A((?:<br>[\x00-\x08\x0B \t]*+)++)\n\s*/', '$1', $body) ?? $body;
 
