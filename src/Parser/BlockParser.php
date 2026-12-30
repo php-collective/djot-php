@@ -2736,6 +2736,12 @@ class BlockParser
         ) {
             $state['paragraphOpen'] = false;
         }
+        if (
+            !$wasInBlock && $state['paragraphOpen'] && $this->blocksInterruptParagraphs
+            && $this->startsNewBlock($trimmed, [$trimmed], 0)
+        ) {
+            $state['paragraphOpen'] = false;
+        }
         $paragraphWasOpen = $state['paragraphOpen'];
         $this->trackBlockQuoteLazyState($line, $state);
         if (!$wasInBlock && $state['inFence']) {

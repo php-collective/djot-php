@@ -400,4 +400,29 @@ class BlocksInterruptParagraphsOptionTest extends TestCase
             }
         }
     }
+
+    public function testDivClosesAfterAFenceInAnInterruptingBlock(): void
+    {
+        $blocks = [
+            "- ``` js\n  a\n  ```",
+            "1. ~~~ js\n   a\n   ~~~",
+            "- x\n\n  ``` js\n  a\n  ```",
+            "> ``` js\n> a\n> ```",
+            "***\n``` js\n:::\n```",
+            "- ``` js\n  :::\n  ```",
+        ];
+        foreach ($blocks as $block) {
+            foreach (['blocksInterruptParagraphs', 'significantNewlines'] as $option) {
+                $converter = new DjotConverter(...[$option => true, 'warnings' => true]);
+                $inside = $converter->convert("text\n$block");
+
+                $this->assertSame(
+                    "<div class=\"note\">\n$inside</div>\n<p>after</p>\n",
+                    $converter->convert("::: note\ntext\n$block\n:::\n\nafter"),
+                    $block,
+                );
+                $this->assertSame([], $converter->getWarnings(), $block);
+            }
+        }
+    }
 }
