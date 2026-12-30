@@ -824,7 +824,7 @@ class BlockParser
     {
         foreach ($lines as $line) {
             $trimmed = ltrim($line);
-            if (str_starts_with($trimmed, '```') || str_starts_with($trimmed, '~~~') || str_starts_with($trimmed, '{')) {
+            if (preg_match('/^(?:```|~~~|:::|%%%|\{)/', $trimmed) === 1) {
                 return true;
             }
         }
