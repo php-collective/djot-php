@@ -483,21 +483,22 @@ class AttributeParser
 
     /**
      * Where the attribute block that `{` at $open on $lines[$start] opens ends, as djot.js reads it:
-     * [line index, offset of the closing `}`], or null when it fails or a blank or unindented line comes first.
-     * Inside a `%` comment any `}` ends it.
+     * [line index, offset of the closing `}`], or null when it fails ($state 'fail') or a blank line or
+     * one not indented past the `{` comes first. Inside a `%` comment any `}` ends it.
      *
      * @param array<string> $lines
      * @param int $start
      * @param int $open
+     * @param string|null $state
      *
      * @return array{int, int}|null
      */
-    public static function blockEnd(array $lines, int $start, int $open): ?array
+    public static function blockEnd(array $lines, int $start, int $open, ?string &$state = null): ?array
     {
         $state = 'scan';
         for ($i = $start, $count = count($lines); $i < $count; $i++) {
             $line = $lines[$i];
-            if ($i > $start && (trim($line) === '' || ($line[0] !== ' ' && $line[0] !== "\t"))) {
+            if ($i > $start && (trim($line) === '' || strspn($line, " \t") <= $open)) {
                 return null;
             }
             $end = self::scanLine($line, $i === $start ? $open + 1 : 0, $state);

@@ -1368,7 +1368,26 @@ class BlockParser
         }
 
         // The first `}` ends the block, inside the comment too, as in djot.js.
-        $closer = str_contains($line, '}') ? null : AttributeParser::blockEnd($lines, $start, (int)strpos($line, '{%'));
+        $openPos = (int)strpos($line, '{%');
+        $closer = str_contains($line, '}') ? null : AttributeParser::blockEnd($lines, $start, $openPos, $state);
+        if ($closer !== null) {
+            // Attributes after the comment go to the next block, as on one line.
+            $raw = substr($line, $openPos + 1);
+            for ($at = $start + 1; $at < $closer[0]; $at++) {
+                $raw .= "\n" . $lines[$at];
+            }
+            $raw .= "\n" . substr($lines[$closer[0]], 0, $closer[1]);
+            if (AttributeParser::parse($raw) !== []) {
+                $this->parseAttributeString(trim($raw));
+                array_push($this->pendingAttributeSourceLines, ...array_slice($lines, $start, $closer[0] - $start + 1));
+
+                return $closer[0] - $start + 1;
+            }
+        }
+        if (!str_contains($line, '}') && $closer === null && $state === 'fail') {
+            // Text the attribute grammar rejects is a paragraph, as in djot.js; no comment is open.
+            return $this->tryParseParagraph($parent, $lines, $start, $lineMap, substr_replace($line, '\\', $openPos, 0));
+        }
         if (!str_contains($line, '}')) {
             $closed = $closer !== null;
             $invalidContinuation = false;
