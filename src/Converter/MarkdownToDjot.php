@@ -154,6 +154,8 @@ class MarkdownToDjot
         $outerItemColumn = 0;
         // Pattern that ends a raw HTML block opened behind container markers
         $containerLiteralEnd = null;
+        // An HTML block behind container markers, which ends at a blank line
+        $containerHtmlBlock = false;
         $quoteParagraph = false;
         $containerHeadingEnd = -2;
         // Task box gaps are only touched where no line can be code: no fence, code span or HTML
@@ -277,12 +279,13 @@ class MarkdownToDjot
                 $prevIndent = 0;
                 $inParagraph = false;
                 $inHtmlBlock = false;
+                $containerHtmlBlock = false;
 
                 continue;
             }
 
             $wasInList = $inList;
-            if (preg_match('/^(?:[-+*]|\d{1,9}[.)])(?:\s|$)/', $trimmed) === 1) {
+            if (preg_match('/^(?:[-+*]|\d{1,9}[.)])(?:\s|$)/', $trimmed) === 1 && preg_match(self::THEMATIC_BREAK, $line) !== 1) {
                 if (
                     (!$inList || $currentIndent < $outerItemColumn)
                     && preg_match('/^\s*(?:[-+*]|\d{1,9}[.)])( *)/', $line, $marker) === 1
@@ -303,8 +306,11 @@ class MarkdownToDjot
                 }
             }
 
+            // A line indented less than any item's content after a blank line has left the list.
+            $leftList = $inList && $prevLineType === 'blank'
+                && $this->column(substr($line, 0, strspn($line, " \t")), 0) < $outerItemColumn;
             if (
-                !$isLiteral && !$inHtmlBlock && !$inParagraph && !$wasInList && !$inFootnote
+                !$isLiteral && !$inHtmlBlock && !$inParagraph && (!$wasInList || $leftList) && !$inFootnote
                 && preg_match('/^(?: {4}| {0,3}\t)/', $line) === 1
             ) {
                 $i = $this->indentedCode($lines, $i, $result, $emptyCodeLine);
@@ -319,6 +325,8 @@ class MarkdownToDjot
             if ($containerLiteralEnd !== null) {
                 $containerLiteralEnd = preg_match($containerLiteralEnd, $line) === 1 ? null : $containerLiteralEnd;
                 $isContainerLiteral = true;
+            } elseif ($containerHtmlBlock) {
+                $isContainerLiteral = true;
             } else {
                 $stripped = $isContainerLine
                     ? (string)preg_replace('/^(?:[ \t]*(?:>|[-+*](?=\s)|\d{1,9}[.)](?=\s)))*[ \t]*/', '', $line)
@@ -327,14 +335,22 @@ class MarkdownToDjot
                 if ($containerLiteralEnd !== null && preg_match($containerLiteralEnd, substr($stripped, 1)) === 1) {
                     $containerLiteralEnd = null;
                 }
-                $isContainerLiteral = $containerLiteralEnd !== null;
+                $containerHtmlBlock = $stripped !== '' && $this->startsHtmlBlock($stripped);
+                $isContainerLiteral = $containerLiteralEnd !== null || $containerHtmlBlock;
             }
 
             // A quote starts a paragraph unless it continues one through a lazy line.
             $quoteStart = $prevLineType === 'blank' || $i === $containerHeadingEnd + 1
                 || ($prevLineType !== 'blockquote' && !$quoteParagraph);
             $containerHeading = !$isLiteral && !$inHtmlBlock && !$isContainerLiteral
-                ? $this->containerHeading($lines, $i, $inList ? $itemColumns : [], $prevLineType === 'blank', $wasInList, $quoteStart)
+                ? $this->containerHeading(
+                    $lines,
+                    $i,
+                    $inList ? $itemColumns : [],
+                    $prevLineType === 'blank' || $i === $containerHeadingEnd + 1,
+                    $wasInList,
+                    $quoteStart,
+                )
                 : null;
             if ($isBlockquote) {
                 $quoteParagraph = true;
@@ -351,6 +367,9 @@ class MarkdownToDjot
                     $result[] = '';
                 }
                 array_push($result, ...$heading);
+                if ($isList) {
+                    $prevIndent = $currentIndent;
+                }
                 $prevLineType = $isQuote ? 'blockquote' : 'list';
                 $inParagraph = false;
                 $quoteParagraph = false;
@@ -359,16 +378,35 @@ class MarkdownToDjot
                 continue;
             }
 
-            // A line indented less than any item's content after a blank line has left the list.
-            $leftList = $inList && $prevLineType === 'blank' && $currentIndent < $outerItemColumn;
-            $isReferenceDefinition = !$isLiteral && (!$inParagraph || $afterReferenceDefinition)
+            $isReferenceDefinition = !$isLiteral && !$inHtmlBlock && (!$inParagraph || $afterReferenceDefinition)
                 && preg_match(
-                    '/^ {0,3}\[(?!\^)[^\]]+\]:[ \t]*(?:<[^<>\n]*>|[^\s<]\S*)([ \t]+(?:"[^"]*"|\'[^\']*\'|\([^()]*\)))?[ \t]*\r?$/',
+                    '/^( {0,3}\[(?!\^)[^\]]+\]:)[ \t]*(<[^<>\s]*>|[^\s<]\S*)(?:[ \t]+("[^"]*"|\'[^\']*\'|\([^()]*\)))?[ \t]*(\r?)$/',
                     $line,
                     $definition,
-                ) === 1
-                // Without a title, the next line may still hold one.
-                && (isset($definition[1]) || $i + 1 >= $lineCount || preg_match('/^\s*["\'(]/', $lines[$i + 1]) !== 1);
+                ) === 1;
+            // Djot takes a reference title from an attribute block, not from the definition.
+            $definedTitle = $isReferenceDefinition ? $definition[3] : '';
+            $titleLine = $isReferenceDefinition && $definedTitle === '' && $i + 1 < $lineCount
+                && preg_match('/^[ \t]*("[^"]*"|\'[^\']*\'|\([^()]*\))[ \t]*\r?$/', $lines[$i + 1], $nextTitle) === 1;
+            $title = $titleLine ? $nextTitle[1] : $definedTitle;
+            if ($isReferenceDefinition && $title !== '' && !$inList) {
+                if (!$afterReferenceDefinition && $result !== [] && trim($result[count($result) - 1]) !== '') {
+                    $result[] = '';
+                }
+                $attribute = $this->titleAttribute($title, false);
+                if ($attribute !== '') {
+                    $result[] = $attribute . $definition[4];
+                }
+                $result[] = $definition[1] . ' ' . trim($definition[2], '<>') . $definition[4];
+                $i += $titleLine ? 1 : 0;
+                $afterReferenceDefinition = $inParagraph = true;
+                $prevLineType = 'text';
+
+                continue;
+            }
+            // Without a title, the next line may still hold one.
+            $isReferenceDefinition = $isReferenceDefinition && !$titleLine
+                && ($i + 1 >= $lineCount || preg_match('/^\s*["\'(]/', $lines[$i + 1]) !== 1);
 
             // Djot has no setext headings, so write them with `#` markers.
             $underline = !$isLiteral && (!$inParagraph || $afterReferenceDefinition) && (!$inList || $leftList)
@@ -824,7 +862,8 @@ class MarkdownToDjot
             }
             $indent = str_repeat(' ', strspn($line, ' '));
             // Continuation lines keep the indentation of an enclosing list item.
-            $quote = '/^' . $indent . '(?: {0,3}> ?){' . $depth . '}/';
+            $item = $itemColumns !== [] && strlen($indent) >= (int)end($itemColumns) ? (int)end($itemColumns) : 0;
+            $quote = '/^ {' . $item . '}(?: {0,3}> ?){' . $depth . '}/';
             for ($i = $start; $i < $lineCount && preg_match($quote, $lines[$i], $match) === 1; $i++) {
                 $prefixes[] = rtrim($match[0]) . ' ';
                 $content[] = substr($lines[$i], strlen($match[0]));
@@ -1621,7 +1660,7 @@ class MarkdownToDjot
      * A quoted Markdown link title as a Djot `{title=...}` attribute. Only escaped ASCII punctuation
      * and character references are decoded, as in Markdown.
      */
-    protected function titleAttribute(string $title): string
+    protected function titleAttribute(string $title, bool $inTable = true): string
     {
         $title = preg_replace_callback(
             '/\\\\[!-\/:-@\[-`{-~]|&(?:#[0-9]+|#x[0-9A-Fa-f]+|[A-Za-z][A-Za-z0-9]+);/',
@@ -1636,7 +1675,9 @@ class MarkdownToDjot
         }
 
         // `\|` keeps a table cell together; a line break could end the paragraph.
-        return '{title="' . str_replace(['\\', '"', '|', "\n", "\r"], ['\\\\', '\\"', '\\|', ' ', ' '], $title) . '"}';
+        $title = str_replace(['\\', '"', "\n", "\r"], ['\\\\', '\\"', ' ', ' '], $title);
+
+        return '{title="' . ($inTable ? str_replace('|', '\\|', $title) : $title) . '"}';
     }
 
     protected function quoteMarkdownTitle(string $title): string

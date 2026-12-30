@@ -1159,7 +1159,7 @@ DJOT;
             'single-quoted image title' => ["![i](p.png 'a \"b')", '![i](p.png){title="a \\"b"}'],
             'empty link title' => ['[x](/u "")', '[x](/u)'],
             'padding after a destination' => ['[x](/a*b* )', '[x](/a*b* )'],
-            'link title in indented code' => ['    [x](/u "t")', '    [x](/u "t")'],
+            'link title in indented code' => ['    [x](/u "t")', "```\n[x](/u \"t\")\n```"],
             'link title in an HTML block' => ["<div>\n[x](/u \"t\")\n</div>", "<div>\n[x](/u \"t\")\n</div>"],
             'link title in a raw block' => ["<pre>\n[x](/u \"t\")\n</pre>", "<pre>\n[x](/u \"t\")\n</pre>"],
             'link title after a run that may open code' => ["` a\n[x](/u \"t\")\n- c `", "` a\n[x](/u \"t\")\n\n- c `"],
@@ -1344,7 +1344,7 @@ DJOT;
             'setext heading after a reference definition' => ["[r]: /u\nTitle\n---\n", "[r]: /u\n\n## Title\n"],
             'setext heading after reference definitions with titles' => [
                 "[a]: /a 'A'\n[b]: <b> (B)\nTitle\n===\n",
-                "[a]: /a 'A'\n[b]: <b> (B)\n\n# Title\n",
+                "{title=\"A\"}\n[a]: /a\n{title=\"B\"}\n[b]: b\n\n# Title\n",
             ],
             'setext heading after a list, indented less than the item' => ["- item\n\n Title\n ---\n", "- item\n\n## Title\n"],
             'setext heading after a fence with an indented closer' => ["~~~\ncode\n  ~~~\n\nTitle\n===\n", "~~~\ncode\n  ~~~\n\n# Title\n"],
@@ -1382,6 +1382,21 @@ DJOT;
             'two setext headings after a reference definition' => ["[r]: /u\nFirst\n===\nSecond\n---\n", "[r]: /u\n\n# First\n\n## Second\n"],
             'shorter run in a fence' => ["````\na\n```\n````\nT\n=\n", "````\na\n```\n````\n\n# T\n"],
             'setext heading after a footnote and a thematic break' => ["* * *\n\n[^1]: note\n\n  Title\n  ---\n", "* * *\n\n[^1]: note\n\n## Title\n"],
+            'reference definition with a title' => ["[x][r]\n\n[r]: /u \"t\"\n", "[x][r]\n\n{title=\"t\"}\n[r]: /u\n"],
+            'reference definitions with titles in other quotes' => [
+                "[a]: /a 'A | &amp; \\\\\"'\n[b]: <b>\n(B)\nTitle\n---\n",
+                "{title=\"A | & \\\\\\\"\"}\n[a]: /a\n{title=\"B\"}\n[b]: b\n\n## Title\n",
+            ],
+            'reference title on the next line' => ["Text\n\n[r]: /u\n\"t\"\n", "Text\n\n{title=\"t\"}\n[r]: /u\n"],
+            'empty reference title' => ["[r]: /u \"\"\n", "[r]: /u\n"],
+            'indented code after a spaced thematic break' => ["* * *\n\n    Title\n    ---\n", "* * *\n\n```\nTitle\n---\n```\n"],
+            'indented code after a wide ordered item' => ["100. item\n\n    *literal*\n", "100. item\n\n```\n*literal*\n```\n"],
+            'quote marker indented too far to continue' => ["   > Title\n    > ---\n", "   > Title\n    > ---\n"],
+            'less indented quote marker continues' => ["  > Title\n> ---\n", "  > ## Title\n"],
+            'HTML block in a list item' => ["- <div>\n  - Title\n    ---\n  </div>\n", "- <div>\n\n  - Title\n    ---\n  </div>\n"],
+            'two setext headings in a list item' => ["- First\n  ===\n  Second\n  ---\n", "- # First\n\n  ## Second\n"],
+            'setext heading on a nested item before a sibling' => ["- parent\n  - Title\n    ===\n  - plain\n", "- parent\n\n  - # Title\n  - plain\n"],
+            'tab-indented paragraph in a list item' => ["- item\n\n\tcode\n", "- item\n\n\tcode\n"],
             'indented list marker at the root is code' => ["    - example\n    *literal*\n", "```\n- example\n*literal*\n```\n"],
             'quote outside the list item' => ["- item\n\n  > Title\n> ---\n", "- item\n\n  > Title\n> ---\n"],
             'pre element in a block quote' => ["> <pre>\n>\n> Title\n> ---\n> </pre>\n", "> <pre>\n>\n> Title\n> ---\n> </pre>\n"],
@@ -1394,7 +1409,7 @@ DJOT;
             'setext heading before a sibling item' => ["- Title\n  ===\n- plain\n", "- # Title\n- plain\n"],
             'parenthesized line after a reference definition with a title' => [
                 "[r]: /u \"Tip\"\n(Overview)\n---\n",
-                "[r]: /u \"Tip\"\n\n## (Overview)\n",
+                "{title=\"Tip\"}\n[r]: /u\n\n## (Overview)\n",
             ],
         ];
     }
@@ -1409,6 +1424,13 @@ DJOT;
         $this->converter->convert(str_repeat("- a\n\n  b\n", 4000));
         $this->converter->convert(str_repeat("> a\n", 16000));
         $this->assertLessThan(5.0, microtime(true) - $start);
+    }
+
+    public function testReferenceTitleReachesTheLink(): void
+    {
+        $djot = $this->converter->convert("[x][r]\n\n[r]: /u 'a | b'\n");
+
+        $this->assertSame("<p><a href=\"/u\" title=\"a | b\">x</a></p>\n", (new DjotConverter())->convert($djot));
     }
 
     #[DataProvider('rareBlockHtmlProvider')]
