@@ -7,6 +7,7 @@ namespace Djot\Extension;
 use Djot\DjotConverter;
 use Djot\Event\RenderEvent;
 use Djot\Node\Block\CodeBlock;
+use Djot\Parser\Utility\AttributeParser;
 use Djot\Renderer\HtmlRenderer;
 use Djot\Util\StringUtil;
 
@@ -240,7 +241,7 @@ class MermaidExtension implements ExtensionInterface
             return '';
         }
 
-        return '{' . implode(' ', $parts) . "}\n";
+        return AttributeParser::wrap(implode(' ', $parts)) . "\n";
     }
 
     protected function quoteDjotAttributeValue(string $value): string

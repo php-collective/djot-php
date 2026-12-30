@@ -2218,4 +2218,26 @@ DJOT;
         $this->assertSame("{#c x-on:click=a}\nT\n", $converter->convert('<p id="c" x-on:click.prevent="b" x-on:click="a">T</p>'));
         $this->assertSame("a [T]{.c}\n", $converter->convert('<p>a <span class="c" data-a.b>T</span></p>'));
     }
+
+    public function testAttributesAreNotWrittenAsBracedMarkup(): void
+    {
+        $a = '_a="b_"';
+        $cases = [
+            "<p>x <span $a>s</span> <em $a>e</em> <a href=\"/u\" $a>l</a> <code $a>c</code> <img src=\"/i\" alt=\"i\" $a> y</p>" => 5,
+            "<div $a><p>one</p><p>two</p></div>" => 1,
+            "<div class=\"n\" $a><p>one</p></div>" => 1,
+            "<p $a>x</p><h2 $a>h</h2><blockquote $a><p>q</p></blockquote><pre $a><code>c</code></pre><hr $a>" => 5,
+            "<ul $a><li $a>one<ul $a><li $a>two</li></ul></li></ul>" => 4,
+            "<dl $a><dt $a>t</dt><dd $a><p>d</p></dd></dl>" => 3,
+            "<table $a><caption $a>c</caption><tr><th>h</th></tr></table>" => 2,
+            "<figure $a><img src=\"/i\" alt=\"i\"><figcaption>c</figcaption></figure>" => 1,
+            "<figure $a><blockquote><p>q</p></blockquote><figcaption>c</figcaption></figure>" => 1,
+            "<div class=\"line-block\" $a><p>one<br>two</p></div>" => 1,
+            '<p><span _a="b_" class="c">s</span> <span class="_x" title="y">t</span> <span data-a="-b-">u</span></p>' => 1,
+        ];
+        foreach ($cases as $html => $count) {
+            $djot = $this->converter->convert($html);
+            $this->assertSame($count, substr_count((new DjotConverter())->convert($djot), $a), $djot);
+        }
+    }
 }

@@ -23,9 +23,9 @@ use Djot\Node\Inline\Strong;
 use Djot\Node\Inline\Symbol;
 use Djot\Node\Inline\Text;
 use Djot\Node\Node;
+use Djot\Parser\Utility\AttributeParser;
 use Djot\Renderer\HtmlRenderer;
 use Djot\Util\DivFence;
-use Djot\Util\DivSource;
 use Djot\Util\StringUtil;
 
 /**
@@ -287,7 +287,7 @@ class TabsExtension implements ResettableExtensionInterface
         if (array_filter($wrapper->getChildren(), $this->isTab(...)) === []) {
             return [];
         }
-        if ($renderer->isRoundTripMode() && DivSource::exact($wrapper, $renderer) === null) {
+        if ($renderer->isRoundTripMode()) {
             // Before the content is rendered, so that nothing a listener adds gets in.
             $renderer->getDivSource()->snapshot($wrapper, $renderer);
         }
@@ -438,7 +438,7 @@ class TabsExtension implements ResettableExtensionInterface
 
         // Add data-djot-src for round-trip support
         if ($renderer->isRoundTripMode()) {
-            $djotSrc = DivSource::exact($wrapper, $renderer) ?? $this->reconstructDjotSource($wrapper, $tabs, $renderer);
+            $djotSrc = $this->reconstructDjotSource($wrapper, $tabs, $renderer);
             $attrs .= ' data-djot-src="' . StringUtil::escapeHtml($djotSrc) . '"';
         }
 
@@ -493,7 +493,7 @@ class TabsExtension implements ResettableExtensionInterface
 
         // Add data-djot-src for round-trip support
         if ($renderer->isRoundTripMode()) {
-            $djotSrc = DivSource::exact($wrapper, $renderer) ?? $this->reconstructDjotSource($wrapper, $tabs, $renderer);
+            $djotSrc = $this->reconstructDjotSource($wrapper, $tabs, $renderer);
             $attrs .= ' data-djot-src="' . StringUtil::escapeHtml($djotSrc) . '"';
         }
 
@@ -765,7 +765,7 @@ class TabsExtension implements ResettableExtensionInterface
             return '';
         }
 
-        return '{' . implode(' ', $parts) . "}\n";
+        return AttributeParser::wrap(implode(' ', $parts)) . "\n";
     }
 
     protected function quoteDjotAttributeValue(string $value): string

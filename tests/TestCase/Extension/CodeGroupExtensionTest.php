@@ -640,7 +640,7 @@ DJOT;
         $this->assertStringContainsString('[NPM]', $html);
     }
 
-    public function testRoundTripModePreservesOriginalDjotSrc(): void
+    public function testRoundTripSourceKeepsLabels(): void
     {
         $renderer = new HtmlRenderer();
         $renderer->setRoundTripMode(true);
@@ -664,10 +664,9 @@ DJOT;
         $html = $converter->convert($djot);
 
         $this->assertStringContainsString(
-            "data-djot-src=\"::: code-group\n\n```php [From an array]\necho &quot;Hello&quot;;\n```\n\n```bash [CLI]\nbin/cake test\n```\n\n:::\"",
+            "data-djot-src=\"::: code-group\n``` php [From an array]\necho &quot;Hello&quot;;\n```\n\n``` bash [CLI]\nbin/cake test\n```\n:::\n\"",
             $html,
         );
-        $this->assertStringNotContainsString('data-djot-src="::: code-group' . "\n" . '``` php', $html);
     }
 
     public function testContentBesideTheCodeBlocksIsKept(): void

@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Djot\Converter;
 
 use Djot\Node\Block\TableCell;
+use Djot\Parser\Utility\AttributeParser;
 use Djot\Renderer\HeadingIdTracker;
 use Djot\Util\StringUtil;
 use DOMAttr;
@@ -1002,7 +1003,7 @@ class HtmlToDjot
                 // Add other attributes (already formatted with . prefix for classes)
                 $attrParts[] = $headingAttrs;
             }
-            $prefix = '{' . $this->blockAttributeLines(implode(' ', $attrParts)) . "}\n";
+            $prefix = AttributeParser::wrap($this->blockAttributeLines(implode(' ', $attrParts))) . "\n";
 
             // Mark that we've handled the heading's attributes
             $firstHeading->setAttribute('data-djot-attrs-handled', '1');
@@ -1016,7 +1017,7 @@ class HtmlToDjot
             if ($headingAttrs !== '') {
                 $attrParts[] = $headingAttrs;
             }
-            $prefix = '{' . $this->blockAttributeLines(implode(' ', $attrParts)) . "}\n";
+            $prefix = AttributeParser::wrap($this->blockAttributeLines(implode(' ', $attrParts))) . "\n";
             $firstHeading->setAttribute('data-djot-attrs-handled', '1');
         }
 
@@ -1116,7 +1117,7 @@ class HtmlToDjot
             $value = $attr->value;
             $parts[] = $value === '' ? $name : $name . '=' . $this->quoteAttributeValue($value);
         }
-        $attrs = $parts === [] ? '' : '{' . $this->blockAttributeLines(implode(' ', $parts)) . "}\n";
+        $attrs = $parts === [] ? '' : AttributeParser::wrap($this->blockAttributeLines(implode(' ', $parts))) . "\n";
 
         return $this->fencedDiv($attrs, (string)$fenceClass, $content);
     }
@@ -1195,7 +1196,7 @@ class HtmlToDjot
         // Process content, excluding the title element
         $content = $this->processAdmonitionContent($node);
 
-        $attrs = $parts === [] ? '' : '{' . $this->blockAttributeLines(implode(' ', $parts)) . "}\n";
+        $attrs = $parts === [] ? '' : AttributeParser::wrap($this->blockAttributeLines(implode(' ', $parts))) . "\n";
 
         return $this->fencedDiv($attrs, $type, $content);
     }
@@ -1293,7 +1294,7 @@ class HtmlToDjot
         $content = $this->processAdmonitionContent($node);
 
         // Collapsible admonitions always have at least the 'collapsible' attribute
-        $attrs = '{' . $this->blockAttributeLines(implode(' ', $parts)) . "}\n";
+        $attrs = AttributeParser::wrap($this->blockAttributeLines(implode(' ', $parts))) . "\n";
 
         return $this->fencedDiv($attrs, $type, $content);
     }
@@ -1325,7 +1326,7 @@ class HtmlToDjot
         // Extract lines from the content - handle <br> as line separators
         $lines = $this->extractLineBlockLines($node);
 
-        $attrs = $parts === [] ? '' : '{' . $this->blockAttributeLines(implode(' ', $parts)) . "}\n";
+        $attrs = $parts === [] ? '' : AttributeParser::wrap($this->blockAttributeLines(implode(' ', $parts))) . "\n";
         $output = $attrs;
 
         foreach ($lines as $line) {
@@ -1821,7 +1822,7 @@ class HtmlToDjot
                 $cssClass = 'fn';
             }
 
-            return '[' . $this->guardLabelStart($content) . ']{' . implode(' ', $this->identityAttributeParts('', [$cssClass])) . '}';
+            return '[' . $this->guardLabelStart($content) . ']' . AttributeParser::wrap(implode(' ', $this->identityAttributeParts('', [$cssClass])));
         }
 
         $href = $node->getAttribute('href');
@@ -2208,7 +2209,7 @@ class HtmlToDjot
             $nestedAttrs = $this->getElementAttributes($node, ['start', 'data-marker', $type === '' ? '' : 'type', $isTaskList ? 'class' : '']);
             if ($nestedAttrs !== '') {
                 $indent = str_repeat('  ', $this->listDepth - 1);
-                $output .= $indent . '{' . $this->blockAttributeLines($nestedAttrs, $indent) . "}\n";
+                $output .= $indent . AttributeParser::wrap($this->blockAttributeLines($nestedAttrs, $indent)) . "\n";
             }
         }
         // Whether a blank line so far makes the list loose; one after a nested list does not.
@@ -2317,7 +2318,7 @@ class HtmlToDjot
                     $units = ['block'];
                     $output .= $indent . $prefix . "\n";
                     if ($liAttrs !== '') {
-                        $output .= $continuation . '{' . $this->blockAttributeLines($liAttrs, $continuation) . "}\n";
+                        $output .= $continuation . AttributeParser::wrap($this->blockAttributeLines($liAttrs, $continuation)) . "\n";
                     }
                 } else {
                     $firstPart = array_shift($contentParts);
@@ -2344,14 +2345,14 @@ class HtmlToDjot
                     }
                     if ($offMarker && $liAttrs !== '') {
                         // Right under the bare marker the attributes still belong to the item.
-                        $output .= $indent . $prefix . "\n" . $continuation . '{' . $this->blockAttributeLines($liAttrs, $continuation) . "}\n\n";
+                        $output .= $indent . $prefix . "\n" . $continuation . AttributeParser::wrap($this->blockAttributeLines($liAttrs, $continuation)) . "\n\n";
                         $output .= $this->indentListItemPart($firstPart, $continuation) . "\n";
                     } elseif ($offMarker || (!$firstIsInline && $this->isListItemBlockPart($firstPart))) {
                         // Without the blank line a tight list stays tight.
                         $needsBlank = $isLoose || $liAttrs !== '' || preg_match('/^(?:[>|#\x01]|`{3}|:{3}|\{[^-_=+*~^"\'][^\n]*\n[^{])/', $firstPart) !== 1;
                         $output .= $indent . $prefix . ($needsBlank ? "\n\n" : "\n");
                         if ($liAttrs !== '') {
-                            $output .= $continuation . '{' . $this->blockAttributeLines($liAttrs, $continuation) . "}\n";
+                            $output .= $continuation . AttributeParser::wrap($this->blockAttributeLines($liAttrs, $continuation)) . "\n";
                         }
                         $output .= $this->indentListItemPart($firstPart, $continuation) . "\n";
                     } else {
@@ -2363,7 +2364,7 @@ class HtmlToDjot
                         }
                         // After the whole paragraph: a line inside it would split it.
                         if ($liAttrs !== '') {
-                            $output .= $continuation . '{' . $this->blockAttributeLines($liAttrs, $continuation) . "}\n";
+                            $output .= $continuation . AttributeParser::wrap($this->blockAttributeLines($liAttrs, $continuation)) . "\n";
                         }
                     }
 
@@ -2945,7 +2946,7 @@ class HtmlToDjot
                     // dt attributes on next line
                     $dtAttrs = $this->getElementAttributes($child);
                     if ($dtAttrs !== '') {
-                        $output .= '{' . $this->blockAttributeLines($dtAttrs) . "}\n";
+                        $output .= AttributeParser::wrap($this->blockAttributeLines($dtAttrs)) . "\n";
                     }
                     $lastWasTerm = true;
                     $ddCount = 0;
@@ -2966,7 +2967,7 @@ class HtmlToDjot
                     // Output dd attributes as last indented line (after content)
                     $ddAttrs = $this->getElementAttributes($child);
                     if ($ddAttrs !== '') {
-                        $output .= '  {' . $this->blockAttributeLines($ddAttrs, '  ') . "}\n";
+                        $output .= '  ' . AttributeParser::wrap($this->blockAttributeLines($ddAttrs, '  ')) . "\n";
                     }
                     // Add blank line after dd for visual separation
                     $output .= "\n";
@@ -3040,7 +3041,7 @@ class HtmlToDjot
 
         // If span has any attributes, convert to Djot span syntax
         if ($attrs !== '') {
-            return '[' . $this->guardLabelStart($content) . ']{' . $attrs . '}';
+            return '[' . $this->guardLabelStart($content) . ']' . AttributeParser::wrap($attrs);
         }
 
         return $content;
@@ -3256,7 +3257,7 @@ class HtmlToDjot
             $attrParts[] = $otherAttrs;
         }
 
-        return '[' . $this->guardLabelStart($content) . ']{' . implode(' ', $attrParts) . '}';
+        return '[' . $this->guardLabelStart($content) . ']' . AttributeParser::wrap(implode(' ', $attrParts));
     }
 
     /**
@@ -3307,11 +3308,11 @@ class HtmlToDjot
 
         if ($this->hasOnlySupportedFigureContent($node) && $img instanceof DOMElement) {
             $attrs = $this->figureAttributes($node, $img);
-            $output .= $this->processImage($img) . ($attrs === '' ? '' : '{' . $attrs . '}') . "\n";
+            $output .= $this->processImage($img) . ($attrs === '' ? '' : AttributeParser::wrap($attrs)) . "\n";
         } elseif ($this->hasOnlySupportedFigureContent($node) && $blockquote instanceof DOMElement) {
             $attrs = $this->figureAttributes($node, $blockquote);
             if ($attrs !== '') {
-                $output .= "\n{" . $this->blockAttributeLines($attrs) . "}\n";
+                $output .= "\n" . AttributeParser::wrap($this->blockAttributeLines($attrs)) . "\n";
             }
             // Remove the trailing blank line since caption follows immediately
             $output .= trim($this->processBlockquote($blockquote)) . "\n";
@@ -3403,7 +3404,7 @@ class HtmlToDjot
             return '';
         }
 
-        return '{' . $this->blockAttributeLines($attrs) . "}\n";
+        return AttributeParser::wrap($this->blockAttributeLines($attrs)) . "\n";
     }
 
     /**
@@ -3422,7 +3423,7 @@ class HtmlToDjot
             return '';
         }
 
-        return '{' . $attrs . '}';
+        return AttributeParser::wrap($attrs);
     }
 
     /**

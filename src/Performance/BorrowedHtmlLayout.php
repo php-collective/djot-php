@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Djot\Performance;
 
 use Djot\Renderer\HeadingIdTracker;
+use Djot\Util\ExpansionBudget;
 use Djot\Util\StringUtil;
 use Djot\Util\UrlSafety;
 
@@ -106,6 +107,11 @@ final class BorrowedHtmlLayout
         $stats = $this->emptyStats();
         $definitions = $this->collectDefinitions($lines, $stats);
         if ($definitions === null) {
+            return null;
+        }
+        // The parser decides which references lose their target.
+        $longest = $definitions === [] ? 0 : max(array_map(static fn (array $definition): int => strlen($definition['href']), $definitions));
+        if (!(new ExpansionBudget(strlen($source)))->charge(substr_count($source, '][') * $longest)) {
             return null;
         }
         $rendered = $this->renderBlocks($lines, $definitions, $stats);

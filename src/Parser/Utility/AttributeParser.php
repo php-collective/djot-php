@@ -201,6 +201,14 @@ class AttributeParser
     }
 
     /**
+     * Put braces around attributes so that they do not read as braced markup.
+     */
+    public static function wrap(string $attrStr): string
+    {
+        return '{' . $attrStr . (self::isBracedMarkup($attrStr) ? ' }' : '}');
+    }
+
+    /**
      * Parse attribute string preserving source order
      *
      * @param string $attrStr The attribute string to parse

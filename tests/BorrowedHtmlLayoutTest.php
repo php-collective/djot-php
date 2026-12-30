@@ -201,4 +201,18 @@ final class BorrowedHtmlLayoutTest extends TestCase
 
         self::assertSame(DjotConverter::create(renderer: new HtmlRenderer())->convert($source), $converter->convert($source));
     }
+
+    public function testReferenceLimitIsThatOfTheParser(): void
+    {
+        $definition = "\n[r]: https://example.org/" . str_repeat('a', 10000) . "\n";
+        foreach (["[x][r]\n", "[x][r]\n\n", "- [x][r]\n", "a *b [x][r]* [y](/u)\n\n"] as $reference) {
+            $source = str_repeat($reference, 900) . $definition;
+            self::assertNotNull((new BorrowedHtmlLayout())->render($source));
+            self::assertSame(DjotConverter::create()->convert($source), (new DjotConverter())->convert($source));
+
+            $source = str_repeat($reference, 1100) . $definition;
+            self::assertNull((new BorrowedHtmlLayout())->render($source));
+            self::assertSame(998, substr_count((new DjotConverter())->convert($source), 'href="https:'));
+        }
+    }
 }

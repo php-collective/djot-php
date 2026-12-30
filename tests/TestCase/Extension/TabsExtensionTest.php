@@ -29,6 +29,7 @@ use Djot\Extension\TableOfContentsExtension;
 use Djot\Extension\TabsExtension;
 use Djot\Node\Block\Heading;
 use Djot\Node\Document;
+use Djot\Node\Inline\Text;
 use Djot\Node\Node;
 use Djot\Profile;
 use Djot\Renderer\HtmlRenderer;
@@ -998,7 +999,7 @@ DJOT;
         $html = $converter->convert(":::: tabs\nIntro\n\n::: tab\n### A\n\na\n:::\n\nAfter\n::::");
         $djot = (new HtmlToDjot(trustedRoundTrip: true))->convert($html);
 
-        $this->assertSame(":::: tabs\nIntro\n\n::: tab\n### A\n\na\n:::\n\nAfter\n::::\n", $djot);
+        $this->assertSame(":::: tabs\n\nIntro\n\n::: tab\n### A\n\na\n:::\nAfter\n::::\n", $djot);
     }
 
     public function testRoundTripKeepsLabelHeadingBelowText(): void
@@ -1062,7 +1063,7 @@ DJOT;
 
     public function testRoundTripKeepsMarkupOfTheLabel(): void
     {
-        $label = '### Run `*literal*` *b* a\\*b\\* [l](u)';
+        $label = '### Run `*literal*` {*b*} a\\*b\\* [l](u)';
         $converter = new DjotConverter();
         $converter->getHtmlRenderer()->setRoundTripMode(true);
         $converter->addExtension(new TabsExtension());
@@ -1155,8 +1156,8 @@ DJOT;
         $this->assertStringNotContainsString('{=html}', $converter->convert(":::: tabs\n::: tab\n### L\n\n`<b>`{=html}\n:::\n::::"));
     }
 
-    #[DataProvider('dependentSourceProvider')]
-    public function testSourceIsRebuiltUnlessItHoldsItsDefinitions(string $body, string $outside, string $expected): void
+    #[DataProvider('referenceSourceProvider')]
+    public function testSourceNeedsNoDefinitions(string $body, string $outside, string $expected): void
     {
         foreach ([[":::: tabs\n::: tab\n### A\n\n", "\n:::\n::::"], ["::: code-group\n", "\n\n```\nx\n```\n:::"]] as [$open, $close]) {
             $converter = new DjotConverter();
@@ -1177,16 +1178,16 @@ DJOT;
     /**
      * @return array<string, array{string, string, string}>
      */
-    public static function dependentSourceProvider(): array
+    public static function referenceSourceProvider(): array
     {
         return [
-            'definition inside' => ["[a][d]\n\n[d]: /url", '', "[a][d]\n\n[d]: /url"],
-            'collapsed reference' => ["[abc][]\n\n[abc]: /url", '', "[abc][]\n\n[abc]: /url"],
-            'quoted definition' => ["> [a][d]\n>\n> [d]: /url", '', "> [a][d]\n>\n> [d]: /url"],
+            'definition inside' => ["[a][d]\n\n[d]: /url", '', '[a](/url)'],
+            'collapsed reference' => ["[abc][]\n\n[abc]: /url", '', '[abc](/url)'],
+            'quoted definition' => ["> [a][d]\n>\n> [d]: /url", '', '> [a](/url)'],
             'definition outside' => ['[a][d]', '[d]: /url', '[a](/url)'],
             'definition in a code example' => ["[a][d]\n\n```\n[d]: /url\n```", '[d]: /url', '[a](/url)'],
             'later definition outside' => ["[a][d]\n\n[d]: /one", '[d]: /two', '[a](/two)'],
-            'footnote inside' => ["x[^n]\n\n[^n]: [a][d]\n\n[d]: /url", '', "x[^n]\n\n[^n]: [a][d]\n\n[d]: /url"],
+            'footnote inside' => ["x[^n]\n\n[^n]: [a][d]\n\n[d]: /url", '', "x[^n]\n"],
             'footnote inside with a definition outside' => ["x[^n] [b][e]\n\n[e]: /e\n\n[^n]: [a][d]", '[d]: /url', "x[^n] [b](/e)\n"],
             'abbreviation outside' => ["ABC [a][d]\n\n[d]: /url", '*[ABC]: Alpha', 'ABC [a](/url)'],
             'reference to a heading' => ["[H][] [b][e]\n\n[e]: /e", '# H', '[H](#H) [b](/e)'],
@@ -1488,5 +1489,79 @@ DJOT;
         }
 
         $this->assertLessThan($peaks[0] + 1_000_000, $peaks[1]);
+    }
+
+    public function testSourceFollowsEditedNodes(): void
+    {
+        foreach ([":::: tabs\n::: tab\n### One\n\nbefore\n:::\n::::", "::: code-group\nbefore\n\n```\nx\n```\n:::"] as $djot) {
+            $converter = new DjotConverter();
+            $converter->getHtmlRenderer()->setRoundTripMode(true);
+            $converter->addExtension(new TabsExtension());
+            $converter->addExtension(new CodeGroupExtension());
+            $document = $converter->parse($djot);
+            $edit = function (Node $node) use (&$edit): void {
+                if ($node instanceof Text && $node->getContent() === 'before') {
+                    $node->setContent('after');
+                }
+                array_map($edit, $node->getChildren());
+            };
+            $edit($document);
+            $result = (new HtmlToDjot(trustedRoundTrip: true))->convert($converter->render($document));
+
+            $this->assertStringContainsString("\nafter\n", $result);
+            $this->assertStringNotContainsString('before', $result);
+        }
+    }
+
+    public function testDefinitionsInsideAGroupAreWrittenOnce(): void
+    {
+        $body = "ABC x[^a]\n\n[^a]: note\n\n*[ABC]: Alpha";
+        foreach ([":::: tabs\n::: tab\n### One\n\n$body\n:::\n::::", "::: code-group\n$body\n\n```\nx\n```\n:::"] as $djot) {
+            $converter = new DjotConverter();
+            $converter->getHtmlRenderer()->setRoundTripMode(true);
+            $converter->addExtension(new TabsExtension());
+            $converter->addExtension(new CodeGroupExtension());
+            $html = $converter->convert($djot);
+            $result = (new HtmlToDjot(trustedRoundTrip: true))->convert($html);
+
+            $this->assertSame(1, substr_count($result, '[^a]:'));
+            $this->assertSame(1, substr_count($result, '*[ABC]:'));
+            $this->assertSame($html, $converter->convert($result));
+        }
+    }
+
+    public function testBlockedClassKeepsTheStructure(): void
+    {
+        $safeMode = new SafeMode();
+        $safeMode->setBlockedAttributes(['class', 'data-x']);
+        $converter = new DjotConverter(safeMode: $safeMode);
+        $converter->getHtmlRenderer()->setRoundTripMode(true);
+        $converter->addExtension(new TabsExtension());
+        $converter->addExtension(new CodeGroupExtension());
+
+        $result = (new HtmlToDjot(trustedRoundTrip: true))->convert($converter->convert(
+            "{.own data-x=1}\n::::: tabs\n{.own}\n:::: tab\n### One\n\n{.own}\n::: code-group\n[s]{.own}\n\n```\nx\n```\n:::\n\nb\n::::\n:::::",
+        ));
+
+        $this->assertSame(
+            "::::: tabs\n\n:::: tab\n### One\n\n::: code-group\ns\n\n```\nx\n```\n:::\n\nb\n::::\n:::::\n",
+            $result,
+        );
+    }
+
+    public function testAttributesOfAGroupAreNotReadAsMarkup(): void
+    {
+        $converter = new DjotConverter();
+        $converter->getHtmlRenderer()->setRoundTripMode(true);
+        $converter->addExtension(new TabsExtension());
+        $converter->addExtension(new CodeGroupExtension());
+        $converter->addExtension(new MermaidExtension());
+        $html = $converter->convert(
+            "{_a=\"b_\"}\n:::: tabs\n{_a=\"b_\"}\n::: tab\n### One\n\nx\n:::\n::::\n\n{_a=\"b_\"}\n::: code-group\n{_a=\"b_\"}\n```\nx\n```\n:::\n\n{_a=\"b_\"}\n``` mermaid\nx\n```",
+        );
+        $result = (new HtmlToDjot(trustedRoundTrip: true))->convert($html);
+
+        $this->assertSame(5, substr_count($result, '{_a=b_ }'));
+        $this->assertSame($html, $converter->convert($result));
     }
 }

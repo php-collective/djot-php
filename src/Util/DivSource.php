@@ -28,6 +28,13 @@ use WeakReference;
 final class DivSource
 {
     /**
+     * The classes that make a div a group or a part of one.
+     *
+     * @var list<string>
+     */
+    private const STRUCTURE = ['tabs', 'tab', 'code-group'];
+
+    /**
      * Copies of the groups that still have to be written, by the node in the document.
      *
      * @var \WeakMap<\Djot\Node\Block\Div, \Djot\Node\Block\Div>
@@ -55,30 +62,6 @@ final class DivSource
         $this->copies = new WeakMap();
         $this->written = new WeakMap();
         $this->imported = new WeakMap();
-    }
-
-    /**
-     * The lines the div was parsed from, or null if the source has to be rebuilt.
-     *
-     * The parser and ProfileFilter drop the lines that depend on other lines or hold filtered content.
-     */
-    public static function exact(Div $div, HtmlRenderer $active): ?string
-    {
-        // The lines may hold what safe mode removes.
-        return $active->isSafeModeEnabled() ? null : $div->getSource();
-    }
-
-    /**
-     * Have the source of every div below the node rebuilt.
-     */
-    public static function forget(Node $node): void
-    {
-        if ($node instanceof Div) {
-            $node->setSource(null);
-        }
-        foreach ($node->getNestedNodes() as $child) {
-            self::forget($child);
-        }
     }
 
     /**
@@ -175,10 +158,14 @@ final class DivSource
      */
     private static function detachNode(Node $node, ?SafeMode $safeMode, array $abbreviations): void
     {
+        $structure = $node instanceof Div ? array_intersect($node->getClassList(), self::STRUCTURE) : [];
         foreach (array_keys($node->getAttributes()) as $name) {
             if ($safeMode?->isAttributeSafe((string)$name) === false) {
                 $node->removeAttribute((string)$name);
             }
+        }
+        if ($structure !== [] && !$node->hasAttribute('class')) {
+            $node->setAttribute('class', implode(' ', $structure));
         }
         if ($node instanceof Link) {
             $node->setReferenceLabel(null);
