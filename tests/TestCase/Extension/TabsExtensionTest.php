@@ -1598,6 +1598,8 @@ DJOT;
         return [
             'dot in the label' => [":::: tabs\n{label=\"Node.js\"}\n::: tab\nx\n:::\n::::"],
             'dot in the id' => [":::: tabs\n{id=\"a.b\"}\n::: tab\n### A\n\nx\n:::\n::::"],
+            'percent sign in the id' => [":::: tabs\n{id=\"node%20v1.2\" label=\"L\"}\n::: tab\nx\n:::\n::::"],
+            'space in the id' => [":::: tabs\n{id=\"a .b\" label=\"L\"}\n::: tab\nx\n:::\n::::"],
             'letters in the id' => [":::: tabs\n{#é}\n::: tab\n### A\n\nx\n:::\n::::"],
             'dot in a class' => [":::: tabs\n{class=\"a.b c\"}\n::: tab\n### A\n\nx\n:::\n::::"],
             'code block' => [":::: tabs\n::: tab\n### A\n\n{_a=\"b_\"}\n```php\nx\n```\n:::\n::::"],

@@ -222,7 +222,8 @@ class AttributeParser
         $quote = static fn (string $value): string => '"' . str_replace(['\\', '"'], ['\\\\', '\\"'], $value) . '"';
         $parts = [];
         if ($id !== '') {
-            $parts[] = self::isValid('#' . $id) ? '#' . $id : 'id=' . $quote($id);
+            $isShortId = preg_match('/^(?:[a-zA-Z0-9_:-]|(?!' . self::UNICODE_SPACE . ')[\x80-\xFF])++$/D', $id) === 1;
+            $parts[] = $isShortId ? '#' . $id : 'id=' . $quote($id);
         }
         if (array_filter($classes, $isShort) !== $classes) {
             return [...$parts, 'class=' . $quote(implode(' ', $classes))];
