@@ -1418,9 +1418,9 @@ DJOT;
                 "-    item\n- ~~~\n  x\n  ~~~\n\n    nested *emphasis*\n",
                 "-    item\n- ~~~\n  x\n  ~~~\n\n    nested _emphasis_\n",
             ],
-            'reference label with a character reference keeps its title line' => [
+            'reference label with a character reference with its title on the next line' => [
                 "[x][a&amp;b]\n\n[a&amp;b]: /u\n\"t\"\n",
-                "[x][a&b]\n\n[a&b]: /u\n\"t\"\n",
+                "[x][a&b]\n\n{title=\"t\"}\n[a&b]: /u\n",
             ],
             'unbalanced parenthesis is no reference destination' => ["[r]: /path) \"Tip\"\n", "[r]: /path) \"Tip\"\n"],
             'escaped parenthesis is no balance' => ["[r]: /a\\(b) \"Tip\"\n", "[r]: /a\\(b) \"Tip\"\n"],
@@ -1497,5 +1497,42 @@ DJOT;
                 "<blockquote>\n<h1 id=\"Title\">Title</h1>\n</blockquote>\n",
             ],
         ];
+    }
+
+    /**
+     * @return array<string, array{string, string}>
+     */
+    public static function titledDefinitions(): array
+    {
+        return [
+            'double quotes' => ["[x][r]\n\n[r]: /u \"t\"\n", "[x][r]\n\n{title=\"t\"}\n[r]: /u\n"],
+            'single quotes' => ["[r]: /u 'a \"b\"'\n", "{title=\"a \\\"b\\\"\"}\n[r]: /u\n"],
+            'parentheses' => ["[r]: /u (t)\n", "{title=\"t\"}\n[r]: /u\n"],
+            'next line' => ["[r]: /u\n  \"t\"\n", "{title=\"t\"}\n[r]: /u\n"],
+            'empty title' => ["[r]: /u \"\"\n", "[r]: /u\n"],
+            'consecutive definitions' => [
+                "[r]: /u \"t\"\n[s]: /v \"w\"\n",
+                "{title=\"t\"}\n[r]: /u\n\n{title=\"w\"}\n[s]: /v\n",
+            ],
+            'pointy destination' => ["[r]: </u> \"t\"\n", "{title=\"t\"}\n[r]: /u\n"],
+            'markup and escapes in the destination' => [
+                "[r]: /a*b*_c_\\)&amp;d \"t\"\n",
+                "{title=\"t\"}\n[r]: /a*b*_c_)&d\n",
+            ],
+            'in a list item' => ["- a\n\n  [r]: /u \"t\"\n", "- a\n\n  {title=\"t\"}\n  [r]: /u\n"],
+            'paragraph after it' => ["[r]: /u \"t\"\n   text\n", "{title=\"t\"}\n[r]: /u\n\n   text\n"],
+            'CRLF' => ["[r]: /u \"t\"\r\n", "{title=\"t\"}\r\n[r]: /u\r\n"],
+            // Markdown takes the first definition of a label, Djot the last.
+            'label defined twice' => ["[r]: /u \"t\"\n[R]: /v\n", "[r]: /u \"t\"\n[R]: /v\n"],
+            'text after the title' => ["[r]: /u \"t\" x\n", "[r]: /u \"t\" x\n"],
+            'inside a paragraph' => ["p\n[r]: /u \"t\"\n", "p\n[r]: /u \"t\"\n"],
+            'inside a fence' => ["```\n[r]: /u \"t\"\n```\n", "```\n[r]: /u \"t\"\n```\n"],
+        ];
+    }
+
+    #[DataProvider('titledDefinitions')]
+    public function testReferenceDefinitionTitleBecomesAttribute(string $markdown, string $djot): void
+    {
+        $this->assertSame($djot, (new MarkdownToDjot())->convert($markdown));
     }
 }
