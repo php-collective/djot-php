@@ -973,7 +973,11 @@ class MarkdownToDjot
         $depth = 0;
         $parentheses = (string)preg_replace('/\\\\.|[^()\\\\]++/', '', $destination);
         for ($at = 0, $length = strlen($parentheses); $at < $length; $at++) {
-            $depth += $parentheses[$at] === '(' ? 1 : -1;
+            $depth += match ($parentheses[$at]) {
+                '(' => 1,
+                ')' => -1,
+                default => 0,
+            };
             if ($depth < 0) {
                 return false;
             }

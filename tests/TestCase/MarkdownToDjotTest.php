@@ -1435,6 +1435,7 @@ DJOT;
             ],
             'unbalanced parenthesis is no reference destination' => ["[r]: /path) \"Tip\"\n", "[r]: /path) \"Tip\"\n"],
             'escaped parenthesis is no balance' => ["[r]: /a\\(b) \"Tip\"\n", "[r]: /a\\(b) \"Tip\"\n"],
+            'trailing backslash in an unbalanced destination' => ["[r]: /a(b\\ \"Tip\"\n", "[r]: /a(b\\ \"Tip\"\n"],
             'definition after a rejected one stays paragraph text' => [
                 "[r]: /foo) \"Tip\"\n[other]: /valid \"Title\"\n",
                 "[r]: /foo) \"Tip\"\n[other]: /valid \"Title\"\n",
