@@ -884,7 +884,7 @@ DJOT;
             'nothing after an HTML block start' => ["<div>\n-  [x] raw\n\n-  [x] done", "<div>\n\n-  [x] raw\n\n-  [x] done"],
             'indented code in a footnote' => ["[^a]: note\n\n        -  [x] code\n", "[^a]: note\n\n        -  [x] code\n"],
             'known loss: bullet after an ordered marker' => ['1. -   [ ] a', '1. -   [ ] a'],
-            'tab before the marker makes code' => ["\t-  [x] a", "\t-  [x] a"],
+            'tab before the marker makes code' => ["\t-  [x] a", "```\n-  [x] a\n```"],
             'top-level fence' => ["```\n-  [x] a\n```", "```\n-  [x] a\n```"],
             'an unclosed fence stops normalizing' => ["> ```\n\n-  [x] a", "> ```\n\n-  [x] a"],
             'an unclosed fence in an item stops normalizing' => ["- a\n\n  ```\n-  [x] b", "- a\n\n  ```\n\n-  [x] b"],
@@ -901,7 +901,7 @@ DJOT;
             'known loss: autolink line' => ["<https://x.y>\n\n-  [x] a", "<https://x.y>\n\n-  [x] a"],
             'known loss: inline HTML line' => ["<em>a</em>\n\n-  [x] a", "_a_\n\n-  [x] a"],
             'known loss: HTML block in a quote' => ["> <div>\n>\n> -  [x] a", "> <div>\n>\n> -  [x] a"],
-            'indented code outside a list' => ["Example:\n\n    -  [x] literal\n", "Example:\n\n    -  [x] literal\n"],
+            'indented code outside a list' => ["Example:\n\n    -  [x] literal\n", "Example:\n\n```\n-  [x] literal\n```\n"],
             'a blank line ends the quote around a fence' => ["> ~~~\n\n> ~~~\n> -  [x] literal\n> ~~~\n", "> ~~~\n\n> ~~~\n> -  [x] literal\n> ~~~\n"],
             'a fence line with a list marker inside code closes nothing' => ["> ```\n> - ```\n> -  [x] literal\n> ```", "> ```\n> - ```\n> -  [x] literal\n> ```"],
             'indented code in a quote inside an item' => ['- >     -  [x] literal', '- >     -  [x] literal'],
@@ -1377,10 +1377,25 @@ DJOT;
                 "- item\n\n  > # Title\n  >\n  > body\n",
             ],
             'tab-indented footnote paragraph' => ["Note[^a]\n\n[^a]: note\n\n\tmore\n", "Note[^a]\n\n[^a]: note\n\n\tmore\n"],
-            'setext headings on sibling ordered items' => ["1. First\n   ===\n2. Second\n   ===\n", "1. # First\n\n2. # Second\n"],
+            'setext headings on sibling ordered items' => ["1. First\n   ===\n2. Second\n   ===\n", "1. # First\n2. # Second\n"],
             'setext heading on a parenthesis item after a paragraph' => ["Text\n1) Title\n   ---\n", "Text\n\n1) ## Title\n"],
             'two setext headings after a reference definition' => ["[r]: /u\nFirst\n===\nSecond\n---\n", "[r]: /u\n\n# First\n\n## Second\n"],
             'shorter run in a fence' => ["````\na\n```\n````\nT\n=\n", "````\na\n```\n````\n\n# T\n"],
+            'setext heading after a footnote and a thematic break' => ["* * *\n\n[^1]: note\n\n  Title\n  ---\n", "* * *\n\n[^1]: note\n\n## Title\n"],
+            'indented list marker at the root is code' => ["    - example\n    *literal*\n", "```\n- example\n*literal*\n```\n"],
+            'quote outside the list item' => ["- item\n\n  > Title\n> ---\n", "- item\n\n  > Title\n> ---\n"],
+            'pre element in a block quote' => ["> <pre>\n>\n> Title\n> ---\n> </pre>\n", "> <pre>\n>\n> Title\n> ---\n> </pre>\n"],
+            'comment closed on its line in a block quote' => ["> <!-- c -->\n>\n> Title\n> ---\n", "> <!-- c -->\n>\n> ## Title\n"],
+            'block quote after a paragraph' => ["Intro\n> Title\n> ---\n", "Intro\n\n> ## Title\n"],
+            'two setext headings in a block quote' => ["> First\n> ===\n> Second\n> ---\n", "> # First\n>\n> ## Second\n"],
+            'lazy line before a quoted underline' => ["> a\nb\n> Title\n> ---\n", "> a\nb\n\n> Title\n> ---\n"],
+            'setext heading after a wide ordered item' => ["1. item\n\n  Title\n  ---\n", "1. item\n\n## Title\n"],
+            'setext heading indented inside a list item' => ["- item\n\n    Title\n    ---\n", "- item\n\n  ## Title\n"],
+            'setext heading before a sibling item' => ["- Title\n  ===\n- plain\n", "- # Title\n- plain\n"],
+            'parenthesized line after a reference definition with a title' => [
+                "[r]: /u \"Tip\"\n(Overview)\n---\n",
+                "[r]: /u \"Tip\"\n\n## (Overview)\n",
+            ],
         ];
     }
 
@@ -1392,6 +1407,7 @@ DJOT;
         $start = microtime(true);
         $this->converter->convert(str_repeat("> a\n>\n", 4000));
         $this->converter->convert(str_repeat("- a\n\n  b\n", 4000));
+        $this->converter->convert(str_repeat("> a\n", 16000));
         $this->assertLessThan(5.0, microtime(true) - $start);
     }
 

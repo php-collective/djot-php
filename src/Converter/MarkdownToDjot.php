@@ -150,6 +150,12 @@ class MarkdownToDjot
         // The previous line was a complete link reference definition, which leaves no paragraph text.
         $afterReferenceDefinition = false;
         $inFootnote = false;
+        // Content column of the outermost open list item
+        $outerItemColumn = 0;
+        // Pattern that ends a raw HTML block opened behind container markers
+        $containerLiteralEnd = null;
+        $quoteParagraph = false;
+        $containerHeadingEnd = -2;
         // Task box gaps are only touched where no line can be code: no fence, code span or HTML
         // anywhere in the document, and only top-level items (see taskBoxGap()).
         $mayNormalize = preg_match('/`|~~~|<[A-Za-z\/!?]/', $markdown) !== 1;
@@ -277,6 +283,12 @@ class MarkdownToDjot
 
             $wasInList = $inList;
             if (preg_match('/^(?:[-+*]|\d{1,9}[.)])(?:\s|$)/', $trimmed) === 1) {
+                if (
+                    (!$inList || $currentIndent < $outerItemColumn)
+                    && preg_match('/^\s*(?:[-+*]|\d{1,9}[.)])( *)/', $line, $marker) === 1
+                ) {
+                    $outerItemColumn = strlen($marker[0]) - strlen($marker[1]) + (strlen($marker[1]) > 4 ? 1 : max(1, strlen($marker[1])));
+                }
                 $inList = true;
                 $inFencedItem = false;
             } elseif ($currentIndent === 0 && !$inParagraph) {
@@ -292,43 +304,71 @@ class MarkdownToDjot
             }
 
             if (
-                !$isLiteral && !$inHtmlBlock && !$inParagraph && !$inList && !$inFootnote
+                !$isLiteral && !$inHtmlBlock && !$inParagraph && !$wasInList && !$inFootnote
                 && preg_match('/^(?: {4}| {0,3}\t)/', $line) === 1
             ) {
                 $i = $this->indentedCode($lines, $i, $result, $emptyCodeLine);
                 $prevLineType = 'code_fence';
+                $inList = false;
 
                 continue;
             }
 
-            $containerHeading = !$isLiteral && !$inHtmlBlock
-                ? $this->containerHeading($lines, $i, $itemColumns, $prevLineType === 'blank', $wasInList)
+            // Raw HTML behind container markers stays as it is, see literalBlockEnd().
+            $isContainerLine = $inList || $isBlockquote;
+            if ($containerLiteralEnd !== null) {
+                $containerLiteralEnd = preg_match($containerLiteralEnd, $line) === 1 ? null : $containerLiteralEnd;
+                $isContainerLiteral = true;
+            } else {
+                $stripped = $isContainerLine
+                    ? (string)preg_replace('/^(?:[ \t]*(?:>|[-+*](?=\s)|\d{1,9}[.)](?=\s)))*[ \t]*/', '', $line)
+                    : '';
+                $containerLiteralEnd = $stripped !== '' && $stripped[0] === '<' ? $this->literalBlockEnd($stripped) : null;
+                if ($containerLiteralEnd !== null && preg_match($containerLiteralEnd, substr($stripped, 1)) === 1) {
+                    $containerLiteralEnd = null;
+                }
+                $isContainerLiteral = $containerLiteralEnd !== null;
+            }
+
+            // A quote starts a paragraph unless it continues one through a lazy line.
+            $quoteStart = $prevLineType === 'blank' || $i === $containerHeadingEnd + 1
+                || ($prevLineType !== 'blockquote' && !$quoteParagraph);
+            $containerHeading = !$isLiteral && !$inHtmlBlock && !$isContainerLiteral
+                ? $this->containerHeading($lines, $i, $inList ? $itemColumns : [], $prevLineType === 'blank', $wasInList, $quoteStart)
                 : null;
+            if ($isBlockquote) {
+                $quoteParagraph = true;
+            } elseif (!$inParagraph) {
+                $quoteParagraph = false;
+            }
             if ($containerHeading !== null) {
                 [$i, $heading, $isQuote] = $containerHeading;
                 if (
-                    preg_match('/^\s*(?:[-+*]|\d{1,9}[.)])\s/', $line) === 1
-                    && $prevLineType !== 'blank'
-                    && ($prevLineType !== 'list' || $isNestedContent)
+                    $prevLineType !== 'blank' && $i !== $containerHeadingEnd + 1
+                    && ($isQuote ? $prevLineType !== 'blockquote' : preg_match('/^\s*(?:[-+*]|\d{1,9}[.)])\s/', $line) === 1)
+                    && ($isQuote || $prevLineType !== 'list' || $isNestedContent)
                 ) {
                     $result[] = '';
                 }
                 array_push($result, ...$heading);
                 $prevLineType = $isQuote ? 'blockquote' : 'list';
                 $inParagraph = false;
+                $quoteParagraph = false;
+                $containerHeadingEnd = $i;
 
                 continue;
             }
 
             // A line indented less than any item's content after a blank line has left the list.
-            $leftList = $inList && $prevLineType === 'blank' && $currentIndent < 2;
+            $leftList = $inList && $prevLineType === 'blank' && $currentIndent < $outerItemColumn;
             $isReferenceDefinition = !$isLiteral && (!$inParagraph || $afterReferenceDefinition)
                 && preg_match(
-                    '/^ {0,3}\[(?!\^)[^\]]+\]:[ \t]*(?:<[^<>\n]*>|[^\s<]\S*)(?:[ \t]+(?:"[^"]*"|\'[^\']*\'|\([^()]*\)))?[ \t]*\r?$/',
+                    '/^ {0,3}\[(?!\^)[^\]]+\]:[ \t]*(?:<[^<>\n]*>|[^\s<]\S*)([ \t]+(?:"[^"]*"|\'[^\']*\'|\([^()]*\)))?[ \t]*\r?$/',
                     $line,
+                    $definition,
                 ) === 1
                 // Without a title, the next line may still hold one.
-                && ($i + 1 >= $lineCount || preg_match('/^\s*["\'(]/', $lines[$i + 1]) !== 1);
+                && (isset($definition[1]) || $i + 1 >= $lineCount || preg_match('/^\s*["\'(]/', $lines[$i + 1]) !== 1);
 
             // Djot has no setext headings, so write them with `#` markers.
             $underline = !$isLiteral && (!$inParagraph || $afterReferenceDefinition) && (!$inList || $leftList)
@@ -757,11 +797,18 @@ class MarkdownToDjot
      * @param array<int, int> $itemColumns Content columns of the open list items, $start included
      * @param bool $afterBlank
      * @param bool $inList Whether a list was open before $start
+     * @param bool $quoteStart Whether a quoted line at $start starts a paragraph
      *
      * @return array{int, array<int, string>, bool}|null
      */
-    protected function containerHeading(array $lines, int $start, array $itemColumns, bool $afterBlank, bool $inList): ?array
-    {
+    protected function containerHeading(
+        array $lines,
+        int $start,
+        array $itemColumns,
+        bool $afterBlank,
+        bool $inList,
+        bool $quoteStart,
+    ): ?array {
         $line = $lines[$start];
         if (str_contains(substr($line, 0, (int)strspn($line, " \t>-+*.)0123456789")), "\t")) {
             return null;
@@ -772,18 +819,19 @@ class MarkdownToDjot
         if (preg_match('/^(?: {0,3}> ?)+/', $line, $match) === 1) {
             $depth = substr_count($match[0], '>');
             $previous = $start > 0 ? $lines[$start - 1] : '';
-            if ($depth > 1000 || preg_match('/^(?: {0,3}>)*\s*$/', $previous) !== 1) {
+            if ($depth > 1000 || (!$quoteStart && preg_match('/^(?: {0,3}>)*\s*$/', $previous) !== 1)) {
                 return null;
             }
-            $quote = '/^(?: {0,3}> ?){' . $depth . '}/';
+            $indent = str_repeat(' ', strspn($line, ' '));
+            // Continuation lines keep the indentation of an enclosing list item.
+            $quote = '/^' . $indent . '(?: {0,3}> ?){' . $depth . '}/';
             for ($i = $start; $i < $lineCount && preg_match($quote, $lines[$i], $match) === 1; $i++) {
                 $prefixes[] = rtrim($match[0]) . ' ';
                 $content[] = substr($lines[$i], strlen($match[0]));
-                if ($this->endsSetextScan($content)) {
+                if ($this->endsSetextScan($content[$i - $start], $i - $start)) {
                     break;
                 }
             }
-            $indent = str_repeat(' ', strspn($line, ' '));
             $after = static function (string $next) use ($depth, $indent): string {
                 $nextDepth = preg_match('/^(?: {0,3}> ?)+/', $next, $match) === 1 ? substr_count($match[0], '>') : 0;
 
@@ -803,7 +851,7 @@ class MarkdownToDjot
             } elseif (!$afterBlank || $indent < $column || $indent >= $column + 4) {
                 return null;
             }
-            if (!isset($line[$column]) || $line[$column] === ' ' || preg_match(self::THEMATIC_BREAK, $line) === 1) {
+            if (trim(substr($line, $column)) === '' || preg_match(self::THEMATIC_BREAK, $line) === 1) {
                 return null;
             }
             for ($i = $start; $i < $lineCount; $i++) {
@@ -812,11 +860,13 @@ class MarkdownToDjot
                 }
                 $prefixes[] = $i === $start ? substr($line, 0, $column) : str_repeat(' ', $column);
                 $content[] = substr($lines[$i], $column);
-                if ($this->endsSetextScan($content)) {
+                if ($this->endsSetextScan($content[$i - $start], $i - $start)) {
                     break;
                 }
             }
-            $after = static fn (string $next): string => '';
+            // A sibling item keeps a tight list tight.
+            $after = static fn (string $next): ?string => strspn($next, ' ') < $column
+                && preg_match('/^\s*(?:[-+*]|\d{1,9}[.)])\s/', $next) === 1 ? null : '';
         }
 
         if ($content === []) {
@@ -833,24 +883,21 @@ class MarkdownToDjot
             $heading[] = $prefixes[$k] . $marker . $this->hardBreak($content[$k], $this->convertLine($lines, $start + $k, $text, false));
         }
         $last = $start + $underline;
-        if ($last + 1 < $lineCount && trim($lines[$last + 1]) !== '') {
-            $heading[] = $after($lines[$last + 1]);
+        $separator = $last + 1 < $lineCount && trim($lines[$last + 1]) !== '' ? $after($lines[$last + 1]) : null;
+        if ($separator !== null) {
+            $heading[] = $separator;
         }
 
         return [$last, $heading, str_contains($prefixes[0], '>')];
     }
 
     /**
-     * Whether the last of the container lines collected so far ends the search for an underline.
-     *
-     * @param array<int, string> $content
+     * Whether container line $line, the one at $offset from the start, ends the search for an underline.
      */
-    protected function endsSetextScan(array $content): bool
+    protected function endsSetextScan(string $line, int $offset): bool
     {
-        $line = (string)end($content);
-
         return trim($line) === ''
-            || (count($content) > 1 && (preg_match('/^ {0,3}(?:=+|-+)\s*$/', $line) === 1 || $this->interruptsParagraph($line)));
+            || ($offset > 0 && (preg_match('/^ {0,3}(?:=+|-+)\s*$/', $line) === 1 || $this->interruptsParagraph($line)));
     }
 
     /**
