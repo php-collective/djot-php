@@ -385,4 +385,19 @@ class BlocksInterruptParagraphsOptionTest extends TestCase
             $this->assertSame("<p>a\n~~b</p>\n", $converter->convert("a\n~~b"));
         }
     }
+
+    public function testLineThatIsNoFenceDoesNotInterrupt(): void
+    {
+        foreach (['~~~not a fence', '```not a fence'] as $line) {
+            $plain = (new DjotConverter())->convert("text\n$line\nmore");
+            $this->assertSame(1, substr_count($plain, '<p>'));
+            $item = (new DjotConverter())->convert("- text\n  $line\n  more");
+
+            foreach (['blocksInterruptParagraphs', 'significantNewlines', 'nestedBlocksInLists'] as $option) {
+                $converter = new DjotConverter(...[$option => true]);
+                $this->assertSame($plain, $converter->convert("text\n$line\nmore"), $option);
+                $this->assertSame($item, $converter->convert("- text\n  $line\n  more"), $option);
+            }
+        }
+    }
 }

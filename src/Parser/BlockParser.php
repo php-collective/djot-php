@@ -5778,8 +5778,7 @@ class BlockParser
                 return true;
             case '`':
             case '~':
-                // Code fences: `{3,} or ~{3,}
-                return isset($line[1], $line[2]) && $line[1] === $first && $line[2] === $first;
+                return $this->fencedBlockParser->parseCodeFenceOpener($line) !== null;
             case ':':
                 return $this->fencedBlockParser->parseDivFenceOpener($line) !== null;
             case '%':
@@ -5886,7 +5885,7 @@ class BlockParser
         }
 
         // Code fences (``` or ~~~)
-        if (preg_match('/^[`~]{3,}/', $line)) {
+        if ($this->fencedBlockParser->parseCodeFenceOpener($line) !== null) {
             return true;
         }
 
