@@ -1257,4 +1257,22 @@ DJOT;
             (new DjotConverter(profile: Profile::comment()->onDisallowed(Profile::ACTION_STRIP)))->convert($djot),
         );
     }
+
+    public function testErrorActionLeavesTheDocumentUnchanged(): void
+    {
+        foreach (["one *bold* text\n\ntwo", "| a |\n^ c _d_ *bold* e\n\ntwo", "[l](u)\n\n- *bold*\n- x\n\ntwo"] as $djot) {
+            $converter = new DjotConverter();
+            $document = $converter->parse($djot);
+            $before = $converter->render($document);
+            $profile = Profile::full()->denyInline(['strong'])->onDisallowed(Profile::ACTION_ERROR)
+                ->setLinkPolicy(LinkPolicy::unrestricted()->addRelAttribute('nofollow'));
+
+            try {
+                (new ProfileFilter())->filter($document, $profile);
+                $this->fail('No exception');
+            } catch (ProfileViolationException) {
+                $this->assertSame($before, $converter->render($document));
+            }
+        }
+    }
 }

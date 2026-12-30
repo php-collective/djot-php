@@ -66,6 +66,10 @@ class ProfileFilter
     public function filter(Document $doc, Profile $profile): Document
     {
         $this->violations = [];
+        if ($profile->getDisallowedAction() === Profile::ACTION_ERROR) {
+            // Throws on a copy, so the caller keeps an unchanged document.
+            $this->filterChildren(clone $doc, $profile, 0);
+        }
         $this->filterChildren($doc, $profile, 0);
         $this->cleanupEmptyContainers($doc);
         if (!$profile->isTypeAllowed(NodeType::ABBREVIATION)) {
