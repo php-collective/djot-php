@@ -46,7 +46,7 @@ class MarkdownToDjot
     /**
      * How often each label may be defined, containers included.
      *
-     * @var array<string, int>
+     * @var array<array-key, int>
      */
     protected array $definitionCounts = [];
 
@@ -409,7 +409,7 @@ class MarkdownToDjot
                 continue;
             }
 
-            $titled = !$isLiteral && !$inHtmlBlock && (!$inParagraph || $afterReferenceDefinition)
+            $titled = !$isLiteral && !$isContainerLiteral && !$inHtmlBlock && (!$inParagraph || $afterReferenceDefinition)
                 ? $this->titledDefinition($lines, $i)
                 : null;
             if ($titled !== null) {
@@ -777,10 +777,10 @@ class MarkdownToDjot
     {
         $title = '(?<title>"(?:\\\\.|[^"\\\\])*+"|\'(?:\\\\.|[^\'\\\\])*+\'|\((?:\\\\.|[^()\\\\])*+\))[ \t]*\r?$/';
         if (
-            preg_match('/^(?<indent> {0,3})(?<label>\[(?!\^)(?:\\\\.|[^\[\]\\\\])++\]:)[ \t]*(?<url><[^<>\s]*>|[^\s<]\S*)(?<rest>.*)$/', $lines[$start], $match) !== 1
+            preg_match('/^(?<indent> {0,3})(?<label>\[(?!\^)(?:\\\\.|[^\[\]\\\\])++\]:)[ \t]*(?<url><(?:\\\\[^\s]|[^<>\s\\\\])*+>|[^\s<]\S*)(?<rest>.*)$/', $lines[$start], $match) !== 1
             || !$this->balancedDestination($match['url'])
             || !$this->validReferenceLabel($match['label'])
-            || ($this->definitionCounts[$this->normalizeReferenceLabel(substr($match['label'], 1, -2))] ?? 0) !== 1
+            || ($this->definitionCounts[$this->definitionKey(substr($match['label'], 1, -2))] ?? 0) !== 1
         ) {
             return null;
         }
@@ -1871,13 +1871,9 @@ class MarkdownToDjot
     protected function collectReferenceLabels(string $markdown): void
     {
         $this->referenceLabels = [];
-        $this->definitionCounts = [];
+        $this->countDefinitions($markdown);
         $fence = null;
         foreach (explode("\n", $markdown) as $line) {
-            if (preg_match('/^(?:[\s>*+-]|\d{1,9}[.)])*+\[([^\]]+)\]:/', $line, $match) === 1) {
-                $label = $this->normalizeReferenceLabel($match[1]);
-                $this->definitionCounts[$label] = ($this->definitionCounts[$label] ?? 0) + 1;
-            }
             if (preg_match('/^[ ]{0,3}(`{3,}|~{3,})/', $line, $match) === 1) {
                 $marker = $match[1][0];
                 if ($fence === null) {
@@ -1893,6 +1889,42 @@ class MarkdownToDjot
                 $this->referenceLabels[$this->normalizeReferenceLabel($match[1])] = true;
             }
         }
+    }
+
+    /**
+     * Fill $definitionCounts. Only lines in a closed top-level fence are surely no definitions.
+     */
+    protected function countDefinitions(string $markdown): void
+    {
+        $fence = null;
+        $fenced = [];
+        $keys = [];
+        foreach (explode("\n", $markdown) as $line) {
+            if ($fence === null && preg_match('/^(?:`{3,}(?=[^`]*$)|~{3,})/', $line, $match) === 1) {
+                $fence = $match[0];
+            } elseif (
+                $fence !== null && preg_match('/^ {0,3}(`{3,}|~{3,})\s*$/', $line, $match) === 1
+                && str_starts_with($match[1], $fence)
+            ) {
+                $fence = null;
+                $fenced = [];
+            } elseif (preg_match('/^(?:[\s>*+-]|\d{1,9}[.)])*+\[((?:\\\\.|[^\]\\\\])++)\]:/', $line, $match) === 1) {
+                if ($fence === null) {
+                    $keys[] = $this->definitionKey($match[1]);
+                } else {
+                    $fenced[] = $this->definitionKey($match[1]);
+                }
+            }
+        }
+        $this->definitionCounts = array_count_values([...$keys, ...$fenced]);
+    }
+
+    /**
+     * One key for all labels that may become the same Djot label.
+     */
+    protected function definitionKey(string $label): string
+    {
+        return $this->normalizeReferenceLabel($this->unescapeMarkdown($label));
     }
 
     protected function escapeDecodedEntity(string $text): string

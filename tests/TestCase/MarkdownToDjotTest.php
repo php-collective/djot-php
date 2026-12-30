@@ -1524,6 +1524,20 @@ DJOT;
             'CRLF' => ["[r]: /u \"t\"\r\n", "{title=\"t\"}\r\n[r]: /u\r\n"],
             // Markdown takes the first definition of a label, Djot the last.
             'label defined twice' => ["[r]: /u \"t\"\n[R]: /v\n", "[r]: /u \"t\"\n[R]: /v\n"],
+            'labels that are the same after decoding' => [
+                "[a&b]: /u\n\n[a&amp;b]: /v \"t\"\n",
+                "[a&b]: /u\n\n[a&b]: /v \"t\"\n",
+            ],
+            'same label in a fenced example' => [
+                "~~~\n[r]: /e\n~~~\n\n[r]: /u \"t\"\n",
+                "~~~\n[r]: /e\n~~~\n\n{title=\"t\"}\n[r]: /u\n",
+            ],
+            'inside HTML in a list item' => [
+                "- <pre>\n\n  [r]: /u \"t\"\n  </pre>\n",
+                "- <pre>\n\n  [r]: /u \"t\"\n  </pre>\n",
+            ],
+            'escaped closing angle bracket' => ["[r]: </u\\> \"t\"\n", "[r]: </u\\> \"t\"\n"],
+            'escaped angle bracket in the destination' => ["[r]: </u\\>> \"t\"\n", "{title=\"t\"}\n[r]: /u>\n"],
             'text after the title' => ["[r]: /u \"t\" x\n", "[r]: /u \"t\" x\n"],
             'inside a paragraph' => ["p\n[r]: /u \"t\"\n", "p\n[r]: /u \"t\"\n"],
             'inside a fence' => ["```\n[r]: /u \"t\"\n```\n", "```\n[r]: /u \"t\"\n```\n"],
