@@ -311,7 +311,11 @@ class MarkdownToDjot
                 }
                 $inList = true;
                 $inFencedItem = false;
-            } elseif ($currentIndent === 0 && !$inParagraph) {
+            } elseif (
+                $currentIndent === 0
+                && (!$inParagraph || preg_match('/^(?:#{1,6}(?:\s|$)|>|`{3}|~{3})/', $trimmed) === 1)
+            ) {
+                // A heading, quote or fence at column 0 interrupts the item paragraph: the list ends.
                 $inList = false;
             }
 

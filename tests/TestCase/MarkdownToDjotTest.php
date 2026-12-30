@@ -1106,6 +1106,18 @@ DJOT;
         $this->assertStringContainsString("\n\n## Title\n", $djot);
     }
 
+    public function testIndentedCodeAfterHeadingThatEndsList(): void
+    {
+        $djot = $this->converter->convert("- item\n# H\n\n    Title\n    ===\n");
+
+        $this->assertSame("- item\n\n# H\n\n```\nTitle\n===\n```\n", $djot);
+    }
+
+    public function testOrderedHeadingItemAfterThematicBreakBelowList(): void
+    {
+        $this->assertSame("- a\n* * *\n2. # Title\n", $this->converter->convert("- a\n* * *\n2. Title\n   ===\n"));
+    }
+
     #[DataProvider('inlineLiteralProvider')]
     public function testInlineLiterals(string $markdown, string $djot): void
     {
