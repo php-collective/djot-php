@@ -1564,6 +1564,7 @@ DJOT;
         return [
             'hard break' => ["a\n[ ]{.b}\\\nb", "a\n<br>b\n"],
             'before a delimiter row' => ["a|b\n{% x %}\n-|-\n1|2", "a|b\n\\-|-\n1|2\n"],
+            'before a delimiter row like a list item' => ["a|b\n{% x %}\n- | -\n1|2", "a|b\n\\- | -\n1|2\n"],
             'deleted hard break inside a line' => ["x{-\\\n-}y", "x<del><br></del>y\n"],
         ];
     }
@@ -1592,6 +1593,7 @@ DJOT;
         return [
             'deletion' => ["{-\n-}\n<b>", "<del></del>\n\\<b>\n"],
             'deletion with a hard break' => ["{-\\\n-}\n<b>", "<del><br></del>\n\\<b>\n"],
+            'no-break space between hard breaks' => ["\\\n\\ \\\na\n<b>", "<br>\u{A0}<br>a\n\\<b>\n"],
             'line break after an empty line' => ["\x07\n\\\n\x07\n`a`\n<b>", "<br>`a`\n\\<b>\n"],
         ];
     }

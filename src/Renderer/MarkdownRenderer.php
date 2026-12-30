@@ -505,14 +505,14 @@ class MarkdownRenderer implements RendererInterface
         $body = rtrim($content, " \v\n");
         $breaks = substr_count($content, self::HARD_BREAK, strlen($body));
 
-        $body = preg_replace('/^[\x00-\x05 \t]*' . self::HARD_BREAK . '/m', '<br>', $body) ?? $body;
+        $body = preg_replace('/^[\x00-\x05 \t]*((?:' . StringUtil::NBSP_PLACEHOLDER . '[\x00-\x05 \t]*)*)' . self::HARD_BREAK . '/m', '$1<br>', $body) ?? $body;
         // Content that prints nothing can leave a line blank, and a closing tag after that would open an HTML block.
         $body = preg_replace('/(\A|\n)(?:[\x00-\x05\x0B \t]*+\n)++/', '$1', $body, -1, $count) ?? $body;
         if ($count > 0) {
-            $body = str_replace(self::DELIMITER_ROW, '\\', $body);
+            $body = $this->escapeDelimiterRows($body);
         }
-        // Alone on the first line, the tag would open an HTML block.
-        $body = preg_replace('/\A((?:<br>[\x00-\x08\x0B \t]*+)++)\n\s*/', '$1', $body) ?? $body;
+        // Alone on the first line, the tag would open an HTML block. For some readers a no-break space does not count.
+        $body = preg_replace('/\A((?:<br>(?:[\x00-\x08\x0B \t]|' . StringUtil::NBSP_PLACEHOLDER . ')*+)++)\n\s*/', '$1', $body) ?? $body;
 
         return $body . str_repeat('<br>', $breaks);
     }
@@ -540,6 +540,11 @@ class MarkdownRenderer implements RendererInterface
             '$1$5\\\\$2$3$4$6',
             $text,
         ) ?? $text;
+    }
+
+    private function escapeDelimiterRows(string $markdown): string
+    {
+        return preg_replace('/' . self::DELIMITER_ROW . '(?=[\x00-\x08\x0B \t:|-]*$)/m', '\\\\', $markdown) ?? $markdown;
     }
 
     private function markDelimiterRow(string $line): string
@@ -1816,7 +1821,7 @@ class MarkdownRenderer implements RendererInterface
         }
         $markdown = str_replace(self::EMPTY_CODE, '``', $markdown);
         if ($hasLiveCode && str_contains($markdown, self::DELIMITER_ROW)) {
-            $markdown = preg_replace('/' . self::DELIMITER_ROW . '(?=[\x00-\x08\x0B \t:|-]*$)/m', '\\\\', $markdown) ?? $markdown;
+            $markdown = $this->escapeDelimiterRows($markdown);
         }
 
         return StringUtil::stripControlCharacters($markdown);
