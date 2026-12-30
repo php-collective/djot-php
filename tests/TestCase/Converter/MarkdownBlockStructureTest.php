@@ -183,6 +183,26 @@ class MarkdownBlockStructureTest extends TestCase
         $this->assertSame(2, substr_count((new DjotConverter())->convert($djot), '<td>c</td>'));
     }
 
+    public function testEscapedBackticksDoNotStopThePadding(): void
+    {
+        $rows = ['a\\`b | c', 'a\\``b` | c', '`a\\` | c', 'a\\\\`b` | c'];
+        $djot = (new MarkdownToDjot())->convert("x|y|z\n-|-|-\n" . implode("\n", $rows));
+
+        $this->assertSame("| x|y|z |\n|-|-|-|\n| " . implode(" | |\n| ", $rows) . ' | |', $djot);
+        $this->assertSame(12, substr_count((new DjotConverter())->convert($djot), '<td>'));
+        // The code may take in the pipe.
+        $this->assertStringEndsWith("\n| a\\``b | c` |", (new MarkdownToDjot())->convert("x|y|z\n-|-|-\na\\``b | c`"));
+    }
+
+    public function testPipeAloneIsNoTableHeader(): void
+    {
+        $this->assertSame(
+            "<table>\n<tr>\n<th>A</th>\n<th>B</th>\n</tr>\n<tr>\n<td>a</td>\n<td>b</td>\n</tr>\n</table>\n<p>|\n|—|\nmore</p>\n",
+            (new DjotConverter())->convert((new MarkdownToDjot())->convert("A|B\n-|-\na|b\n|\n|---|\nmore")),
+        );
+        $this->assertSame("<p>|\n|—|\nmore</p>\n", (new DjotConverter())->convert((new MarkdownToDjot())->convert("|\n|---|\nmore")));
+    }
+
     public function testPipeAloneEndsATable(): void
     {
         $this->assertSame(

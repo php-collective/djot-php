@@ -498,6 +498,9 @@ final class MarkdownBlocks
      */
     private function startsTable(int $index, string $text, int $depth): bool
     {
+        if (rtrim($text, " \t") === '|') {
+            return false;
+        }
         $next = $this->peek($index + 1, $depth, 4);
 
         return $next !== null
@@ -572,14 +575,13 @@ final class MarkdownBlocks
      */
     private function hasPlainCells(string $row): bool
     {
-        if (str_contains($row, '\\`')) {
-            return false;
-        }
-        preg_match_all('/`++/', $row, $runs, PREG_OFFSET_CAPTURE);
+        preg_match_all('/(\\\\*+)(`++)/', $row, $runs, PREG_SET_ORDER | PREG_OFFSET_CAPTURE);
         $open = null;
-        foreach ($runs[0] as [$run, $at]) {
+        foreach ($runs as [, [$backslashes], [$run, $at]]) {
             if ($open === null) {
-                $open = [$run, $at];
+                // An escaped backtick opens no code; in code a backslash is text.
+                $escaped = strlen($backslashes) % 2;
+                $open = $escaped === strlen($run) ? null : [substr($run, $escaped), $at + $escaped];
             } elseif ($open[0] === $run) {
                 if ($this->countPipes(substr($row, $open[1], $at - $open[1])) > 0) {
                     return false;
