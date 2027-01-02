@@ -82,4 +82,64 @@ class DivFenceOpenerTest extends TestCase
             ],
         ];
     }
+
+    public function testCodeInAFootnoteHidesTheDivFence(): void
+    {
+        $notes = [
+            "[^a]: ~~~\n  :::\n  ~~~",
+            "[^a]:\n  ~~~\n  :::\n  ~~~",
+            "[^a]: - ~~~\n        :::\n        ~~~",
+            "[^a]: text\n\n  ``` js\n  :::\n  ```",
+            "  [^a]: ~~~\n    :::\n    ~~~",
+            "[^a]: ~~~\n\n  :::\n  ~~~\n[^b]: ~~~\n  :::\n  ~~~",
+        ];
+        $converter = new DjotConverter();
+        foreach ($notes as $note) {
+            $expected = str_replace("<p>AFTER</p>\n", "<div class=\"note\">\n<p>After</p>\n</div>\n", $converter->convert("See[^a][^b].\n\nAFTER\n\n$note"));
+
+            $this->assertSame($expected, $converter->convert("See[^a][^b].\n\n::: note\n$note\n\nAfter\n:::"), $note);
+        }
+    }
+
+    public function testOpenCodeInAFootnoteEndsWithTheFootnote(): void
+    {
+        $html = (new DjotConverter())->convert("See[^a].\n\n::: note\n[^a]: ~~~\n  x\nAfter\n:::\n\nEnd");
+
+        $this->assertStringContainsString("<div class=\"note\">\n<p>After</p>\n</div>\n<p>End</p>\n", $html);
+    }
+
+    public function testFootnoteMarkerInAnOpenParagraphOpensNoCode(): void
+    {
+        $this->assertSame(
+            "<div class=\"note\">\n<p>text\n[^a]: ~~~</p>\n</div>\n<p>End</p>\n",
+            str_replace('<a id="fnref1" href="#fn1" role="doc-noteref"><sup>1</sup></a>', '[^a]', explode('<section', (new DjotConverter())->convert("::: note\ntext\n[^a]: ~~~\n:::\n\nEnd"))[0]),
+        );
+    }
+
+    #[DataProvider('markerProvider')]
+    public function testFenceBehindMarkersFollowsTheBlockParser(string $body, string $inside, string $after): void
+    {
+        $html = explode('<section role', (new DjotConverter())->convert("::: note\n$body"))[0];
+
+        $this->assertStringEndsWith("$inside</div>\n$after", $html);
+    }
+
+    /**
+     * @return array<string, array{string, string, string}>
+     */
+    public static function markerProvider(): array
+    {
+        return [
+            'heading in a footnote after a quote' => ["> text\n[^a]: # H\n  ~~~\n  :::\n  ~~~\n\nIn\n:::", "<p>In</p>\n", ''],
+            'heading in an item' => ["- # H\n  ~~~\n  :::\n  ~~~\n\nIn\n:::", "<p>In</p>\n", ''],
+            'empty footnote in an item' => ["- [^a]:\n    ~~~\n  :::\n\nOut", "</ul>\n", "<p>Out</p>\n"],
+            'footnote marker in a term' => [": [^a]: ~~~\n    :::\n\nOut", "</dl>\n", "<p>Out</p>\n"],
+            'footnote marker in a heading' => ["# H\n[^a]: ~~~ php\n  :::\n\nOut", "</h1>\n", "<p>Out</p>\n"],
+            'attributes in a term' => [": {#term}\n  ~~~\n  :::\n\nOut", "</dl>\n", "<p>Out</p>\n"],
+            'text after a heading in an item' => ["- # H\n  ^ caption\n  ~~~\n  :::\n\nOut", "</ul>\n", "<p>Out</p>\n"],
+            'seven number signs in an item' => ["- ####### H\n  ~~~\n  :::\n\nOut", "</ul>\n", "<p>Out</p>\n"],
+            'text like a quote in a nested item' => ["- - text\n  >5 items\n    ~~~\n    :::\n\nOut", "</ul>\n", "<p>Out</p>\n"],
+            'heading in an item takes the next line' => ["- # H\nx\n[^a]: ~~~\n  :::\n  ~~~\n\nIn\n:::", "<p>In</p>\n", ''],
+        ];
+    }
 }

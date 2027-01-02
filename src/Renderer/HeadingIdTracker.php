@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Djot\Renderer;
 
 use Closure;
+use Djot\Node\Block\BlockNode;
 use Djot\Node\Block\Heading;
 use Djot\Node\Inline\Code;
 use Djot\Node\Inline\EscapedText;
@@ -132,6 +133,28 @@ class HeadingIdTracker
 
         foreach ($node->getNestedNodes() as $child) {
             $this->reserveExplicitIds($child);
+        }
+    }
+
+    /**
+     * Settle the ids of headings such as `# fn1` before footnote ids are taken
+     *
+     * The heading keeps its id, and the footnote takes the next free one.
+     */
+    public function reserveFootnoteLikeHeadingIds(Node $node): void
+    {
+        foreach ($node->getNestedNodes() as $child) {
+            if ($child instanceof Heading) {
+                $text = $this->extractPlainText($child, forId: true);
+                if (
+                    ($this->idTransformer !== null || preg_match('/\p{N}/u', $text) !== 0)
+                    && preg_match('/^fn(?:ref)?[0-9]/', $this->normalizeId($text)) === 1
+                ) {
+                    $this->getIdForHeading($child);
+                }
+            } elseif ($child instanceof BlockNode) {
+                $this->reserveFootnoteLikeHeadingIds($child);
+            }
         }
     }
 

@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Djot\Test\TestCase\Renderer;
 
 use Djot\DjotConverter;
+use Djot\Extension\InlineFootnotesExtension;
 use Djot\Node\Block\Heading;
 use Djot\Node\Inline\FootnoteRef;
 use Djot\Node\Inline\HardBreak;
@@ -512,5 +513,63 @@ class HeadingIdTrackerTest extends TestCase
         $html = (new DjotConverter())->convert('# a\\*b c');
 
         $this->assertStringContainsString('<section id="a-b-c">', $html);
+    }
+
+    public function testFootnoteIdsAvoidHeadingAndExplicitIds(): void
+    {
+        $sources = [
+            "# fn1\n\nNote[^x] and [fn1][].\n\n[^x]: See",
+            "Note[^x] and [fn1][].\n\n# fn1\n\n# fn1\n\n[^x]: See",
+            "{#fn1}\nNote[^x] again[^x].\n\n{#fnref1}\nP\n\n# fnref1 2\n\n[^x]: See",
+            "Note[^x].\n\n> # fnref1\n\n[^x]: See[^y]\n\n[^y]: Other\n\n  # fn2",
+        ];
+        foreach ($sources as $djot) {
+            $html = (new DjotConverter())->convert($djot);
+            preg_match_all('/ id="([^"]+)"/', $html, $ids);
+            preg_match_all('/ href="#([^"]+)"/', $html, $targets);
+
+            $this->assertSame(array_unique($ids[1]), $ids[1], $djot);
+            $this->assertSame([], array_diff($targets[1], $ids[1]), $djot);
+        }
+        $this->assertStringContainsString('<section id="fn1">', (new DjotConverter())->convert($sources[1]));
+        $this->assertStringContainsString('<section id="fn1-1">', (new DjotConverter())->convert($sources[1]));
+    }
+
+    public function testInlineFootnoteIdsAvoidHeadingIds(): void
+    {
+        $html = (new DjotConverter())->addExtension(new InlineFootnotesExtension())->convert("Note[x]{.fn}.\n\n# fn1\n\n# fnref1");
+
+        $this->assertStringContainsString('<a id="fnref1-1" href="#fn1-1" role="doc-noteref">', $html);
+        $this->assertStringContainsString('<li id="fn1-1">', $html);
+        $this->assertStringContainsString('<a href="#fnref1-1" role="doc-backlink">', $html);
+    }
+
+    public function testFootnoteAndHeadingIdsStayWhenNothingCollides(): void
+    {
+        $html = (new DjotConverter())->convert("# fn\n\nA[^x] b[^x].\n\n# fn2\n\n[^x]: See");
+        preg_match_all('/ id="([^"]+)"/', $html, $ids);
+
+        $this->assertSame(['fn', 'fnref1', 'fnref1-2', 'fn2', 'fn1'], $ids[1]);
+    }
+
+    public function testFootnoteIdsLeaveOtherHeadingIdsAlone(): void
+    {
+        $html = (new DjotConverter())->convert("Note[^a] and [Title][].\n\n# fn2\n\n[^b]: # Title\n\n[^a]: # Title");
+
+        $this->assertStringContainsString('<a href="#Title">', $html);
+        $this->assertStringContainsString('<h1 id="Title">', $html);
+    }
+
+    public function testFootnoteIdsAvoidTransformedHeadingIds(): void
+    {
+        $converter = new DjotConverter();
+        $transform = static fn (string $id): string => str_replace('one', 'fn1', $id);
+        $converter->getHeadingIdTracker()->setIdTransformer($transform);
+        $converter->getParser()->setHeadingIdTransformer($transform);
+        $html = $converter->convert("Note[^a] and [one][].\n\n# one\n\n[^a]: Here");
+
+        $this->assertStringContainsString('<a href="#fn1">one</a>', $html);
+        $this->assertStringContainsString('<section id="fn1">', $html);
+        $this->assertStringContainsString('<li id="fn1-1">', $html);
     }
 }

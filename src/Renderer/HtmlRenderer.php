@@ -351,6 +351,40 @@ class HtmlRenderer implements RendererInterface
     }
 
     /**
+     * @internal The id of a footnote: `fn1`, or the next free one when the document uses that.
+     */
+    public function footnoteId(int $number): string
+    {
+        $context = $this->getRenderContext();
+
+        return $context->footnoteIds[$number] ??= $this->uniqueFootnoteId('fn' . $number);
+    }
+
+    /**
+     * @internal The id for the next reference to a footnote: `fnref1`, then `fnref1-2`.
+     */
+    public function nextFootnoteRefId(int $number): string
+    {
+        $context = $this->getRenderContext();
+        $count = count($context->footnoteRefIds[$number] ?? []) + 1;
+        $id = $this->uniqueFootnoteId('fnref' . $number . ($count > 1 ? '-' . $count : ''));
+        $context->footnoteRefIds[$number][] = $id;
+
+        return $id;
+    }
+
+    private function uniqueFootnoteId(string $id): string
+    {
+        $context = $this->getRenderContext();
+        if ($context->document !== null) {
+            $context->headingIdTracker->reserveFootnoteLikeHeadingIds($context->document);
+            $context->document = null;
+        }
+
+        return $context->headingIdTracker->uniqueId($id);
+    }
+
+    /**
      * @internal For HeadingReferenceExtension.
      *
      * @param \Closure(\Djot\Node\Document): (\Closure(\Djot\Node\Inline\HeadingReference): ?string) $resolver
@@ -394,6 +428,7 @@ class HtmlRenderer implements RendererInterface
             $this->sharedRenderContext,
             function () use ($document): string {
                 $this->sharedRenderContext->reset();
+                $this->sharedRenderContext->document = $document;
                 $this->resetAbbreviationBudget($document->getSourceLength());
                 $references = $this->headingReferenceResolver === null
                     ? null
@@ -1724,7 +1759,7 @@ class HtmlRenderer implements RendererInterface
                 $liAttrs = ' data-djot-footnote-label="' . $this->escapeAttribute((string)$label) . '"';
             }
 
-            $html .= '<li id="fn' . $number . '"' . $liAttrs . '>' . "\n";
+            $html .= '<li id="' . $this->footnoteId($number) . '"' . $liAttrs . '>' . "\n";
 
             // Get ref count for this footnote
             $refCount = $label !== false ? ($context->footnoteRefCounts[$label] ?? 1) : 1;
@@ -1762,18 +1797,16 @@ class HtmlRenderer implements RendererInterface
      */
     protected function generateBacklinks(int $number, int $refCount): string
     {
+        $refIds = $this->getRenderContext()->footnoteRefIds[$number] ?? [];
         if ($refCount <= 1) {
             // Single reference - simple backlink
-            return '<a href="#fnref' . $number . '" role="doc-backlink">↩︎</a>';
+            return '<a href="#' . ($refIds[0] ?? 'fnref' . $number) . '" role="doc-backlink">↩︎</a>';
         }
 
         // Multiple references - generate numbered backlinks
         $links = [];
         for ($i = 1; $i <= $refCount; $i++) {
-            $refId = 'fnref' . $number;
-            if ($i > 1) {
-                $refId .= '-' . $i;
-            }
+            $refId = $refIds[$i - 1] ?? 'fnref' . $number . ($i > 1 ? '-' . $i : '');
             $links[] = '<a href="#' . $refId . '" role="doc-backlink">↩︎<sup>' . $i . '</sup></a>';
         }
 
@@ -1798,16 +1831,10 @@ class HtmlRenderer implements RendererInterface
             $context->footnoteRefCounts[$label] = 0;
         }
         $context->footnoteRefCounts[$label]++;
-        $refCount = $context->footnoteRefCounts[$label];
-
-        // Generate unique ID: fnref1 for first, fnref1-2 for second, etc.
-        $refId = 'fnref' . $number;
-        if ($refCount > 1) {
-            $refId .= '-' . $refCount;
-        }
+        $refId = $this->nextFootnoteRefId($number);
 
         // Format: <a id="fnref1" href="#fn1" role="doc-noteref"><sup>1</sup></a>
-        $html = '<a id="' . $refId . '" href="#fn' . $number . '" role="doc-noteref"';
+        $html = '<a id="' . $refId . '" href="#' . $this->footnoteId($number) . '" role="doc-noteref"';
 
         // In round-trip mode, store the original label for reconstruction
         if ($this->roundTripMode) {

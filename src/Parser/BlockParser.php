@@ -86,6 +86,13 @@ class BlockParser
     private const HEADING_PATTERN = '/^[ ]{0,3}(#{1,6})(?:[ \t]+(.*))?$/';
 
     /**
+     * A footnote definition: the label, then the text behind the marker.
+     *
+     * @var string
+     */
+    private const FOOTNOTE_PATTERN = '/^\[\^([^\]]+)\]:(?:[ \t]+(.*))?[ \t]*$/';
+
+    /**
      * Maximum block-container nesting depth. Every level of blockquote / div /
      * list / footnote recurses through parseBlocks(), so unbounded nesting (e.g.
      * `> ` repeated thousands of times) exhausts the stack or memory. Past this
@@ -2732,7 +2739,8 @@ class BlockParser
                 ($scan['quoteParagraph'] && !str_starts_with($trimmed, '>'))
                 || ($innermostItem !== null && $indent <= $innermostItem)
             )
-            && ($this->isBlockElementStart($trimmed) || $this->isSingleLineBlock($trimmed))
+            && (!str_starts_with($trimmed, '>') || $trimmed === '>' || $this->isQuotePrefixAt($trimmed, 0))
+            && ($this->isBlockElementStart($trimmed) || $this->isSingleLineBlock($trimmed) || $this->containerContent($trimmed) !== null)
         ) {
             $state['paragraphOpen'] = false;
         }
@@ -2742,7 +2750,15 @@ class BlockParser
         ) {
             $state['paragraphOpen'] = false;
         }
+        // A heading in an item or footnote ends at a marker or heading outside of it.
+        if (
+            $scan['inHeading'] && $innermostItem !== null && $indent <= $innermostItem
+            && ($this->containerContent($trimmed) !== null || preg_match('/^#{1,6}(?:[ \t]|$)/', $trimmed) === 1)
+        ) {
+            $scan['inHeading'] = false;
+        }
         $paragraphWasOpen = $state['paragraphOpen'];
+        $content = $trimmed;
         $this->trackBlockQuoteLazyState($line, $state);
         if (!$wasInBlock && $state['inFence']) {
             while ($scan['listColumns'] !== [] && end($scan['listColumns']) >= $indent) {
@@ -2756,17 +2772,12 @@ class BlockParser
 
             return;
         }
-        if (!$paragraphWasOpen || !$state['paragraphOpen']) {
+        $continuesHeading = $scan['inHeading'] && !$this->startsHeadingBlock($trimmed);
+        if (!$continuesHeading && (!$paragraphWasOpen || !$state['paragraphOpen'])) {
             while ($scan['listColumns'] !== [] && end($scan['listColumns']) >= $indent) {
                 array_pop($scan['listColumns']);
             }
-            if (
-                $this->listParser->parseListItemMarker($trimmed) !== null
-                && !preg_match('/^(?:[-*][ \t]*){3,}$/', $trimmed)
-            ) {
-                $scan['listColumns'][] = $indent;
-                $this->trackFenceBehindMarker($trimmed, $indent, $scan);
-            }
+            $content = $this->enterContainers($trimmed, $indent, $scan);
         }
         if (!$paragraphWasOpen && $state['paragraphOpen'] && $this->onlyContainerMarkers($trimmed)) {
             $state['paragraphOpen'] = false;
@@ -2778,51 +2789,56 @@ class BlockParser
             return;
         }
         if (!$paragraphWasOpen) {
-            $scan['quoteParagraph'] = str_starts_with($trimmed, '>');
+            $scan['quoteParagraph'] = $trimmed === '>' || $this->isQuotePrefixAt($trimmed, 0);
         }
         // A heading (with its continuation lines), thematic break, table row or
         // attribute line opens no paragraph that would turn a fence line into text.
-        $scan['inHeading'] = ($scan['inHeading'] && !$this->isBlockElementStart($trimmed) && !$this->isSingleLineBlock($trimmed))
-            || (!$paragraphWasOpen && preg_match('/^#+(?:[ \t]|$)/', $trimmed) === 1);
-        if ($scan['inHeading'] || (!$paragraphWasOpen && $this->isSingleLineBlock($trimmed))) {
+        $scan['inHeading'] = $continuesHeading
+            || (!$paragraphWasOpen && preg_match('/^#{1,6}(?:[ \t]|$)/', $content) === 1);
+        if ($scan['inHeading'] || (!$paragraphWasOpen && $this->isSingleLineBlock($content))) {
             $state['paragraphOpen'] = false;
         }
     }
 
     /**
-     * Open the code fence that starts on the line of its list marker (`- ``` php`, `- - ~~~`).
+     * Enter the list items and footnotes that open on a div body line, and a code fence behind their markers.
      *
      * @param string $line
      * @param int $column
      * @param array{state: array{inFence:bool,fenceChar:string,fenceLength:int,inComment:bool,commentLength:int,paragraphOpen:bool,headingOpen:bool}, inHeading: bool, quoteParagraph: bool, listColumns: array<int>, fenceItem: int|null} $scan
+     *
+     * @return string The text behind the markers.
      */
-    private function trackFenceBehindMarker(string $line, int $column, array &$scan): void
+    private function enterContainers(string $line, int $column, array &$scan): string
     {
-        if (!$this->mayHoldFence($line)) {
-            return;
-        }
-        $columns = [];
+        $mayHoldFence = $this->mayHoldFence($line);
         for ($level = 0; $level < self::MAX_NESTING_DEPTH; $level++) {
-            $marker = $this->listParser->parseListItemMarker($line);
-            if ($marker === null) {
-                return;
+            $content = preg_match('/^(?:[-*][ \t]*){3,}$/', $line) === 1 ? null : $this->containerContent($line);
+            if ($content === null) {
+                break;
             }
-            $columns[] = $column;
-            $content = ltrim($marker['content'], " \t");
-            $fence = $this->fencedBlockParser->parseCodeFenceOpener($content);
+            $scan['listColumns'][] = $column;
+            $scan['inHeading'] = false;
+            $content = ltrim($content, " \t");
+            $fence = $mayHoldFence ? $this->fencedBlockParser->parseCodeFenceOpener($content) : null;
             if ($fence !== null) {
-                $scan['listColumns'] = [...$scan['listColumns'], ...array_slice($columns, 1)];
                 $scan['fenceItem'] = $column;
                 $scan['state']['inFence'] = true;
                 $scan['state']['fenceChar'] = $fence['char'];
                 $scan['state']['fenceLength'] = $fence['length'];
                 $scan['state']['paragraphOpen'] = false;
 
-                return;
+                return $content;
+            }
+            if ($line[0] === ':' && !$this->definitionStartsWithBlock($content)) {
+                // Text of a term, also where it looks like a footnote or an attribute line.
+                return '';
             }
             $column += strlen($line) - strlen($content);
             $line = $content;
         }
+
+        return $line;
     }
 
     /**
@@ -2842,7 +2858,7 @@ class BlockParser
     }
 
     /**
-     * Whether a line holds only quote or list markers (`>`, `- [ ]`, `> -`), which open no paragraph.
+     * Whether a line holds only quote, list or footnote markers (`>`, `- [ ]`, `> -`), which open no paragraph.
      */
     private function onlyContainerMarkers(string $line): bool
     {
@@ -2856,14 +2872,26 @@ class BlockParser
 
                 continue;
             }
-            $marker = $this->listParser->parseListItemMarker($line);
-            if ($marker === null || preg_match('/^(?:[-*][ \t]*){3,}$/', $line)) {
+            $content = $this->containerContent($line);
+            if ($content === null || preg_match('/^(?:[-*][ \t]*){3,}$/', $line)) {
                 return false;
             }
-            $line = $marker['content'];
+            $line = $content;
         }
 
         return false;
+    }
+
+    /**
+     * The text behind a list or footnote marker, null when the line starts with neither.
+     */
+    private function containerContent(string $line): ?string
+    {
+        if (str_starts_with($line, '[^')) {
+            return preg_match(self::FOOTNOTE_PATTERN, $line, $matches) === 1 ? $matches[2] ?? '' : null;
+        }
+
+        return $this->listParser->parseListItemMarker($line)['content'] ?? null;
     }
 
     private function isSingleLineBlock(string $line): bool
@@ -5439,7 +5467,7 @@ class BlockParser
         $line = ltrim($lines[$start], " \t");
 
         // Match footnote definition: [^label]: content (requires whitespace after colon)
-        if (!preg_match('/^\[\^([^\]]+)\]:(?:[ \t]+(.*))?[ \t]*$/', $line, $matches)) {
+        if (!preg_match(self::FOOTNOTE_PATTERN, $line, $matches)) {
             return null;
         }
 
