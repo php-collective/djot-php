@@ -135,6 +135,10 @@ class DivFenceOpenerTest extends TestCase
             'empty footnote in an item' => ["- [^a]:\n    ~~~\n  :::\n\nOut", "</ul>\n", "<p>Out</p>\n"],
             'footnote marker in a term' => [": [^a]: ~~~\n    :::\n\nOut", "</dl>\n", "<p>Out</p>\n"],
             'footnote marker in a heading' => ["# H\n[^a]: ~~~ php\n  :::\n\nOut", "</h1>\n", "<p>Out</p>\n"],
+            'attributes in a term' => [": {#term}\n  ~~~\n  :::\n\nOut", "</dl>\n", "<p>Out</p>\n"],
+            'text after a heading in an item' => ["- # H\n  ^ caption\n  ~~~\n  :::\n\nOut", "</ul>\n", "<p>Out</p>\n"],
+            'seven number signs in an item' => ["- ####### H\n  ~~~\n  :::\n\nOut", "</ul>\n", "<p>Out</p>\n"],
+            'text like a quote in a nested item' => ["- - text\n  >5 items\n    ~~~\n    :::\n\nOut", "</ul>\n", "<p>Out</p>\n"],
             'heading in an item takes the next line' => ["- # H\nx\n[^a]: ~~~\n  :::\n  ~~~\n\nIn\n:::", "<p>In</p>\n", ''],
         ];
     }

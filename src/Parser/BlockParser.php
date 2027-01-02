@@ -2739,6 +2739,7 @@ class BlockParser
                 ($scan['quoteParagraph'] && !str_starts_with($trimmed, '>'))
                 || ($innermostItem !== null && $indent <= $innermostItem)
             )
+            && (!str_starts_with($trimmed, '>') || $trimmed === '>' || $this->isQuotePrefixAt($trimmed, 0))
             && ($this->isBlockElementStart($trimmed) || $this->isSingleLineBlock($trimmed) || $this->containerContent($trimmed) !== null)
         ) {
             $state['paragraphOpen'] = false;
@@ -2749,8 +2750,11 @@ class BlockParser
         ) {
             $state['paragraphOpen'] = false;
         }
-        // A heading in an item or footnote ends at a marker outside of it.
-        if ($scan['inHeading'] && $innermostItem !== null && $indent <= $innermostItem && $this->containerContent($trimmed) !== null) {
+        // A heading in an item or footnote ends at a marker or heading outside of it.
+        if (
+            $scan['inHeading'] && $innermostItem !== null && $indent <= $innermostItem
+            && ($this->containerContent($trimmed) !== null || preg_match('/^#{1,6}(?:[ \t]|$)/', $trimmed) === 1)
+        ) {
             $scan['inHeading'] = false;
         }
         $paragraphWasOpen = $state['paragraphOpen'];
@@ -2768,8 +2772,7 @@ class BlockParser
 
             return;
         }
-        $continuesHeading = $scan['inHeading'] && !$this->isBlockElementStart($trimmed) && !$this->isSingleLineBlock($trimmed)
-            && $this->containerContent($trimmed) === null;
+        $continuesHeading = $scan['inHeading'] && !$this->startsHeadingBlock($trimmed);
         if (!$continuesHeading && (!$paragraphWasOpen || !$state['paragraphOpen'])) {
             while ($scan['listColumns'] !== [] && end($scan['listColumns']) >= $indent) {
                 array_pop($scan['listColumns']);
@@ -2786,12 +2789,12 @@ class BlockParser
             return;
         }
         if (!$paragraphWasOpen) {
-            $scan['quoteParagraph'] = str_starts_with($trimmed, '>');
+            $scan['quoteParagraph'] = $trimmed === '>' || $this->isQuotePrefixAt($trimmed, 0);
         }
         // A heading (with its continuation lines), thematic break, table row or
         // attribute line opens no paragraph that would turn a fence line into text.
-        $scan['inHeading'] = ($scan['inHeading'] && !$this->isBlockElementStart($trimmed) && !$this->isSingleLineBlock($trimmed))
-            || (!$paragraphWasOpen && preg_match('/^#+(?:[ \t]|$)/', $content) === 1);
+        $scan['inHeading'] = $continuesHeading
+            || (!$paragraphWasOpen && preg_match('/^#{1,6}(?:[ \t]|$)/', $content) === 1);
         if ($scan['inHeading'] || (!$paragraphWasOpen && $this->isSingleLineBlock($content))) {
             $state['paragraphOpen'] = false;
         }
@@ -2808,10 +2811,6 @@ class BlockParser
      */
     private function enterContainers(string $line, int $column, array &$scan): string
     {
-        // A heading takes a line that only looks like a footnote.
-        if (str_starts_with($line, '[^') && $scan['inHeading'] && !$this->startsHeadingBlock($line)) {
-            return $line;
-        }
         $mayHoldFence = $this->mayHoldFence($line);
         for ($level = 0; $level < self::MAX_NESTING_DEPTH; $level++) {
             $content = preg_match('/^(?:[-*][ \t]*){3,}$/', $line) === 1 ? null : $this->containerContent($line);
@@ -2831,13 +2830,12 @@ class BlockParser
 
                 return $content;
             }
-            // A footnote marker in a definition is text of the term.
-            $isTerm = $line[0] === ':' && str_starts_with($content, '[^');
+            if ($line[0] === ':' && !$this->definitionStartsWithBlock($content)) {
+                // Text of a term, also where it looks like a footnote or an attribute line.
+                return '';
+            }
             $column += strlen($line) - strlen($content);
             $line = $content;
-            if ($isTerm) {
-                break;
-            }
         }
 
         return $line;
