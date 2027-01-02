@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Djot\Renderer;
 
 use Closure;
+use Djot\Node\Block\BlockNode;
 use Djot\Node\Block\Heading;
 use Djot\Node\Inline\Code;
 use Djot\Node\Inline\EscapedText;
@@ -132,6 +133,47 @@ class HeadingIdTracker
 
         foreach ($node->getNestedNodes() as $child) {
             $this->reserveExplicitIds($child);
+        }
+    }
+
+    /**
+     * Settle all heading ids before footnote ids are taken, if a heading could want one of those
+     *
+     * A heading keeps its id, and the footnote takes the next free one.
+     */
+    public function reserveFootnoteLikeHeadingIds(Node $document): void
+    {
+        $headings = [];
+        $collides = false;
+        $this->collectHeadings($document, $headings);
+        foreach ($headings as $heading) {
+            $text = $this->extractPlainText($heading, forId: true);
+            if (preg_match('/\p{N}/u', $text) !== 0 && preg_match('/^fn(?:ref)?[0-9]/', $this->normalizeId($text)) === 1) {
+                $collides = true;
+
+                break;
+            }
+        }
+        if (!$collides) {
+            return;
+        }
+        foreach ($headings as $heading) {
+            $this->getIdForHeading($heading);
+        }
+    }
+
+    /**
+     * @param \Djot\Node\Node $node
+     * @param list<\Djot\Node\Block\Heading> $headings
+     */
+    private function collectHeadings(Node $node, array &$headings): void
+    {
+        foreach ($node->getNestedNodes() as $child) {
+            if ($child instanceof Heading) {
+                $headings[] = $child;
+            } elseif ($child instanceof BlockNode) {
+                $this->collectHeadings($child, $headings);
+            }
         }
     }
 

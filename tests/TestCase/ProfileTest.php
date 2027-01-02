@@ -1318,4 +1318,34 @@ DJOT;
             }
         }
     }
+
+    public function testFullProfileKeepsBlocksThatAreEmptyInTheSource(): void
+    {
+        $sources = [
+            "| A | < |\n| ^ | ^ |\n| C | D |",
+            "1. First\n2.\n3. Third",
+            "::: note\n:::",
+            '>',
+            "```\n```",
+            ": term\n\n:",
+            '#',
+        ];
+        foreach ($sources as $djot) {
+            $this->assertSame(
+                (new DjotConverter())->convert($djot),
+                (new DjotConverter(profile: Profile::full()))->convert($djot),
+                $djot,
+            );
+        }
+    }
+
+    public function testItemsEmptiedByTheProfileAreStillRemoved(): void
+    {
+        $profile = Profile::full()->denyInline(['image'])->onDisallowed(Profile::ACTION_STRIP);
+
+        $this->assertSame(
+            "<ul>\n<li>\na\n</li>\n<li>\n</li>\n</ul>\n",
+            (new DjotConverter(profile: $profile))->convert("- a\n- ![x](y.png)\n-"),
+        );
+    }
 }

@@ -82,4 +82,37 @@ class DivFenceOpenerTest extends TestCase
             ],
         ];
     }
+
+    public function testCodeInAFootnoteHidesTheDivFence(): void
+    {
+        $notes = [
+            "[^a]: ~~~\n  :::\n  ~~~",
+            "[^a]:\n  ~~~\n  :::\n  ~~~",
+            "[^a]: - ~~~\n        :::\n        ~~~",
+            "[^a]: text\n\n  ``` js\n  :::\n  ```",
+            "  [^a]: ~~~\n    :::\n    ~~~",
+            "[^a]: ~~~\n\n  :::\n  ~~~\n[^b]: ~~~\n  :::\n  ~~~",
+        ];
+        $converter = new DjotConverter();
+        foreach ($notes as $note) {
+            $expected = str_replace("<p>AFTER</p>\n", "<div class=\"note\">\n<p>After</p>\n</div>\n", $converter->convert("See[^a][^b].\n\nAFTER\n\n$note"));
+
+            $this->assertSame($expected, $converter->convert("See[^a][^b].\n\n::: note\n$note\n\nAfter\n:::"), $note);
+        }
+    }
+
+    public function testOpenCodeInAFootnoteEndsWithTheFootnote(): void
+    {
+        $html = (new DjotConverter())->convert("See[^a].\n\n::: note\n[^a]: ~~~\n  x\nAfter\n:::\n\nEnd");
+
+        $this->assertStringContainsString("<div class=\"note\">\n<p>After</p>\n</div>\n<p>End</p>\n", $html);
+    }
+
+    public function testFootnoteMarkerInAnOpenParagraphOpensNoCode(): void
+    {
+        $this->assertSame(
+            "<div class=\"note\">\n<p>text\n[^a]: ~~~</p>\n</div>\n<p>End</p>\n",
+            str_replace('<a id="fnref1" href="#fn1" role="doc-noteref"><sup>1</sup></a>', '[^a]', explode('<section', (new DjotConverter())->convert("::: note\ntext\n[^a]: ~~~\n:::\n\nEnd"))[0]),
+        );
+    }
 }

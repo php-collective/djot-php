@@ -90,7 +90,7 @@ class InlineFootnotesExtension implements ExtensionInterface
             });
 
             // Output the footnote reference in the same structure as regular footnotes
-            $html = '<a id="fnref' . $number . '" href="#fn' . $number . '" role="doc-noteref"';
+            $html = '<a id="' . $renderer->nextFootnoteRefId($number) . '" href="#' . $renderer->footnoteId($number) . '" role="doc-noteref"';
             if ($renderer->isRoundTripMode()) {
                 $contentHtml = $event->getChildrenHtml();
                 $html .= ' data-djot-inline-footnote-html="'

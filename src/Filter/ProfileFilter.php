@@ -53,6 +53,13 @@ class ProfileFilter
     protected ?string $baseHost = null;
 
     /**
+     * The nodes that had no content before filtering, by object id. They stay.
+     *
+     * @var array<int, \Djot\Node\Node>
+     */
+    private array $emptyInSource = [];
+
+    /**
      * Set the base host for external link detection
      */
     public function setBaseHost(?string $host): void
@@ -70,8 +77,10 @@ class ProfileFilter
             // Throws on a copy, so the caller keeps an unchanged document.
             $this->filterChildren(clone $doc, $profile, 0);
         }
+        $this->collectEmptyContainers($doc);
         $this->filterChildren($doc, $profile, 0);
         $this->cleanupEmptyContainers($doc);
+        $this->emptyInSource = [];
         // A link policy does not see the URLs of unused definitions.
         $changed = $this->violations !== [] || $profile->getLinkPolicy() !== null;
         if (!$profile->isTypeAllowed(NodeType::ABBREVIATION)) {
@@ -292,7 +301,21 @@ class ProfileFilter
     }
 
     /**
-     * Remove empty container nodes (list items, paragraphs with no content, empty lists)
+     * Remember the containers that are empty in the source: an item without text, a row of merged cells
+     */
+    private function collectEmptyContainers(Node $parent): void
+    {
+        foreach ($parent->getNestedNodes() as $child) {
+            if ($child->getNestedNodes() !== []) {
+                $this->collectEmptyContainers($child);
+            } elseif ($child instanceof BlockNode) {
+                $this->emptyInSource[spl_object_id($child)] = $child;
+            }
+        }
+    }
+
+    /**
+     * Remove the containers that filtering left empty (list items, paragraphs with no content, empty lists)
      */
     protected function cleanupEmptyContainers(Node $parent): void
     {
@@ -324,6 +347,10 @@ class ProfileFilter
      */
     protected function isEmptyContainer(Node $node): bool
     {
+        if (isset($this->emptyInSource[spl_object_id($node)])) {
+            return false;
+        }
+
         // Text nodes are empty if they have no content
         if ($node instanceof Text) {
             return $node->getContent() === '';

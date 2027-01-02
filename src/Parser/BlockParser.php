@@ -86,6 +86,13 @@ class BlockParser
     private const HEADING_PATTERN = '/^[ ]{0,3}(#{1,6})(?:[ \t]+(.*))?$/';
 
     /**
+     * A footnote definition: the label, then the text behind the marker.
+     *
+     * @var string
+     */
+    private const FOOTNOTE_PATTERN = '/^\[\^([^\]]+)\]:(?:[ \t]+(.*))?[ \t]*$/';
+
+    /**
      * Maximum block-container nesting depth. Every level of blockquote / div /
      * list / footnote recurses through parseBlocks(), so unbounded nesting (e.g.
      * `> ` repeated thousands of times) exhausts the stack or memory. Past this
@@ -2732,7 +2739,7 @@ class BlockParser
                 ($scan['quoteParagraph'] && !str_starts_with($trimmed, '>'))
                 || ($innermostItem !== null && $indent <= $innermostItem)
             )
-            && ($this->isBlockElementStart($trimmed) || $this->isSingleLineBlock($trimmed))
+            && ($this->isBlockElementStart($trimmed) || $this->isSingleLineBlock($trimmed) || $this->containerContent($trimmed) !== null)
         ) {
             $state['paragraphOpen'] = false;
         }
@@ -2761,7 +2768,7 @@ class BlockParser
                 array_pop($scan['listColumns']);
             }
             if (
-                $this->listParser->parseListItemMarker($trimmed) !== null
+                $this->containerContent($trimmed) !== null
                 && !preg_match('/^(?:[-*][ \t]*){3,}$/', $trimmed)
             ) {
                 $scan['listColumns'][] = $indent;
@@ -2790,7 +2797,7 @@ class BlockParser
     }
 
     /**
-     * Open the code fence that starts on the line of its list marker (`- ``` php`, `- - ~~~`).
+     * Open the code fence that starts on the line of its list or footnote marker (`- ``` php`, `[^a]: ~~~`).
      *
      * @param string $line
      * @param int $column
@@ -2803,12 +2810,12 @@ class BlockParser
         }
         $columns = [];
         for ($level = 0; $level < self::MAX_NESTING_DEPTH; $level++) {
-            $marker = $this->listParser->parseListItemMarker($line);
-            if ($marker === null) {
+            $content = $this->containerContent($line);
+            if ($content === null) {
                 return;
             }
             $columns[] = $column;
-            $content = ltrim($marker['content'], " \t");
+            $content = ltrim($content, " \t");
             $fence = $this->fencedBlockParser->parseCodeFenceOpener($content);
             if ($fence !== null) {
                 $scan['listColumns'] = [...$scan['listColumns'], ...array_slice($columns, 1)];
@@ -2842,7 +2849,7 @@ class BlockParser
     }
 
     /**
-     * Whether a line holds only quote or list markers (`>`, `- [ ]`, `> -`), which open no paragraph.
+     * Whether a line holds only quote, list or footnote markers (`>`, `- [ ]`, `> -`), which open no paragraph.
      */
     private function onlyContainerMarkers(string $line): bool
     {
@@ -2856,14 +2863,26 @@ class BlockParser
 
                 continue;
             }
-            $marker = $this->listParser->parseListItemMarker($line);
-            if ($marker === null || preg_match('/^(?:[-*][ \t]*){3,}$/', $line)) {
+            $content = $this->containerContent($line);
+            if ($content === null || preg_match('/^(?:[-*][ \t]*){3,}$/', $line)) {
                 return false;
             }
-            $line = $marker['content'];
+            $line = $content;
         }
 
         return false;
+    }
+
+    /**
+     * The text behind a list or footnote marker, null when the line starts with neither.
+     */
+    private function containerContent(string $line): ?string
+    {
+        if (str_starts_with($line, '[^')) {
+            return preg_match(self::FOOTNOTE_PATTERN, $line, $matches) === 1 ? $matches[2] ?? '' : null;
+        }
+
+        return $this->listParser->parseListItemMarker($line)['content'] ?? null;
     }
 
     private function isSingleLineBlock(string $line): bool
@@ -5439,7 +5458,7 @@ class BlockParser
         $line = ltrim($lines[$start], " \t");
 
         // Match footnote definition: [^label]: content (requires whitespace after colon)
-        if (!preg_match('/^\[\^([^\]]+)\]:(?:[ \t]+(.*))?[ \t]*$/', $line, $matches)) {
+        if (!preg_match(self::FOOTNOTE_PATTERN, $line, $matches)) {
             return null;
         }
 

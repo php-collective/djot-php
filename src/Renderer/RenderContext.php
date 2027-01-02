@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Djot\Renderer;
 
+use Djot\Node\Document;
 use Djot\Util\DivSource;
 use Djot\Util\HeadingReferenceMarkers;
 
@@ -62,6 +63,25 @@ class RenderContext
      */
     public ?HeadingReferenceMarkers $headingReferences = null;
 
+    /**
+     * Set only while a whole document is rendered, until the first footnote id is taken.
+     */
+    public ?Document $document = null;
+
+    /**
+     * Ids of the footnotes by number.
+     *
+     * @var array<int, string>
+     */
+    public array $footnoteIds = [];
+
+    /**
+     * Ids of the references to each footnote, in render order.
+     *
+     * @var array<int, list<string>>
+     */
+    public array $footnoteRefIds = [];
+
     public function __construct(?HeadingIdTracker $headingIdTracker = null)
     {
         $this->headingIdTracker = $headingIdTracker ?? new HeadingIdTracker();
@@ -74,6 +94,8 @@ class RenderContext
         $this->footnoteNumbers = [];
         $this->pendingFootnoteLabels = [];
         $this->footnoteCounter = 0;
+        $this->footnoteIds = [];
+        $this->footnoteRefIds = [];
         $this->releaseNodes();
     }
 
@@ -82,6 +104,7 @@ class RenderContext
      */
     public function releaseNodes(): void
     {
+        $this->document = null;
         $this->collectedFootnotes = [];
         $this->inlineFootnoteRenderers = [];
         $this->headingReferences = null;
