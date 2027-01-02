@@ -9,6 +9,7 @@ use Djot\Node\Block\RawBlock;
 use Djot\Node\Block\Table;
 use Djot\Node\Inline\RawInline;
 use Djot\Node\Node;
+use Djot\Parser\Utility\AttributeParser;
 use LogicException;
 use RuntimeException;
 
@@ -651,7 +652,10 @@ class MarkdownToDjot
                 $line = $this->escapeBoxLabel($this->taskBoxGap($line));
             }
             // A lone CR ends a line for the Djot parser too. Code or HTML may span those lines.
-            if (!$isLiteral && preg_match('/\r(?!\z)/', $line) === 1 && strpbrk($line, '`~<') === false) {
+            if (
+                !$isLiteral && !$inHtmlBlock && !$isContainerLiteral && preg_match('/\r(?!\z)/', $line) === 1
+                && preg_match('/(?:\A|\r)[ \t>*+-]*+(?:`{3}|~{3}|<[a-z!\/?])/i', $line) !== 1
+            ) {
                 $line = preg_replace_callback(
                     '/(?<=\r)[ \t]*[-*+][ \t]+\[[^\r]*/',
                     fn (array $match): string => $this->taskBoxGap($match[0]),
@@ -1466,7 +1470,10 @@ class MarkdownToDjot
         $lineCount = count($lines);
         $start = 0;
         // Blank lines and block attributes may come first
-        while ($start < $lineCount && preg_match('/^\s*(?:\{.*\}\s*)?$/', $lines[$start]) === 1) {
+        while (
+            $start < $lineCount && preg_match('/^\s*(?:\{(.*)\}\s*)?$/', $lines[$start], $match) === 1
+            && (!isset($match[1]) || AttributeParser::isValid($match[1]))
+        ) {
             $start++;
         }
         if (preg_match('/^---\w*\s*$/', $lines[$start] ?? '') !== 1) {
@@ -1490,7 +1497,7 @@ class MarkdownToDjot
     {
         $indent = strspn($line, " \t");
         $col = $this->column(substr($line, 0, $indent), 0);
-        if ($col > 3 || preg_match('/\G[-*+]([ \t]+)\[[ \txX]\](?:[ \t]|$)/', $line, $match, 0, $indent) !== 1) {
+        if ($col > 3 || preg_match('/\G[-*+]([ \t]+)\[[ \txX]\](?:[ \t\r]|$)/', $line, $match, 0, $indent) !== 1) {
             return $line;
         }
         $gap = $this->column($match[1], $col + 1) - $col - 1;
@@ -1552,12 +1559,16 @@ class MarkdownToDjot
         // A run of `*` or `_` with text before it ends a span.
         $text = '[^\s*_(\["\']';
 
-        return preg_replace(
-            '/(?:<(?:[A-Za-z][A-Za-z0-9+.-]*+:|[^\s<>@]++@)[^\s<>]*+>'
-            . '|(?:~~[^~]++~~|==[^=]++==|~[^~\s]++~|\^[^^\s]++\^)\{[^{}]*+\})(*SKIP)(*FAIL)'
+        return preg_replace_callback(
+            '/<(?:[A-Za-z][A-Za-z0-9+.-]*+:|[^\s<>@]++@)[^\s<>]*+>(*SKIP)(*FAIL)'
+            . '|(?<span>~~[^~]++~~|==[^=]++==|~[^~\s]++~|\^[^^\s]++\^)(?<attributes>\{[^{}]*+\})'
             . '|(?<![\]`\x00})\\\\]|' . $text . '[*_]|' . $text . '[*_]{2}|' . $text . '[*_]{3})'
-            . '\{([ \t]*+' . $word . '(?:[ \t]++' . $word . ')*+[ \t]*+)\}/',
-            $open . '$1' . $close,
+            . '\{(?<text>[ \t]*+' . $word . '(?:[ \t]++' . $word . ')*+[ \t]*+)\}/',
+            function (array $match) use ($open, $close, &$protected, &$source): string {
+                return isset($match['text'])
+                    ? $open . $match['text'] . $close
+                    : $this->holdPlaceholderBraces($match['span'], $protected, $source) . $match['attributes'];
+            },
             $line,
         ) ?? $line;
     }
