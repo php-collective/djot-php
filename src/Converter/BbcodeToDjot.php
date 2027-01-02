@@ -53,6 +53,8 @@ class BbcodeToDjot
         $djot = $this->convertLinks($djot);
         $djot = $this->escapeText($djot);
         $djot = $this->convertBasicFormatting($djot);
+        // First, so that the prefixes of quotes and list items reach all of their lines
+        $djot = $this->convertBlocks($djot);
         $djot = $this->convertContainers($djot);
 
         // Other elements
@@ -101,11 +103,11 @@ class BbcodeToDjot
     }
 
     /**
-     * BBCode has no `_`, `*` or backtick markup, so they are text, apart from the `[*]` of a list.
+     * BBCode has no `_`, `*`, backtick or brace markup, so they are text, apart from the `[*]` of a list.
      */
     protected function escapeText(string $text): string
     {
-        return preg_replace('/(?<!\[)(?<!\[\/)(?:(?<=\S)\*|\*(?=\S))|[_`]/', '\\\\$0', $text) ?? $text;
+        return preg_replace('/(?<!\[)(?<!\[\/)(?:(?<=\S)\*|\*(?=\S))|[_`{}]/', '\\\\$0', $text) ?? $text;
     }
 
     /**
@@ -180,7 +182,7 @@ class BbcodeToDjot
      */
     protected function link(string $text, string $url): string
     {
-        return $this->holdLiteral('[') . $this->holdBareUrls($text, false) . $this->holdLiteral('](' . $url . ')');
+        return $this->holdLiteral('[') . $this->holdBareUrls($text, false) . $this->holdLiteral(']' . LinkDestination::format($url));
     }
 
     /**
@@ -207,7 +209,7 @@ class BbcodeToDjot
     protected function convertImages(string $text): string
     {
         // [img]url[/img] and [img=WxH]url[/img] -> ![](url)
-        return $this->replaceTags($text, 'img', fn (string $url): string => '![](' . $this->holdLiteral($url) . ')');
+        return $this->replaceTags($text, 'img', fn (string $url): string => '![]' . $this->holdLiteral(LinkDestination::format($url)));
     }
 
     protected function convertCode(string $text): string
@@ -384,7 +386,7 @@ class BbcodeToDjot
      */
     protected function formatAsBlockquote(string $content, ?string $author): string
     {
-        $content = trim($content);
+        $content = (string)preg_replace("/\n{3,}/", "\n\n", trim($content));
         $lines = explode("\n", $content);
         $quoted = array_map(fn ($line) => '> ' . $line, $lines);
 
@@ -463,10 +465,10 @@ class BbcodeToDjot
         return trim($output);
     }
 
-    protected function convertOther(string $text): string
+    protected function convertBlocks(string $text): string
     {
         // [hr] -> ---
-        $text = preg_replace('/\[hr\]/i', "\n---\n", $text) ?? $text;
+        $text = preg_replace('/\[hr\]/i', "\n\n---\n\n", $text) ?? $text;
 
         // No equivalent in Djot
         $text = $this->stripTags($text, ['center', 'left', 'right']);
@@ -475,15 +477,18 @@ class BbcodeToDjot
         $text = $this->replaceTags($text, 'spoiler', static function (string $content, string $title): string {
             $title = trim((string)preg_replace(['/\s+/', '/^ ?(["\'])(.*)\1 ?$/'], [' ', '$2'], $title));
             // escapeText() has been here, so a backslash may be an escape already.
-            $title = (string)preg_replace('/"|\\\\(?![*_`])/', '\\\\$0', $title);
+            $title = (string)preg_replace('/"|\\\\(?![*_`{}])/', '\\\\$0', $title);
             $attribute = $title === '' || $title === '0' ? '' : '{title="' . $title . "\"}\n";
 
-            return $attribute . "::: spoiler\n" . trim($content) . "\n:::\n";
+            return "\n\n" . $attribute . "::: spoiler\n" . trim($content) . "\n:::\n\n";
         });
 
         // [table]...[/table] - basic table conversion
-        $text = $this->convertTables($text);
+        return $this->convertTables($text);
+    }
 
+    protected function convertOther(string $text): string
+    {
         // [youtube]ID[/youtube] -> ![](https://youtube.com/watch?v=ID)
         $text = preg_replace(
             '/\[youtube\](\x02L\w+\x02)\[\/youtube\]/i',
@@ -505,8 +510,8 @@ class BbcodeToDjot
                 $cells = [];
                 // The end tag of a cell is not always that of its start tag.
                 $row = (string)preg_replace('/\[(\/?)th\]/i', '[$1td]', $row);
-                $outside = $this->replaceTags($row, 'td', static function (string $cell) use (&$cells): string {
-                    $cells[] = str_replace('|', '\\|', trim($cell));
+                $outside = $this->replaceTags($row, 'td', function (string $cell) use (&$cells): string {
+                    $cells[] = $this->escapeCell(trim($this->convertContainers($cell)));
 
                     return "\n\n";
                 });
@@ -526,6 +531,17 @@ class BbcodeToDjot
             // Djot needs a blank line before a table.
             return "\n\n" . trim($outside) . "\n\n" . implode("\n", $rows) . "\n\n";
         });
+    }
+
+    /**
+     * Alone in a cell, `<` and `^` would merge it with the one beside or above it.
+     */
+    protected function escapeCell(string $cell): string
+    {
+        // Tags without an equivalent are only removed later.
+        $text = trim((string)preg_replace('/\[[^\[\]]*\]/', '', $cell));
+
+        return $text === '<' || $text === '^' ? '\\' . $text : str_replace('|', '\\|', $cell);
     }
 
     protected function cleanup(string $text): string

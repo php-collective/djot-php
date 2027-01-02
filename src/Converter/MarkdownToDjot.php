@@ -236,14 +236,11 @@ class MarkdownToDjot
      */
     public function convert(string $markdown): string
     {
-        // Task box gaps are only touched where no line can be code: no fence, code span or HTML
-        // anywhere in the document, and only top-level items (see taskBoxGap()).
-        $mayNormalize = preg_match('/`|~~~|<[A-Za-z\/!?]/', $markdown) !== 1;
         // Markdown replaces NUL, so it can delimit the placeholders.
         $markdown = str_replace("\x00", "\u{FFFD}", $markdown);
         $this->rawHtmlKey = "\x00RAWHTML" . bin2hex(random_bytes(6)) . 'x';
         $source = explode("\n", $markdown);
-        [$lines, $heldCode] = MarkdownBlocks::normalize($source, $this->frontmatterEnd($source) + 1, $this->rawHtmlKey . 'CODE');
+        [$lines, $heldCode, $boxLines] = MarkdownBlocks::normalize($source, $this->frontmatterEnd($source) + 1, $this->rawHtmlKey . 'CODE');
         if ($lines !== $source) {
             $markdown = implode("\n", $lines);
         }
@@ -645,13 +642,14 @@ class MarkdownToDjot
             }
 
             // GFM takes up to four spaces before a task box; Djot only one.
-            if ($mayNormalize && $i > $frontmatterEnd) {
+            if (isset($boxLines[$i])) {
                 // A lone CR ends a line for the Djot parser too, so each piece starts its own line.
                 $line = preg_replace_callback(
                     '/(?:\A|(?<=\r))[ \t]*[-*+][ \t]+\[[^\r]*/',
                     fn (array $match): string => $this->taskBoxGap($match[0]),
                     $line,
                 ) ?? $line;
+                $line = $this->escapeBoxLabel($line);
             }
 
             // Convert inline formatting
@@ -1513,6 +1511,50 @@ class MarkdownToDjot
     }
 
     /**
+     * Djot takes any character in a task box, Markdown only a space or an x: `- [a] text` is a label there.
+     */
+    protected function escapeBoxLabel(string $line): string
+    {
+        $item = '/^(?:[ \t>]|[-*+][ \t]|\d{1,9}[.)][ \t]|\[\^[^\]\s]++\]:[ \t])*+(?<=[-*+] )\[([^ \txX])\](?=\s|$)/';
+        if (preg_match($item, $line, $match) !== 1 || isset($this->referenceLabels[$this->definitionKeys($match[1])[0]])) {
+            return $line;
+        }
+        $at = strlen($match[0]) - 3;
+
+        return substr($line, 0, $at) . '\\' . substr($line, $at);
+    }
+
+    /**
+     * Hold the braces of `{name}`, which Djot reads as attributes and drops, for their escaped form.
+     *
+     * Right after a span, link or code they are attributes that the author added to the Markdown.
+     *
+     * @param string $line
+     * @param array<string, string> $protected
+     * @param array<string, string> $source
+     */
+    protected function holdPlaceholderBraces(string $line, array &$protected, array &$source): string
+    {
+        if (!str_contains($line, '{')) {
+            return $line;
+        }
+        [$open, $close] = ["\x00BRACE0\x00", "\x00BRACE1\x00"];
+        $protected += [$open => '\\{', $close => '\\}'];
+        $source += [$open => '{', $close => '}'];
+        $word = '[A-Za-z][\w:-]*+';
+        // A run of `*` or `_` with text before it ends a span.
+        $text = '[^\s*_(\["\']';
+
+        return preg_replace(
+            '/<(?:[A-Za-z][A-Za-z0-9+.-]*+:|[^\s<>@]++@)[^\s<>]*+>(*SKIP)(*FAIL)'
+            . '|(?<![\]`\x00})\\\\]|' . $text . '[*_]|' . $text . '[*_]{2}|' . $text . '[*_]{3})'
+            . '\{([ \t]*+' . $word . '(?:[ \t]++' . $word . ')*+[ \t]*+)\}/',
+            $open . '$1' . $close,
+            $line,
+        ) ?? $line;
+    }
+
+    /**
      * Convert inline Markdown formatting to Djot
      */
     protected function convertInlineFormatting(string $line): string
@@ -1566,6 +1608,7 @@ class MarkdownToDjot
         $line = preg_replace_callback('/(?<![!\]])\[([^\]\n]+)\](?:\[\]|(?![\[(:]))/', $collapse, $line) ?? $line;
         $line = preg_replace_callback('/!\[([^\]\n]+)\](?:\[\]|(?![\[(:]))/', $collapse, $line) ?? $line;
 
+        $line = $this->holdPlaceholderBraces($line, $protected, $source);
         $line = preg_replace_callback('/\{_[^{}]+_\}/', static fn (array $match): string => BracedMarkup::escape($match[0]), $line) ?? $line;
         $line = $this->markEmphasis($line, $source);
 

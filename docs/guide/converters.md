@@ -99,7 +99,7 @@ $djot = $converter->convert($bbcodeText);
 | `[table]...[/table]` | Djot table syntax |
 | `[youtube]ID[/youtube]` | `![YouTube](url)` |
 
-The content of `[code]` and addresses stay as they are. In other text, `*`, `_` and backticks are escaped. Lists and quotes can be nested in each other.
+The content of `[code]` and addresses stay as they are. In other text, `*`, `_`, braces and backticks are escaped. Lists and quotes can be nested in each other.
 
 **Stripped Tags:**
 - `[size=X]` - no Djot equivalent

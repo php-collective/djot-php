@@ -636,20 +636,23 @@ class HtmlToDjot
         $doc = new DOMDocument();
         $doc->encoding = 'UTF-8';
 
-        // Suppress warnings for malformed HTML
-        libxml_use_internal_errors(true);
-        libxml_clear_errors();
-        $doc->loadHTML($markup, LIBXML_HTML_NOIMPLIED | LIBXML_HTML_NODEFDTD);
-
         $tooDeep = false;
-        foreach (libxml_get_errors() as $error) {
-            if ($error->level === LIBXML_ERR_FATAL && stripos($error->message, 'depth') !== false) {
-                $tooDeep = true;
+        // Suppress warnings for malformed HTML
+        $previousSetting = libxml_use_internal_errors(true);
+        try {
+            libxml_clear_errors();
+            $doc->loadHTML($markup, LIBXML_HTML_NOIMPLIED | LIBXML_HTML_NODEFDTD);
+            foreach (libxml_get_errors() as $error) {
+                if ($error->level === LIBXML_ERR_FATAL && stripos($error->message, 'depth') !== false) {
+                    $tooDeep = true;
 
-                break;
+                    break;
+                }
             }
+        } finally {
+            libxml_clear_errors();
+            libxml_use_internal_errors($previousSetting);
         }
-        libxml_clear_errors();
 
         // libxml 2.14 and later keep any character in a name, but Djot attributes cannot.
         foreach ((new DOMXPath($doc))->query('//@*') ?: [] as $attr) {
@@ -845,7 +848,7 @@ class HtmlToDjot
     {
         $output = '';
         foreach ($node->childNodes as $child) {
-            $output = $this->appendInline($output, $this->processNode($child));
+            $this->appendInline($output, $this->processNode($child));
         }
 
         return $output;
@@ -856,18 +859,20 @@ class HtmlToDjot
      * junction would otherwise merge two same-delimiter runs. Shared by every
      * site that concatenates inline output (paragraphs, implicit blocks, list
      * items) so the round-trip behaves the same everywhere.
+     *
+     * By reference: a returned copy of the buffer for each piece takes quadratic time.
      */
-    protected function appendInline(string $buffer, string $piece): string
+    protected function appendInline(string &$buffer, string $piece): void
     {
         if ($piece === '') {
-            return $buffer;
+            return;
         }
 
         if ($buffer !== '' && $this->needsInlineSeparator($buffer, $piece)) {
             $buffer .= '{}';
         }
 
-        return $buffer . $piece;
+        $buffer .= $piece;
     }
 
     /**
@@ -939,7 +944,7 @@ class HtmlToDjot
                 $content .= $this->processNode($child);
             } else {
                 // Accumulate inline content
-                $inlineBuffer = $this->appendInline($inlineBuffer, $this->processNode($child));
+                $this->appendInline($inlineBuffer, $this->processNode($child));
             }
         }
 
@@ -989,6 +994,16 @@ class HtmlToDjot
                     break;
                 }
             }
+        }
+
+        $headingId = $firstHeading?->getAttribute('id') ?? '';
+        if ($sectionId !== '' && $headingId !== '' && $headingId !== $sectionId) {
+            // One attribute block holds one ID, so the section becomes a div.
+            return $this->fencedDiv(
+                AttributeParser::wrap(implode(' ', $this->identityAttributeParts($sectionId, []))) . "\n",
+                '',
+                trim($this->processBlock($node)),
+            );
         }
 
         // If we have an explicit ID and a heading, combine ID with heading's attributes
@@ -1963,30 +1978,11 @@ class HtmlToDjot
     }
 
     /**
-     * `(destination)` that reads back as the given URL: backslashes and backticks
-     * are escaped, and so are parentheses that do not pair up, which would end the
-     * destination early or keep it open.
+     * `(destination)` that reads back as the given URL.
      */
     protected function formatLinkDestination(string $url): string
     {
-        $url = str_replace("\n", '', $url);
-        // Balanced parentheses stay as they are; otherwise all are escaped, which
-        // needs no per-paren bookkeeping on long destinations.
-        $depth = 0;
-        $length = strlen($url);
-        for ($i = strcspn($url, '()'); $i < $length; $i += 1 + strcspn($url, '()', $i + 1)) {
-            $depth += $url[$i] === '(' ? 1 : -1;
-            if ($depth < 0) {
-                break;
-            }
-        }
-        $map = ['\\' => '\\\\', '`' => '\\`'];
-        if ($depth !== 0) {
-            $map += ['(' => '\\(', ')' => '\\)'];
-        }
-        $out = strtr($url, $map);
-
-        return '(' . $out . ')';
+        return LinkDestination::format($url);
     }
 
     protected function processHr(DOMNode $node): string
@@ -2031,7 +2027,7 @@ class HtmlToDjot
                 }
             }
 
-            $inline = $this->appendInline($inline, $this->processNode($child));
+            $this->appendInline($inline, $this->processNode($child));
         }
         $inline = trim($inline);
         if ($inline !== '') {
@@ -2277,14 +2273,27 @@ class HtmlToDjot
                                 }
                             }
                         } else {
-                            $inlineBuffer = $this->appendInline($inlineBuffer, $this->processNode($liChild));
+                            $this->appendInline($inlineBuffer, $this->processNode($liChild));
                         }
                     } else {
-                        $inlineBuffer = $this->appendInline($inlineBuffer, $this->processNode($liChild));
+                        $this->appendInline($inlineBuffer, $this->processNode($liChild));
                     }
                 }
 
                 $this->flushListItemInlineBuffer($contentParts, $inlineBuffer, $firstIsInline);
+                if ($isOrdered && $checkboxInput !== null) {
+                    // Djot has no ordered task list, so the box is text.
+                    $box = $checkboxInput->hasAttribute('checked') ? '\\[x\\]' : '\\[ \\]';
+                    if ($firstIsInline && $contentParts !== []) {
+                        $contentParts[0] = $box . ' ' . $contentParts[0];
+                    } else {
+                        $firstIsInline = true;
+                        array_unshift($contentParts, $box);
+                        $shift = static fn (int $index): int => $index + 1;
+                        $nestedLists = array_combine(array_map($shift, array_keys($nestedLists)), $nestedLists);
+                        $listParts = array_combine(array_map($shift, array_keys($listParts)), $listParts);
+                    }
+                }
                 // A blank line before a definition list does not make the item loose, so a
                 // paragraph stays off the marker line there, as on master.
                 $offMarker = $isLoose && $definitionLists > 0;
