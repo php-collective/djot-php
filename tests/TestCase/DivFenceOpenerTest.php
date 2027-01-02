@@ -139,6 +139,14 @@ class DivFenceOpenerTest extends TestCase
             'text after a heading in an item' => ["- # H\n  ^ caption\n  ~~~\n  :::\n\nOut", "</ul>\n", "<p>Out</p>\n"],
             'seven number signs in an item' => ["- ####### H\n  ~~~\n  :::\n\nOut", "</ul>\n", "<p>Out</p>\n"],
             'text like a quote in a nested item' => ["- - text\n  >5 items\n    ~~~\n    :::\n\nOut", "</ul>\n", "<p>Out</p>\n"],
+            'reference after a heading' => ["# H\n[r]: /url\n~~~\n:::\n~~~\n\nIn\n:::", "<p>In</p>\n", ''],
+            'reference on two lines' => ["[r]: /url\n  more\n~~~\n:::\n~~~\n\nIn\n:::", "<p>In</p>\n", ''],
+            'reference in an item' => ["- [r]:\n  ~~~\n  :::\n  ~~~\n\nIn\n:::", "<p>In</p>\n", ''],
+            'text like a reference' => ["[r]: a b\n~~~\n:::\n\nOut", "~~~</p>\n", "<p>Out</p>\n"],
+            'attributes on two lines after a heading' => ["# H\n{.foo\n #id}\n~~~\n:::\n~~~\n\nIn\n:::", "<p>In</p>\n", ''],
+            'attributes on two lines in an item' => ["- {.foo\n   title=\"a\n   b\"}\n  ~~~\n  :::\n  ~~~\n\nIn\n:::", "<p>In</p>\n", ''],
+            'attributes that never end after an item' => ["- text\n{.a\n~~~\n:::\n\nOut", "~~~</p>\n", "<p>Out</p>\n"],
+            'attributes that never end' => ["{.foo\ntext\n~~~\n:::\n\nOut", "~~~</p>\n", "<p>Out</p>\n"],
             'heading in an item takes the next line' => ["- # H\nx\n[^a]: ~~~\n  :::\n  ~~~\n\nIn\n:::", "<p>In</p>\n", ''],
         ];
     }

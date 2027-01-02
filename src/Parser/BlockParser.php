@@ -2174,6 +2174,7 @@ class BlockParser
             'quoteParagraph' => false,
             'listColumns' => [],
             'fenceItem' => null,
+            'openBlock' => null,
         ];
 
         while ($i < $count) {
@@ -2673,7 +2674,7 @@ class BlockParser
      * Run trackDivBodyLine(), or repeat its known result.
      *
      * @param string $line
-     * @param array{state: array{inFence:bool,fenceChar:string,fenceLength:int,inComment:bool,commentLength:int,paragraphOpen:bool,headingOpen:bool}, inHeading: bool, quoteParagraph: bool, listColumns: array<int>, fenceItem: int|null} $scan
+     * @param array{state: array{inFence:bool,fenceChar:string,fenceLength:int,inComment:bool,commentLength:int,paragraphOpen:bool,headingOpen:bool}, inHeading: bool, quoteParagraph: bool, listColumns: array<int>, fenceItem: int|null, openBlock: array{int, string}|null} $scan
      */
     private function stepDivBodyLine(string $line, array &$scan): void
     {
@@ -2702,12 +2703,12 @@ class BlockParser
     /**
      * The scan state as flags, null inside a list, fence or comment.
      *
-     * @param array{state: array{inFence:bool,fenceChar:string,fenceLength:int,inComment:bool,commentLength:int,paragraphOpen:bool,headingOpen:bool}, inHeading: bool, quoteParagraph: bool, listColumns: array<int>, fenceItem: int|null} $scan
+     * @param array{state: array{inFence:bool,fenceChar:string,fenceLength:int,inComment:bool,commentLength:int,paragraphOpen:bool,headingOpen:bool}, inHeading: bool, quoteParagraph: bool, listColumns: array<int>, fenceItem: int|null, openBlock: array{int, string}|null} $scan
      */
     private function divBodyFlags(array $scan): ?int
     {
         $state = $scan['state'];
-        if ($state['inFence'] || $state['inComment'] || $scan['listColumns'] !== []) {
+        if ($state['inFence'] || $state['inComment'] || $scan['listColumns'] !== [] || $scan['openBlock'] !== null) {
             return null;
         }
 
@@ -2719,10 +2720,13 @@ class BlockParser
      * from a fence-looking line inside an open paragraph (which is text).
      *
      * @param string $line
-     * @param array{state: array{inFence:bool,fenceChar:string,fenceLength:int,inComment:bool,commentLength:int,paragraphOpen:bool,headingOpen:bool}, inHeading: bool, quoteParagraph: bool, listColumns: array<int>, fenceItem: int|null} $scan
+     * @param array{state: array{inFence:bool,fenceChar:string,fenceLength:int,inComment:bool,commentLength:int,paragraphOpen:bool,headingOpen:bool}, inHeading: bool, quoteParagraph: bool, listColumns: array<int>, fenceItem: int|null, openBlock: array{int, string}|null} $scan
      */
     private function trackDivBodyLine(string $line, array &$scan): void
     {
+        if ($scan['openBlock'] !== null && $this->continuesOpenBlock($line, $scan)) {
+            return;
+        }
         $state = &$scan['state'];
         $trimmed = ltrim($line, " \t");
         $indent = strlen($line) - strlen($trimmed);
@@ -2740,7 +2744,8 @@ class BlockParser
                 || ($innermostItem !== null && $indent <= $innermostItem)
             )
             && (!str_starts_with($trimmed, '>') || $trimmed === '>' || $this->isQuotePrefixAt($trimmed, 0))
-            && ($this->isBlockElementStart($trimmed) || $this->isSingleLineBlock($trimmed) || $this->containerContent($trimmed) !== null)
+            && ($this->isBlockElementStart($trimmed) || $this->isSingleLineBlock($trimmed)
+                || $this->containerContent($trimmed) !== null || AttributeParser::opensUnclosedBlock($trimmed))
         ) {
             $state['paragraphOpen'] = false;
         }
@@ -2797,7 +2802,58 @@ class BlockParser
             || (!$paragraphWasOpen && preg_match('/^#{1,6}(?:[ \t]|$)/', $content) === 1);
         if ($scan['inHeading'] || (!$paragraphWasOpen && $this->isSingleLineBlock($content))) {
             $state['paragraphOpen'] = false;
+        } elseif (!$paragraphWasOpen) {
+            $this->openMultiLineBlock($content, strlen($line) - strlen($content), $scan);
         }
+    }
+
+    /**
+     * Note a reference definition or attribute block that the next lines may continue.
+     *
+     * @param string $content
+     * @param int $column
+     * @param array{state: array{inFence:bool,fenceChar:string,fenceLength:int,inComment:bool,commentLength:int,paragraphOpen:bool,headingOpen:bool}, inHeading: bool, quoteParagraph: bool, listColumns: array<int>, fenceItem: int|null, openBlock: array{int, string}|null} $scan
+     */
+    private function openMultiLineBlock(string $content, int $column, array &$scan): void
+    {
+        if (preg_match('/^\[[^\]]*\]:(?:[ \t]+\S*)?[ \t]*$/', $content) === 1) {
+            $scan['openBlock'] = [$column, 'reference'];
+            $scan['state']['paragraphOpen'] = false;
+        } elseif (AttributeParser::opensUnclosedBlock($content)) {
+            // Text, unless a later line closes it.
+            $attributes = 'scan';
+            AttributeParser::scanLine($content, 1, $attributes);
+            $scan['openBlock'] = [$column, $attributes];
+        }
+    }
+
+    /**
+     * @param string $line
+     * @param array{state: array{inFence:bool,fenceChar:string,fenceLength:int,inComment:bool,commentLength:int,paragraphOpen:bool,headingOpen:bool}, inHeading: bool, quoteParagraph: bool, listColumns: array<int>, fenceItem: int|null, openBlock: array{int, string}|null} $scan
+     */
+    private function continuesOpenBlock(string $line, array &$scan): bool
+    {
+        [$column, $attributes] = $scan['openBlock'] ?? [0, ''];
+        $scan['openBlock'] = null;
+        if (IndentationHelper::isBlankLine($line) || strspn($line, " \t") <= $column) {
+            return false;
+        }
+        if ($attributes === 'reference') {
+            if (preg_match('/^\s*\S+[ \t]*$/', $line) !== 1 || $this->startsNewBlock($line)) {
+                return false;
+            }
+            $scan['openBlock'] = [$column, $attributes];
+
+            return true;
+        }
+        $end = AttributeParser::scanLine($line, 0, $attributes);
+        if ($end === null) {
+            $scan['openBlock'] = [$column, $attributes];
+        } elseif ($attributes === 'done' && trim(substr($line, $end + 1)) === '') {
+            $scan['state']['paragraphOpen'] = false;
+        }
+
+        return true;
     }
 
     /**
@@ -2805,7 +2861,7 @@ class BlockParser
      *
      * @param string $line
      * @param int $column
-     * @param array{state: array{inFence:bool,fenceChar:string,fenceLength:int,inComment:bool,commentLength:int,paragraphOpen:bool,headingOpen:bool}, inHeading: bool, quoteParagraph: bool, listColumns: array<int>, fenceItem: int|null} $scan
+     * @param array{state: array{inFence:bool,fenceChar:string,fenceLength:int,inComment:bool,commentLength:int,paragraphOpen:bool,headingOpen:bool}, inHeading: bool, quoteParagraph: bool, listColumns: array<int>, fenceItem: int|null, openBlock: array{int, string}|null} $scan
      *
      * @return string The text behind the markers.
      */
@@ -2845,7 +2901,7 @@ class BlockParser
      * Whether the scanner's open fence holds $line; a fence inside a list item ends with the item.
      *
      * @param string $line
-     * @param array{state: array{inFence:bool,fenceChar:string,fenceLength:int,inComment:bool,commentLength:int,paragraphOpen:bool,headingOpen:bool}, inHeading: bool, quoteParagraph: bool, listColumns: array<int>, fenceItem: int|null} $scan
+     * @param array{state: array{inFence:bool,fenceChar:string,fenceLength:int,inComment:bool,commentLength:int,paragraphOpen:bool,headingOpen:bool}, inHeading: bool, quoteParagraph: bool, listColumns: array<int>, fenceItem: int|null, openBlock: array{int, string}|null} $scan
      */
     private function fenceHoldsLine(string $line, array $scan): bool
     {

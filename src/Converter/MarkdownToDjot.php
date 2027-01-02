@@ -244,6 +244,10 @@ class MarkdownToDjot
     {
         // Markdown replaces NUL, so it can delimit the placeholders.
         $markdown = str_replace("\x00", "\u{FFFD}", $markdown);
+        if (str_contains($markdown, "\r")) {
+            // A lone CR ends a line, as LF does.
+            $markdown = preg_replace('/\r(?!\n)/', "\n", $markdown) ?? $markdown;
+        }
         $this->rawHtmlKey = "\x00RAWHTML" . bin2hex(random_bytes(6)) . 'x';
         $source = explode("\n", $markdown);
         [$lines, $heldCode, $boxLines] = MarkdownBlocks::normalize($source, $this->frontmatterEnd($source) + 1, $this->rawHtmlKey . 'CODE');
@@ -650,17 +654,6 @@ class MarkdownToDjot
             // GFM takes up to four spaces before a task box; Djot only one.
             if (isset($boxLines[$i])) {
                 $line = $this->escapeBoxLabel($this->taskBoxGap($line));
-            }
-            // A lone CR ends a line for the Djot parser too. Code or HTML may span those lines.
-            if (
-                !$isLiteral && !$inHtmlBlock && !$isContainerLiteral && preg_match('/\r(?!\z)/', $line) === 1
-                && preg_match('/(?:\A|\r)[ \t>*+-]*+(?:`{3}|~{3}|<[a-z!\/?])/i', $line) !== 1
-            ) {
-                $line = preg_replace_callback(
-                    '/(?<=\r)[ \t]*[-*+][ \t]+\[[^\r]*/',
-                    fn (array $match): string => $this->taskBoxGap($match[0]),
-                    $line,
-                ) ?? $line;
             }
 
             // Convert inline formatting

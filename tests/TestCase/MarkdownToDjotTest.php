@@ -838,17 +838,19 @@ DJOT;
         $this->assertLessThan(64, $cpu(320000) / max(0.001, $cpu(20000)));
     }
 
-    public function testTaskBoxGapOnCarriageReturnsKeepsMemoryFlat(): void
+    public function testCarriageReturnsNeedNoMoreMemoryThanLineFeeds(): void
     {
-        $markdown = str_repeat("text\r", 1050000);
+        $peak = function (string $markdown): int {
+            $before = memory_get_usage();
+            memory_reset_peak_usage();
+            $this->converter->convert($markdown);
+
+            return memory_get_peak_usage() - $before;
+        };
         // Loads the classes
         $this->converter->convert('a');
-        $before = memory_get_usage();
-        memory_reset_peak_usage();
 
-        $this->converter->convert($markdown);
-
-        $this->assertLessThan(3 * strlen($markdown), memory_get_peak_usage() - $before);
+        $this->assertLessThan(1.5 * $peak(str_repeat("text\n", 50000)), $peak(str_repeat("text\r", 50000)));
     }
 
     #[DataProvider('taskBoxSpacingProvider')]
@@ -931,10 +933,14 @@ DJOT;
             'less-than sign that is no HTML' => ["-  [x] Verify latency < 50ms\n-  [ ] a <= b", "- [x] Verify latency < 50ms\n- [ ] a <= b"],
             'less-than sign before a letter' => ['-  [x] a<b', '- [x] a<b'],
             'box alone before CRLF' => ["-  [x]\r\n", "- [x]\r\n"],
-            'lone CR and a less-than sign' => ["-  [x] a\r-  [ ] b < `c`", "- [x] a\r- [ ] b < `c`"],
-            'lone CR in preformatted text' => ["- <pre>\n  a\r  -  [x] test\n  </pre>", "- <pre>\n  a\r  -  [x] test\n  </pre>"],
-            'lone CR after text' => ["Notes\r\r-  [x] Done", "Notes\r\r- [x] Done"],
-            'lone CR line ends' => ["-  [x] first\r-  [ ] second", "- [x] first\r- [ ] second"],
+            'lone CR and a less-than sign' => ["-  [x] a\r-  [ ] b < `c`", "- [x] a\n- [ ] b < `c`"],
+            'lone CR in preformatted text' => ["- <pre>\n  a\r  -  [x] test\n  </pre>", "- <pre>\n  a\n  -  [x] test\n  </pre>"],
+            'lone CR in preformatted text of an ordered item' => ["1. <pre>\r   -  [x] foo</pre>", "1. <pre>\n\n   -  [x] foo</pre>"],
+            'lone CR in a fence of an ordered item' => ["1. ~~~\r   -  [x] foo\r   ~~~", "1. ~~~\n   -  [x] foo\n   ~~~"],
+            'lone CR after an HTML block' => ["<div>\nText\r\r-  [x] Done", "<div>\nText\n\n- [x] Done"],
+            'lone CR beside CRLF' => ["a\r\n\r-  [x] b\r\n", "a\r\n\n- [x] b\r\n"],
+            'lone CR after text' => ["Notes\r\r-  [x] Done", "Notes\n\n- [x] Done"],
+            'lone CR line ends' => ["-  [x] first\r-  [ ] second", "- [x] first\n- [ ] second"],
             'CRLF line ends' => ["-  [x] first\r\n-  [ ] second\r\n", "- [x] first\r\n- [ ] second\r\n"],
             'top-level item indented three columns' => ['   *  [ ] a', '   * [ ] a'],
             'after a fence line behind a task box, which is text' => ["- [x] ```text\n  -  [x] literal\n  ```", "- [x] \\`\\`\\`text\n\n  - [x] literal\n\n  ```"],
