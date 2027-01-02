@@ -124,6 +124,14 @@ class DivFenceOpenerTest extends TestCase
         $this->assertStringEndsWith("$inside</div>\n$after", $html);
     }
 
+    public function testTextBelowAReferenceInAnUnevenQuote(): void
+    {
+        $this->assertSame(
+            "<blockquote>\n<div class=\"note\">\n<p>more\n~~~</p>\n</div>\n<p>Out</p>\n</blockquote>\n",
+            (new DjotConverter())->convert("> ::: note\n > [r]: /x\n>  more\n> ~~~\n> :::\n>\n> Out"),
+        );
+    }
+
     /**
      * @return array<string, array{string, string, string}>
      */
@@ -144,7 +152,10 @@ class DivFenceOpenerTest extends TestCase
             'reference in an item' => ["- [r]:\n  ~~~\n  :::\n  ~~~\n\nIn\n:::", "<p>In</p>\n", ''],
             'text like a reference' => ["[r]: a b\n~~~\n:::\n\nOut", "~~~</p>\n", "<p>Out</p>\n"],
             'attributes on two lines after a heading' => ["# H\n{.foo\n #id}\n~~~\n:::\n~~~\n\nIn\n:::", "<p>In</p>\n", ''],
-            'attributes on two lines in an item' => ["- {.foo\n   title=\"a\n   b\"}\n  ~~~\n  :::\n  ~~~\n\nIn\n:::", "<p>In</p>\n", ''],
+            'attributes on two lines in an item' => ["- a\n\n  {.foo\n   title=\"a\n   b\"}\n  ~~~\n  :::\n  ~~~\n\nIn\n:::", "<code>:::\n</code></pre>\n</li>\n</ul>\n<p>In</p>\n", ''],
+            'attributes without a value on two lines' => ["{.foo\n disabled}\n~~~\n:::\n~~~\n\nIn\n:::", "<p>In</p>\n", ''],
+            'invalid attributes on two lines' => ["{.foo\n #}\n~~~\n:::\n\nOut", "~~~</p>\n", "<p>Out</p>\n"],
+            'attributes on two lines behind a marker' => ["- {.foo\n   #a}\n  ~~~\n  :::\n\nOut", "</ul>\n", "<p>Out</p>\n"],
             'attributes that never end after an item' => ["- text\n{.a\n~~~\n:::\n\nOut", "~~~</p>\n", "<p>Out</p>\n"],
             'attributes that never end' => ["{.foo\ntext\n~~~\n:::\n\nOut", "~~~</p>\n", "<p>Out</p>\n"],
             'heading in an item takes the next line' => ["- # H\nx\n[^a]: ~~~\n  :::\n  ~~~\n\nIn\n:::", "<p>In</p>\n", ''],

@@ -483,6 +483,7 @@ class MarkdownToDjot
                 $containerLiteralEnd = null;
                 $containerHtmlBlock = false;
             }
+            $isPreformatted = $containerLiteralEnd !== null;
             if ($containerLiteralEnd !== null) {
                 $containerLiteralEnd = preg_match($containerLiteralEnd, $line) === 1 ? null : $containerLiteralEnd;
                 $isContainerLiteral = true;
@@ -647,7 +648,7 @@ class MarkdownToDjot
             }
 
             // Add blank line before nested list content to enable nesting in Djot
-            if ($isList && $isNestedContent) {
+            if ($isList && $isNestedContent && !$isPreformatted) {
                 $result[] = '';
             }
 

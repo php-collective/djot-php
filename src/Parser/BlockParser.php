@@ -143,7 +143,7 @@ class BlockParser
     /**
      * What a line does to a div body scan outside lists, fences and comments: nested divs scan it once per level.
      *
-     * @var array<string, array<int, int>>
+     * @var array<string, array<int, array{int, array{string, int}|null}>>
      */
     private array $divBodySteps = [];
 
@@ -1557,11 +1557,36 @@ class BlockParser
             return null;
         }
 
-        // Try multi-line attributes: { on first line, } on a later line
-        // Collect lines until we find the closing }
+        $block = $this->multiLineAttributes($lines, $source, $start, $lead, $rawLines, $lineMap);
+        if ($block === null) {
+            return null;
+        }
+        [$length, $attrStr, $sourceLines] = $block;
+        if ($attrStr !== '') {
+            $this->parseAttributeString($attrStr);
+            array_push($this->pendingAttributeSourceLines, ...$sourceLines);
+        }
+
+        return $length;
+    }
+
+    /**
+     * Read attributes with `{` on line $start and `}` on a later line.
+     *
+     * @param array<string> $lines The lines shifted so far, see readShifted().
+     * @param array<string> $source
+     * @param int $start
+     * @param int $lead
+     * @param array<string>|null $rawLines
+     * @param array<int, int>|null $lineMap
+     *
+     * @return array{int, string, list<string>}|null The number of lines, the attributes (empty if all are comments) and the lines.
+     */
+    private function multiLineAttributes(array $lines, array $source, int $start, int $lead, ?array $rawLines, ?array $lineMap): ?array
+    {
+        $line = $this->readShifted($lines, $source, $start, $lead);
         $attrContent = substr($line, 1); // Remove opening {
         $sourceLines = [$line];
-        $i = $start + 1;
         // djot.js's attribute state machine finds the closing `}`, so one in a quoted value or comment does not end it.
         $state = 'scan';
         if (AttributeParser::scanLine($line, 1, $state, true) !== null) {
@@ -1572,7 +1597,7 @@ class BlockParser
         AttributeParser::scanLine($line, 1, $strictState);
         $this->attributeOpener = null;
 
-        while ($i < $count) {
+        for ($i = $start + 1, $count = count($source); $i < $count; $i++) {
             $nextLine = $this->readShifted($lines, $source, $i, $lead);
             $sourceLines[] = $nextLine;
 
@@ -1582,35 +1607,29 @@ class BlockParser
 
             $end = AttributeParser::scanLine($nextLine, 0, $state, true);
             $strictEnd = $strictState === 'fail' ? null : AttributeParser::scanLine($nextLine, 0, $strictState);
-            if ($end !== null) {
-                if (
-                    $state !== 'done'
-                    || (trim(substr($nextLine, $end + 1)) !== '' && ($strictState !== 'done' || $strictEnd !== $end))
-                ) {
-                    return null;
-                }
-                $attrContent .= ' ' . ltrim(substr($nextLine, 0, $end));
-                if (!AttributeParser::isValid($attrContent)) {
-                    return null;
-                }
-                $attrStr = trim($attrContent);
-                $withoutComments = trim(AttributeParser::removeComments($attrStr));
-                if ($withoutComments === '') {
-                    return $i - $start + 1;
-                }
+            if ($end === null) {
+                $attrContent .= ' ' . ltrim($nextLine);
 
-                // Exclude * = + ~ ^ which are braced inline markers (not block attributes)
-                if (!preg_match('/^[.#\w:-]/', $withoutComments)) {
-                    return null;
-                }
-                $this->parseAttributeString($attrStr);
-                array_push($this->pendingAttributeSourceLines, ...$sourceLines);
-
-                return $i - $start + 1;
+                continue;
+            }
+            if (
+                $state !== 'done'
+                || (trim(substr($nextLine, $end + 1)) !== '' && ($strictState !== 'done' || $strictEnd !== $end))
+            ) {
+                return null;
+            }
+            $attrContent .= ' ' . ltrim(substr($nextLine, 0, $end));
+            if (!AttributeParser::isValid($attrContent)) {
+                return null;
+            }
+            $attrStr = trim($attrContent);
+            $withoutComments = trim(AttributeParser::removeComments($attrStr));
+            if ($withoutComments === '') {
+                return [$i - $start + 1, '', $sourceLines];
             }
 
-            $attrContent .= ' ' . ltrim($nextLine);
-            $i++;
+            // Exclude * = + ~ ^ which are braced inline markers (not block attributes)
+            return preg_match('/^[.#\w:-]/', $withoutComments) === 1 ? [$i - $start + 1, $attrStr, $sourceLines] : null;
         }
 
         return null;
@@ -2176,6 +2195,7 @@ class BlockParser
             'fenceItem' => null,
             'openBlock' => null,
         ];
+        $openBlockEnd = 0;
 
         while ($i < $count) {
             $currentLine = $lines[$i];
@@ -2188,7 +2208,20 @@ class BlockParser
 
                 break;
             }
+            if ($i < $openBlockEnd) {
+                $i++;
+
+                continue;
+            }
             $this->stepDivBodyLine($currentLine, $scan);
+            if ($scan['openBlock'] !== null) {
+                $end = $this->openBlockEnd($lines, $i, $scan['openBlock'], $lineMap);
+                $scan['openBlock'] = null;
+                if ($end !== null) {
+                    $openBlockEnd = $end;
+                    $scan['state']['paragraphOpen'] = false;
+                }
+            }
             $i++;
         }
 
@@ -2674,7 +2707,7 @@ class BlockParser
      * Run trackDivBodyLine(), or repeat its known result.
      *
      * @param string $line
-     * @param array{state: array{inFence:bool,fenceChar:string,fenceLength:int,inComment:bool,commentLength:int,paragraphOpen:bool,headingOpen:bool}, inHeading: bool, quoteParagraph: bool, listColumns: array<int>, fenceItem: int|null, openBlock: array{int, string}|null} $scan
+     * @param array{state: array{inFence:bool,fenceChar:string,fenceLength:int,inComment:bool,commentLength:int,paragraphOpen:bool,headingOpen:bool}, inHeading: bool, quoteParagraph: bool, listColumns: array<int>, fenceItem: int|null, openBlock: array{string, int}|null} $scan
      */
     private function stepDivBodyLine(string $line, array &$scan): void
     {
@@ -2684,16 +2717,17 @@ class BlockParser
 
             return;
         }
-        $after = $this->divBodySteps[$line][$before] ?? null;
-        if ($after === null) {
+        $step = $this->divBodySteps[$line][$before] ?? null;
+        if ($step === null) {
             $this->trackDivBodyLine($line, $scan);
             $after = $this->divBodyFlags($scan);
             if ($after !== null) {
-                $this->divBodySteps[$line][$before] = $after;
+                $this->divBodySteps[$line][$before] = [$after, $scan['openBlock']];
             }
 
             return;
         }
+        [$after, $scan['openBlock']] = $step;
         $scan['state']['paragraphOpen'] = ($after & 1) !== 0;
         $scan['state']['headingOpen'] = ($after & 2) !== 0;
         $scan['inHeading'] = ($after & 4) !== 0;
@@ -2703,12 +2737,12 @@ class BlockParser
     /**
      * The scan state as flags, null inside a list, fence or comment.
      *
-     * @param array{state: array{inFence:bool,fenceChar:string,fenceLength:int,inComment:bool,commentLength:int,paragraphOpen:bool,headingOpen:bool}, inHeading: bool, quoteParagraph: bool, listColumns: array<int>, fenceItem: int|null, openBlock: array{int, string}|null} $scan
+     * @param array{state: array{inFence:bool,fenceChar:string,fenceLength:int,inComment:bool,commentLength:int,paragraphOpen:bool,headingOpen:bool}, inHeading: bool, quoteParagraph: bool, listColumns: array<int>, fenceItem: int|null, openBlock: array{string, int}|null} $scan
      */
     private function divBodyFlags(array $scan): ?int
     {
         $state = $scan['state'];
-        if ($state['inFence'] || $state['inComment'] || $scan['listColumns'] !== [] || $scan['openBlock'] !== null) {
+        if ($state['inFence'] || $state['inComment'] || $scan['listColumns'] !== []) {
             return null;
         }
 
@@ -2720,13 +2754,10 @@ class BlockParser
      * from a fence-looking line inside an open paragraph (which is text).
      *
      * @param string $line
-     * @param array{state: array{inFence:bool,fenceChar:string,fenceLength:int,inComment:bool,commentLength:int,paragraphOpen:bool,headingOpen:bool}, inHeading: bool, quoteParagraph: bool, listColumns: array<int>, fenceItem: int|null, openBlock: array{int, string}|null} $scan
+     * @param array{state: array{inFence:bool,fenceChar:string,fenceLength:int,inComment:bool,commentLength:int,paragraphOpen:bool,headingOpen:bool}, inHeading: bool, quoteParagraph: bool, listColumns: array<int>, fenceItem: int|null, openBlock: array{string, int}|null} $scan
      */
     private function trackDivBodyLine(string $line, array &$scan): void
     {
-        if ($scan['openBlock'] !== null && $this->continuesOpenBlock($line, $scan)) {
-            return;
-        }
         $state = &$scan['state'];
         $trimmed = ltrim($line, " \t");
         $indent = strlen($line) - strlen($trimmed);
@@ -2803,57 +2834,34 @@ class BlockParser
         if ($scan['inHeading'] || (!$paragraphWasOpen && $this->isSingleLineBlock($content))) {
             $state['paragraphOpen'] = false;
         } elseif (!$paragraphWasOpen) {
-            $this->openMultiLineBlock($content, strlen($line) - strlen($content), $scan);
+            $column = strlen($line) - strlen($content);
+            $scan['openBlock'] = match (true) {
+                preg_match('/^\[[^\]]*\]:(?:[ \t]+\S*)?[ \t]*$/', $content) === 1 => ['reference', $column],
+                // Behind a marker such attributes are text.
+                $column === $indent && str_starts_with($content, '{') && AttributeParser::findEnd($content) === null => ['attributes', $column],
+                default => null,
+            };
         }
     }
 
     /**
-     * Note a reference definition or attribute block that the next lines may continue.
+     * Index after the reference definition or multi-line attributes that open on line $start of a div body,
+     * or null if the line is text.
      *
-     * @param string $content
-     * @param int $column
-     * @param array{state: array{inFence:bool,fenceChar:string,fenceLength:int,inComment:bool,commentLength:int,paragraphOpen:bool,headingOpen:bool}, inHeading: bool, quoteParagraph: bool, listColumns: array<int>, fenceItem: int|null, openBlock: array{int, string}|null} $scan
+     * @param array<string> $lines
+     * @param int $start
+     * @param array{string, int} $openBlock Kind and column
+     * @param array<int, int>|null $lineMap
      */
-    private function openMultiLineBlock(string $content, int $column, array &$scan): void
+    private function openBlockEnd(array $lines, int $start, array $openBlock, ?array $lineMap): ?int
     {
-        if (preg_match('/^\[[^\]]*\]:(?:[ \t]+\S*)?[ \t]*$/', $content) === 1) {
-            $scan['openBlock'] = [$column, 'reference'];
-            $scan['state']['paragraphOpen'] = false;
-        } elseif (AttributeParser::opensUnclosedBlock($content)) {
-            // Text, unless a later line closes it.
-            $attributes = 'scan';
-            AttributeParser::scanLine($content, 1, $attributes);
-            $scan['openBlock'] = [$column, $attributes];
+        [$kind, $column] = $openBlock;
+        if ($kind === 'reference') {
+            return $this->referenceDefinitionEnd($lines, $start, $column);
         }
-    }
+        $block = $this->multiLineAttributes($column > 0 ? [] : $lines, $lines, $start, $column, $lines, $lineMap);
 
-    /**
-     * @param string $line
-     * @param array{state: array{inFence:bool,fenceChar:string,fenceLength:int,inComment:bool,commentLength:int,paragraphOpen:bool,headingOpen:bool}, inHeading: bool, quoteParagraph: bool, listColumns: array<int>, fenceItem: int|null, openBlock: array{int, string}|null} $scan
-     */
-    private function continuesOpenBlock(string $line, array &$scan): bool
-    {
-        [$column, $attributes] = $scan['openBlock'] ?? [0, ''];
-        $scan['openBlock'] = null;
-        if (IndentationHelper::isBlankLine($line) || strspn($line, " \t") <= $column) {
-            return false;
-        }
-        if ($attributes === 'reference') {
-            if (preg_match('/^\s*\S+[ \t]*$/', $line) !== 1 || $this->startsNewBlock($line)) {
-                return false;
-            }
-            $scan['openBlock'] = [$column, $attributes];
-
-            return true;
-        }
-        $end = AttributeParser::scanLine($line, 0, $attributes);
-        if ($end === null) {
-            $scan['openBlock'] = [$column, $attributes];
-        } elseif ($attributes === 'done' && trim(substr($line, $end + 1)) === '') {
-            $scan['state']['paragraphOpen'] = false;
-        }
-
-        return true;
+        return $block === null ? null : $start + $block[0];
     }
 
     /**
@@ -2861,7 +2869,7 @@ class BlockParser
      *
      * @param string $line
      * @param int $column
-     * @param array{state: array{inFence:bool,fenceChar:string,fenceLength:int,inComment:bool,commentLength:int,paragraphOpen:bool,headingOpen:bool}, inHeading: bool, quoteParagraph: bool, listColumns: array<int>, fenceItem: int|null, openBlock: array{int, string}|null} $scan
+     * @param array{state: array{inFence:bool,fenceChar:string,fenceLength:int,inComment:bool,commentLength:int,paragraphOpen:bool,headingOpen:bool}, inHeading: bool, quoteParagraph: bool, listColumns: array<int>, fenceItem: int|null, openBlock: array{string, int}|null} $scan
      *
      * @return string The text behind the markers.
      */
@@ -2901,7 +2909,7 @@ class BlockParser
      * Whether the scanner's open fence holds $line; a fence inside a list item ends with the item.
      *
      * @param string $line
-     * @param array{state: array{inFence:bool,fenceChar:string,fenceLength:int,inComment:bool,commentLength:int,paragraphOpen:bool,headingOpen:bool}, inHeading: bool, quoteParagraph: bool, listColumns: array<int>, fenceItem: int|null, openBlock: array{int, string}|null} $scan
+     * @param array{state: array{inFence:bool,fenceChar:string,fenceLength:int,inComment:bool,commentLength:int,paragraphOpen:bool,headingOpen:bool}, inHeading: bool, quoteParagraph: bool, listColumns: array<int>, fenceItem: int|null, openBlock: array{string, int}|null} $scan
      */
     private function fenceHoldsLine(string $line, array $scan): bool
     {
@@ -5670,8 +5678,35 @@ class BlockParser
         }
 
         $url = trim($matches[2] ?? '');
-        $indent = strspn($lines[$start], " \t");
+        $end = $this->referenceDefinitionEnd($lines, $start, strspn($lines[$start], " \t"));
+        for ($i = $start + 1; $i < $end; $i++) {
+            $url .= trim($lines[$i]);
+        }
 
+        $label = preg_replace('/\s+/', ' ', trim($matches[1])) ?? '';
+        // An empty label is a definition no reference can use, as in djot.js.
+        if ($this->collectingReferences && $label !== '') {
+            $this->references[$label] = new ReferenceDefinition(
+                $url,
+                $this->pendingAttributes,
+                $this->referenceSourceLine,
+            );
+        }
+        $this->pendingAttributes = [];
+        $this->pendingAttributeSourceLines = [];
+
+        return $end - $start;
+    }
+
+    /**
+     * Index after the last line of the reference definition on line $start.
+     *
+     * @param array<string> $lines
+     * @param int $start
+     * @param int $indent
+     */
+    private function referenceDefinitionEnd(array $lines, int $start, int $indent): int
+    {
         // Collect continuation lines: each is one more URL chunk, without
         // whitespace inside, indented past the definition's own `[`.
         $i = $start + 1;
@@ -5687,28 +5722,15 @@ class BlockParser
             }
             if (
                 strspn($nextLine, " \t") + $this->lostColumnsSince($lines, $start, $i) > $indent
-                && preg_match('/^\s*(\S+)[ \t]*$/', $nextLine, $contMatch)
+                && preg_match('/^\s*\S+[ \t]*$/', $nextLine)
             ) {
-                $url .= $contMatch[1];
                 $i++;
             } else {
                 break;
             }
         }
 
-        $label = preg_replace('/\s+/', ' ', trim($matches[1])) ?? '';
-        // An empty label is a definition no reference can use, as in djot.js.
-        if ($this->collectingReferences && $label !== '') {
-            $this->references[$label] = new ReferenceDefinition(
-                $url,
-                $this->pendingAttributes,
-                $this->referenceSourceLine,
-            );
-        }
-        $this->pendingAttributes = [];
-        $this->pendingAttributeSourceLines = [];
-
-        return $i - $start;
+        return $i;
     }
 
     /**
