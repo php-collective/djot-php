@@ -930,6 +930,7 @@ DJOT;
             'Djot-specific markers' => ["a. -  [x] x\n\ni) -  [x] y\n\n-{.x}  [x] z\n\n: -  [x] d\n\n-  [x] e", "a. -  [x] x\n\ni) -  [x] y\n\n-{.x}  [x] z\n\n: -  [x] d\n\n- [x] e"],
             'less-than sign that is no HTML' => ["-  [x] Verify latency < 50ms\n-  [ ] a <= b", "- [x] Verify latency < 50ms\n- [ ] a <= b"],
             'less-than sign before a letter' => ['-  [x] a<b', '- [x] a<b'],
+            'lone CR after text' => ["Notes\r\r-  [x] Done", "Notes\r\r- [x] Done"],
             'lone CR line ends' => ["-  [x] first\r-  [ ] second", "- [x] first\r- [ ] second"],
             'CRLF line ends' => ["-  [x] first\r\n-  [ ] second\r\n", "- [x] first\r\n- [ ] second\r\n"],
             'top-level item indented three columns' => ['   *  [ ] a', '   * [ ] a'],
@@ -1823,6 +1824,8 @@ DJOT;
             'placeholders in markup' => ['# {a}' . "\n\n**{b}** _{c}_ [{d}](u) ~~{e}~~", "# \\{a\\}\n\n*\\{b\\}* _\\{c\\}_ [\\{d\\}](u) {-\\{e\\}-}"],
             'attributes' => ['w{.a} [b](u){download} `c`{k} *d*{e} x{#i y=z}', 'w{.a} [b](u){download} `c`{k} _d_{e} x{#i y=z}'],
             'braces in code, math and autolinks' => ['`{a}` $\frac{a}{b}$ <http://a.b/{id}>', '`{a}` $`\frac{a}{b}` <http://a.b/{id}>'],
+            'attributes of other spans' => ['~~a~~{b} ==a=={b} ^a^{b} ~a~{b} id={id}', '{-a-}{b} {=a=}{b} ^a^{b} ~a~{b} id=\{id\}'],
+            'frontmatter' => ["---\ntitle: \"Hello {name}\"\n---\n\n{name}", "---\ntitle: \"Hello {name}\"\n---\n\n\\{name\\}"],
             'no attributes' => ['{0} { } \{a}', '{0} { } \{a}'],
         ];
     }

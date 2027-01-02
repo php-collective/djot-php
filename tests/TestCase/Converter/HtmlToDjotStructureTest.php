@@ -315,6 +315,7 @@ class HtmlToDjotStructureTest extends TestCase
         $this->assertSame("1. \\[x\\] Pack\n2. \\[ \\] Ship\n3. x\n", $convert('<ol><li><input type="checkbox" checked>Pack</li><li><input type="checkbox"> Ship</li><li>x</li></ol>'));
         $this->assertSame("1. \\[x\\] Pack\n\n   more\n", $convert('<ol><li><p><input type="checkbox" checked> Pack</p><p>more</p></li></ol>'));
         $this->assertSame("1. \\[x\\]\n\n   ```\n   x\n   ```\n", $convert('<ol><li><input type="checkbox" checked><pre><code>x</code></pre></li></ol>'));
+        $this->assertStringStartsWith("1. \\[ \\]\n", $convert('<ol><li><input type="checkbox"><ul><li>n</li></ul><p>after</p></li></ol>'));
         $this->assertSame("1. \\[ \\]\n\n  - n\n", $convert('<ol><li><input type="checkbox"><ul><li>n</li></ul></li></ol>'));
     }
 

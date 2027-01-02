@@ -528,6 +528,11 @@ BBCODE;
                 '[table][tr][td]Name[/td][td]Op[/td][/tr][tr][td]Less[/td][td]<[/td][/tr][tr][td]Power[/td][td][align=center]^[/align][/td][/tr][/table]',
                 '<table><tr><th>Name</th><th>Op</th></tr><tr><td>Less</td><td>&lt;</td></tr><tr><td>Power</td><td>^</td></tr></table>',
             ],
+            'brackets and markup beside a lone marker' => [
+                '[table][tr][td]a[/td][/tr][tr][td][1] <[/td][/tr][tr][td][sub]<[/sub][/td][/tr][/table]',
+                '<table><tr><th>a</th></tr><tr><td>[1] &lt;</td></tr><tr><td><sub>&lt;</sub></td></tr></table>',
+            ],
+            'rule at the start of an item' => ['[list][*][hr]b[*]c[/list]', '<ul><li><hr><p>b</p></li><li><p>c</p></li></ul>'],
             'placeholder' => ['Hello {name}, [b]{x}[/b]!', '<p>Hello {name}, <strong>{x}</strong>!</p>'],
             'brace markup of Djot' => ['{-a-} [s]a-} b[/s]', '<p>{-a-} <del>a-} b</del></p>'],
             'placeholder in a spoiler title' => ['[spoiler={t}]a[/spoiler]', '<div class="spoiler" title="{t}"><p>a</p></div>'],

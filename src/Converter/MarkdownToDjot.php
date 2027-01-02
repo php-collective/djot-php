@@ -162,6 +162,11 @@ class MarkdownToDjot
     protected int $inlineLine = 0;
 
     /**
+     * Index of the last frontmatter line, or -1
+     */
+    protected int $frontmatterLast = -1;
+
+    /**
      * How far a container fence without a closer was searched, by fence, quote depth and column.
      *
      * @var array<string, int>
@@ -295,7 +300,7 @@ class MarkdownToDjot
         $containerFenceClose = -2;
 
         $lineCount = count($lines);
-        $frontmatterEnd = $this->frontmatterEnd($lines);
+        $this->frontmatterLast = $frontmatterEnd = $this->frontmatterEnd($lines);
         // Content columns of the open list items, outermost first
         $itemColumns = [];
         // Marks a blank line in code, which the clean-up at the end must not drop
@@ -643,13 +648,15 @@ class MarkdownToDjot
 
             // GFM takes up to four spaces before a task box; Djot only one.
             if (isset($boxLines[$i])) {
-                // A lone CR ends a line for the Djot parser too, so each piece starts its own line.
+                $line = $this->escapeBoxLabel($this->taskBoxGap($line));
+            }
+            // A lone CR ends a line for the Djot parser too. Code or HTML may span those lines.
+            if (!$isLiteral && preg_match('/\r(?!\z)/', $line) === 1 && strpbrk($line, '`~<') === false) {
                 $line = preg_replace_callback(
-                    '/(?:\A|(?<=\r))[ \t]*[-*+][ \t]+\[[^\r]*/',
+                    '/(?<=\r)[ \t]*[-*+][ \t]+\[[^\r]*/',
                     fn (array $match): string => $this->taskBoxGap($match[0]),
                     $line,
                 ) ?? $line;
-                $line = $this->escapeBoxLabel($line);
             }
 
             // Convert inline formatting
@@ -1535,7 +1542,7 @@ class MarkdownToDjot
      */
     protected function holdPlaceholderBraces(string $line, array &$protected, array &$source): string
     {
-        if (!str_contains($line, '{')) {
+        if (!str_contains($line, '{') || $this->inlineLine <= $this->frontmatterLast) {
             return $line;
         }
         [$open, $close] = ["\x00BRACE0\x00", "\x00BRACE1\x00"];
@@ -1546,7 +1553,8 @@ class MarkdownToDjot
         $text = '[^\s*_(\["\']';
 
         return preg_replace(
-            '/<(?:[A-Za-z][A-Za-z0-9+.-]*+:|[^\s<>@]++@)[^\s<>]*+>(*SKIP)(*FAIL)'
+            '/(?:<(?:[A-Za-z][A-Za-z0-9+.-]*+:|[^\s<>@]++@)[^\s<>]*+>'
+            . '|(?:~~[^~]++~~|==[^=]++==|~[^~\s]++~|\^[^^\s]++\^)\{[^{}]*+\})(*SKIP)(*FAIL)'
             . '|(?<![\]`\x00})\\\\]|' . $text . '[*_]|' . $text . '[*_]{2}|' . $text . '[*_]{3})'
             . '\{([ \t]*+' . $word . '(?:[ \t]++' . $word . ')*+[ \t]*+)\}/',
             $open . '$1' . $close,

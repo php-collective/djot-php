@@ -2284,7 +2284,7 @@ class HtmlToDjot
                 if ($isOrdered && $checkboxInput !== null) {
                     // Djot has no ordered task list, so the box is text.
                     $box = $checkboxInput->hasAttribute('checked') ? '\\[x\\]' : '\\[ \\]';
-                    if ($firstIsInline && $contentParts !== []) {
+                    if ($firstIsInline && $contentParts !== [] && !isset($nestedLists[0])) {
                         $contentParts[0] = $box . ' ' . $contentParts[0];
                     } else {
                         $firstIsInline = true;

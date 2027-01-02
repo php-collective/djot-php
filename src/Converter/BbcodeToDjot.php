@@ -375,7 +375,11 @@ class BbcodeToDjot
         $output = $before === '' ? "\n\n" : "\n\n" . $before . "\n\n";
         foreach ($items as $index => $item) {
             $marker = $isOrdered ? ListNumber::format($type, $index + 1) . '. ' : '- ';
-            $output .= $marker . preg_replace('/\n(?=[^\n])/', "\n" . str_repeat(' ', strlen($marker)), trim($item)) . "\n";
+            if (!$isOrdered && str_starts_with(ltrim($item), '---')) {
+                // `- ---` is a rule of its own.
+                $marker = "-\n  ";
+            }
+            $output .= $marker . preg_replace('/\n(?=[^\n])/', "\n" . str_repeat(' ', $isOrdered ? strlen($marker) : 2), trim($item)) . "\n";
         }
 
         return $output . "\n";
@@ -539,18 +543,23 @@ class BbcodeToDjot
     protected function escapeCell(string $cell): string
     {
         // Tags without an equivalent are only removed later.
-        $text = trim((string)preg_replace('/\[[^\[\]]*\]/', '', $cell));
+        $text = trim($this->removeUnknownTags($cell));
 
         return $text === '<' || $text === '^' ? '\\' . $text : str_replace('|', '\\|', $cell);
     }
 
-    protected function cleanup(string $text): string
+    protected function removeUnknownTags(string $text): string
     {
         // Remove any remaining BBCode closing tags [/tag]
         $text = preg_replace('/\[\/[a-z][a-z0-9]*\]/i', '', $text) ?? $text;
 
         // Remove remaining BBCode opening tags with = attribute [tag=value]
-        $text = preg_replace('/\[[a-z][a-z0-9]*=[^\]]*\]/i', '', $text) ?? $text;
+        return preg_replace('/\[[a-z][a-z0-9]*=[^\]]*\]/i', '', $text) ?? $text;
+    }
+
+    protected function cleanup(string $text): string
+    {
+        $text = $this->removeUnknownTags($text);
 
         // Normalize multiple blank lines
         $text = preg_replace("/\n{3,}/", "\n\n", $text) ?? $text;
