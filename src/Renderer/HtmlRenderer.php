@@ -1389,7 +1389,8 @@ class HtmlRenderer implements RendererInterface
                         return '';
                     }
 
-                    return mb_chr($codepoint, 'UTF-8');
+                    // The names below are ASCII, so any other character only has to break them.
+                    return $codepoint < 0x80 ? chr($codepoint) : '?';
                 }
 
                 return $escape;

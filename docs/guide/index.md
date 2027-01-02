@@ -10,7 +10,7 @@ Install via Composer:
 composer require php-collective/djot
 ```
 
-**Requirements:** PHP 8.2+
+**Requirements:** PHP 8.2+ with the `ctype` extension. Converting HTML to Djot also needs the `dom` extension.
 
 ## Quick Start
 

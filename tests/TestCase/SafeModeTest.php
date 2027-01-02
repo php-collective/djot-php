@@ -446,4 +446,17 @@ class SafeModeTest extends TestCase
         $this->assertFalse($safeMode->isUrlSafe("da\tta:text/html,<script>"), 'Tab in data scheme');
         $this->assertFalse($safeMode->isUrlSafe("vb\x0bscript:alert(1)"), 'VT in vbscript scheme');
     }
+
+    public function testStyleWithEscapedNonAsciiCharacters(): void
+    {
+        $converter = new DjotConverter(safeMode: true);
+
+        foreach (['D800', 'e9', '10FFFF'] as $escape) {
+            $this->assertSame(
+                '<p><span style="color: \\' . $escape . " x\">a</span></p>\n",
+                $converter->convert('[a]{style="color: \\\\' . $escape . ' x"}'),
+            );
+        }
+        $this->assertStringNotContainsString('xpression', $converter->convert('[a]{style="color: \\\\65 xpression(1)"}'));
+    }
 }
