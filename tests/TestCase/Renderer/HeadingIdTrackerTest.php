@@ -551,4 +551,25 @@ class HeadingIdTrackerTest extends TestCase
 
         $this->assertSame(['fn', 'fnref1', 'fnref1-2', 'fn2', 'fn1'], $ids[1]);
     }
+
+    public function testFootnoteIdsLeaveOtherHeadingIdsAlone(): void
+    {
+        $html = (new DjotConverter())->convert("Note[^a] and [Title][].\n\n# fn2\n\n[^b]: # Title\n\n[^a]: # Title");
+
+        $this->assertStringContainsString('<a href="#Title">', $html);
+        $this->assertStringContainsString('<h1 id="Title">', $html);
+    }
+
+    public function testFootnoteIdsAvoidTransformedHeadingIds(): void
+    {
+        $converter = new DjotConverter();
+        $transform = static fn (string $id): string => str_replace('one', 'fn1', $id);
+        $converter->getHeadingIdTracker()->setIdTransformer($transform);
+        $converter->getParser()->setHeadingIdTransformer($transform);
+        $html = $converter->convert("Note[^a] and [one][].\n\n# one\n\n[^a]: Here");
+
+        $this->assertStringContainsString('<a href="#fn1">one</a>', $html);
+        $this->assertStringContainsString('<section id="fn1">', $html);
+        $this->assertStringContainsString('<li id="fn1-1">', $html);
+    }
 }

@@ -115,4 +115,27 @@ class DivFenceOpenerTest extends TestCase
             str_replace('<a id="fnref1" href="#fn1" role="doc-noteref"><sup>1</sup></a>', '[^a]', explode('<section', (new DjotConverter())->convert("::: note\ntext\n[^a]: ~~~\n:::\n\nEnd"))[0]),
         );
     }
+
+    #[DataProvider('markerProvider')]
+    public function testFenceBehindMarkersFollowsTheBlockParser(string $body, string $inside, string $after): void
+    {
+        $html = explode('<section role', (new DjotConverter())->convert("::: note\n$body"))[0];
+
+        $this->assertStringEndsWith("$inside</div>\n$after", $html);
+    }
+
+    /**
+     * @return array<string, array{string, string, string}>
+     */
+    public static function markerProvider(): array
+    {
+        return [
+            'heading in a footnote after a quote' => ["> text\n[^a]: # H\n  ~~~\n  :::\n  ~~~\n\nIn\n:::", "<p>In</p>\n", ''],
+            'heading in an item' => ["- # H\n  ~~~\n  :::\n  ~~~\n\nIn\n:::", "<p>In</p>\n", ''],
+            'empty footnote in an item' => ["- [^a]:\n    ~~~\n  :::\n\nOut", "</ul>\n", "<p>Out</p>\n"],
+            'footnote marker in a term' => [": [^a]: ~~~\n    :::\n\nOut", "</dl>\n", "<p>Out</p>\n"],
+            'footnote marker in a heading' => ["# H\n[^a]: ~~~ php\n  :::\n\nOut", "</h1>\n", "<p>Out</p>\n"],
+            'heading in an item takes the next line' => ["- # H\nx\n[^a]: ~~~\n  :::\n  ~~~\n\nIn\n:::", "<p>In</p>\n", ''],
+        ];
+    }
 }

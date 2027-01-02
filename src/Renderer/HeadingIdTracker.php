@@ -137,42 +137,23 @@ class HeadingIdTracker
     }
 
     /**
-     * Settle all heading ids before footnote ids are taken, if a heading could want one of those
+     * Settle the ids of headings such as `# fn1` before footnote ids are taken
      *
-     * A heading keeps its id, and the footnote takes the next free one.
+     * The heading keeps its id, and the footnote takes the next free one.
      */
-    public function reserveFootnoteLikeHeadingIds(Node $document): void
-    {
-        $headings = [];
-        $collides = false;
-        $this->collectHeadings($document, $headings);
-        foreach ($headings as $heading) {
-            $text = $this->extractPlainText($heading, forId: true);
-            if (preg_match('/\p{N}/u', $text) !== 0 && preg_match('/^fn(?:ref)?[0-9]/', $this->normalizeId($text)) === 1) {
-                $collides = true;
-
-                break;
-            }
-        }
-        if (!$collides) {
-            return;
-        }
-        foreach ($headings as $heading) {
-            $this->getIdForHeading($heading);
-        }
-    }
-
-    /**
-     * @param \Djot\Node\Node $node
-     * @param list<\Djot\Node\Block\Heading> $headings
-     */
-    private function collectHeadings(Node $node, array &$headings): void
+    public function reserveFootnoteLikeHeadingIds(Node $node): void
     {
         foreach ($node->getNestedNodes() as $child) {
             if ($child instanceof Heading) {
-                $headings[] = $child;
+                $text = $this->extractPlainText($child, forId: true);
+                if (
+                    ($this->idTransformer !== null || preg_match('/\p{N}/u', $text) !== 0)
+                    && preg_match('/^fn(?:ref)?[0-9]/', $this->normalizeId($text)) === 1
+                ) {
+                    $this->getIdForHeading($child);
+                }
             } elseif ($child instanceof BlockNode) {
-                $this->collectHeadings($child, $headings);
+                $this->reserveFootnoteLikeHeadingIds($child);
             }
         }
     }

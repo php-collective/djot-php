@@ -2749,7 +2749,12 @@ class BlockParser
         ) {
             $state['paragraphOpen'] = false;
         }
+        // A heading in an item or footnote ends at a marker outside of it.
+        if ($scan['inHeading'] && $innermostItem !== null && $indent <= $innermostItem && $this->containerContent($trimmed) !== null) {
+            $scan['inHeading'] = false;
+        }
         $paragraphWasOpen = $state['paragraphOpen'];
+        $content = $trimmed;
         $this->trackBlockQuoteLazyState($line, $state);
         if (!$wasInBlock && $state['inFence']) {
             while ($scan['listColumns'] !== [] && end($scan['listColumns']) >= $indent) {
@@ -2763,17 +2768,13 @@ class BlockParser
 
             return;
         }
-        if (!$paragraphWasOpen || !$state['paragraphOpen']) {
+        $continuesHeading = $scan['inHeading'] && !$this->isBlockElementStart($trimmed) && !$this->isSingleLineBlock($trimmed)
+            && $this->containerContent($trimmed) === null;
+        if (!$continuesHeading && (!$paragraphWasOpen || !$state['paragraphOpen'])) {
             while ($scan['listColumns'] !== [] && end($scan['listColumns']) >= $indent) {
                 array_pop($scan['listColumns']);
             }
-            if (
-                $this->containerContent($trimmed) !== null
-                && !preg_match('/^(?:[-*][ \t]*){3,}$/', $trimmed)
-            ) {
-                $scan['listColumns'][] = $indent;
-                $this->trackFenceBehindMarker($trimmed, $indent, $scan);
-            }
+            $content = $this->enterContainers($trimmed, $indent, $scan);
         }
         if (!$paragraphWasOpen && $state['paragraphOpen'] && $this->onlyContainerMarkers($trimmed)) {
             $state['paragraphOpen'] = false;
@@ -2790,46 +2791,56 @@ class BlockParser
         // A heading (with its continuation lines), thematic break, table row or
         // attribute line opens no paragraph that would turn a fence line into text.
         $scan['inHeading'] = ($scan['inHeading'] && !$this->isBlockElementStart($trimmed) && !$this->isSingleLineBlock($trimmed))
-            || (!$paragraphWasOpen && preg_match('/^#+(?:[ \t]|$)/', $trimmed) === 1);
-        if ($scan['inHeading'] || (!$paragraphWasOpen && $this->isSingleLineBlock($trimmed))) {
+            || (!$paragraphWasOpen && preg_match('/^#+(?:[ \t]|$)/', $content) === 1);
+        if ($scan['inHeading'] || (!$paragraphWasOpen && $this->isSingleLineBlock($content))) {
             $state['paragraphOpen'] = false;
         }
     }
 
     /**
-     * Open the code fence that starts on the line of its list or footnote marker (`- ``` php`, `[^a]: ~~~`).
+     * Enter the list items and footnotes that open on a div body line, and a code fence behind their markers.
      *
      * @param string $line
      * @param int $column
      * @param array{state: array{inFence:bool,fenceChar:string,fenceLength:int,inComment:bool,commentLength:int,paragraphOpen:bool,headingOpen:bool}, inHeading: bool, quoteParagraph: bool, listColumns: array<int>, fenceItem: int|null} $scan
+     *
+     * @return string The text behind the markers.
      */
-    private function trackFenceBehindMarker(string $line, int $column, array &$scan): void
+    private function enterContainers(string $line, int $column, array &$scan): string
     {
-        if (!$this->mayHoldFence($line)) {
-            return;
+        // A heading takes a line that only looks like a footnote.
+        if (str_starts_with($line, '[^') && $scan['inHeading'] && !$this->startsHeadingBlock($line)) {
+            return $line;
         }
-        $columns = [];
+        $mayHoldFence = $this->mayHoldFence($line);
         for ($level = 0; $level < self::MAX_NESTING_DEPTH; $level++) {
-            $content = $this->containerContent($line);
+            $content = preg_match('/^(?:[-*][ \t]*){3,}$/', $line) === 1 ? null : $this->containerContent($line);
             if ($content === null) {
-                return;
+                break;
             }
-            $columns[] = $column;
+            $scan['listColumns'][] = $column;
+            $scan['inHeading'] = false;
             $content = ltrim($content, " \t");
-            $fence = $this->fencedBlockParser->parseCodeFenceOpener($content);
+            $fence = $mayHoldFence ? $this->fencedBlockParser->parseCodeFenceOpener($content) : null;
             if ($fence !== null) {
-                $scan['listColumns'] = [...$scan['listColumns'], ...array_slice($columns, 1)];
                 $scan['fenceItem'] = $column;
                 $scan['state']['inFence'] = true;
                 $scan['state']['fenceChar'] = $fence['char'];
                 $scan['state']['fenceLength'] = $fence['length'];
                 $scan['state']['paragraphOpen'] = false;
 
-                return;
+                return $content;
             }
+            // A footnote marker in a definition is text of the term.
+            $isTerm = $line[0] === ':' && str_starts_with($content, '[^');
             $column += strlen($line) - strlen($content);
             $line = $content;
+            if ($isTerm) {
+                break;
+            }
         }
+
+        return $line;
     }
 
     /**
