@@ -509,4 +509,50 @@ BBCODE;
     {
         $this->assertSame("a \x02L0\x02 `x`\n", $this->converter->convert("a \x02L0\x02 [c]x[/c]"));
     }
+
+    #[DataProvider('keptContentProvider')]
+    public function testKeepsContentAndContainers(string $bbcode, string $html): void
+    {
+        $rendered = (new DjotConverter())->convert($this->converter->convert($bbcode));
+
+        $this->assertSame($html, str_replace("\n", '', $rendered));
+    }
+
+    /**
+     * @return array<string, array{string, string}>
+     */
+    public static function keptContentProvider(): array
+    {
+        return [
+            'cells that look like merge markers' => [
+                '[table][tr][td]Name[/td][td]Op[/td][/tr][tr][td]Less[/td][td]<[/td][/tr][tr][td]Power[/td][td][align=center]^[/align][/td][/tr][/table]',
+                '<table><tr><th>Name</th><th>Op</th></tr><tr><td>Less</td><td>&lt;</td></tr><tr><td>Power</td><td>^</td></tr></table>',
+            ],
+            'brackets and markup beside a lone marker' => [
+                '[table][tr][td]a[/td][/tr][tr][td][1] <[/td][/tr][tr][td][sub]<[/sub][/td][/tr][/table]',
+                '<table><tr><th>a</th></tr><tr><td>[1] &lt;</td></tr><tr><td><sub>&lt;</sub></td></tr></table>',
+            ],
+            'rule at the start of an item' => ['[list][*][hr]b[*]c[/list]', '<ul><li><hr><p>b</p></li><li><p>c</p></li></ul>'],
+            'placeholder' => ['Hello {name}, [b]{x}[/b]!', '<p>Hello {name}, <strong>{x}</strong>!</p>'],
+            'brace markup of Djot' => ['{-a-} [s]a-} b[/s]', '<p>{-a-} <del>a-} b</del></p>'],
+            'placeholder in a spoiler title' => ['[spoiler={t}]a[/spoiler]', '<div class="spoiler" title="{t}"><p>a</p></div>'],
+            'parenthesis in a link' => ['[url=https://example.org/a)b]Store[/url]', '<p><a href="https://example.org/a)b">Store</a></p>'],
+            'parenthesis in an image' => ['[img]https://example.org/a)b.jpg[/img]', '<p><img alt="" src="https://example.org/a)b.jpg"></p>'],
+            'parentheses in pairs' => ['[url=https://example.org/a_(b)]Store[/url]', '<p><a href="https://example.org/a_(b)">Store</a></p>'],
+            'rule in a quote' => ['[quote]first[hr]second[/quote]', '<blockquote><p>first</p><hr><p>second</p></blockquote>'],
+            'rule in text' => ['first[hr]second', '<p>first</p><hr><p>second</p>'],
+            'spoilers in a list' => [
+                '[list][*]a[*][spoiler]b[/spoiler][*][spoiler=T]c[/spoiler][/list]',
+                '<ul><li>a</li><li><div class="spoiler"><p>b</p></div></li><li><div class="spoiler" title="T"><p>c</p></div></li></ul>',
+            ],
+            'table in a quote' => [
+                '[quote][table][tr][td]Name[/td][/tr][tr][td]Sam[/td][/tr][/table][/quote]',
+                '<blockquote><table><tr><th>Name</th></tr><tr><td>Sam</td></tr></table></blockquote>',
+            ],
+            'quote and list in a spoiler' => [
+                '[spoiler][quote]q[/quote][list][*]1[*]2[/list][/spoiler]',
+                '<div class="spoiler"><blockquote><p>q</p></blockquote><ul><li>1</li><li>2</li></ul></div>',
+            ],
+        ];
+    }
 }

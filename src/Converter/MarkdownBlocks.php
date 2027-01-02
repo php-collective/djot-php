@@ -111,6 +111,13 @@ final class MarkdownBlocks
     private string $holding = '';
 
     /**
+     * Indexes of the result lines with a one-character box such as `[x]` right after a bullet.
+     *
+     * @var array<int, true>
+     */
+    private array $boxLines = [];
+
+    /**
      * Cells in the header row of the open table
      */
     private int $columns = 0;
@@ -130,7 +137,8 @@ final class MarkdownBlocks
      * @param int $start Index of the first line that is no metadata
      * @param string $key Start of the placeholders, which is not in the lines
      *
-     * @return array{array<int, string>, array<string, string>} The lines, and the code for each placeholder in them
+     * @return array{array<int, string>, array<string, string>, array<int, true>} The lines, the code for each
+     *     placeholder in them, and the indexes of the lines that may start a task
      */
     public static function normalize(array $lines, int $start, string $key): array
     {
@@ -141,7 +149,7 @@ final class MarkdownBlocks
             $i = $blocks->addLine($i);
         }
 
-        return [$blocks->result, $blocks->held];
+        return [$blocks->result, $blocks->held, $blocks->boxLines];
     }
 
     /**
@@ -317,6 +325,9 @@ final class MarkdownBlocks
         }
         $this->leaf = 'paragraph';
         $this->openRun = 0;
+        if ($opened && preg_match('/^\[.\](?:\s|$)/', $text) === 1 && in_array(end($this->containers)['type'] ?? '', ['-', '*', '+'], true)) {
+            $this->boxLines[count($this->result)] = true;
+        }
         // Djot takes a label without a destination for a definition.
         $this->addParagraphLine($text, preg_match('/^\[(?!\^)[^\[\]]+\]:[ \t]*$/', $text) === 1 ? '\\' . $text : $text);
 
@@ -546,14 +557,25 @@ final class MarkdownBlocks
         }
         $start = str_starts_with($row, '|') ? '' : '| ';
         $end = $row !== '|' && $this->endsWithPipe($row) ? substr($text, strlen($row)) : ' |';
+        $djot = $this->escapeSpanMarkers($start . $row . $end);
         if ($this->leaf === 'table') {
-            $this->replaceText($text, $this->padRow($start . $row . $end));
+            $this->replaceText($text, $this->padRow($djot));
 
             return;
         }
         $this->leaf = 'separator';
         $this->columns = $this->countCells($text);
-        $this->replaceText($text, $start . $row . $end);
+        $this->replaceText($text, $djot);
+    }
+
+    /**
+     * Alone in a cell, `<` and `^` would merge it with the one beside or above it.
+     */
+    private function escapeSpanMarkers(string $row): string
+    {
+        $marker = '/(?<!\\\\)\|[ \t]*+\K[<^](?=[ \t]*+\|)/';
+
+        return preg_match($marker, $row) === 1 && $this->hasPlainCells($row) ? (string)preg_replace($marker, '\\\\$0', $row) : $row;
     }
 
     /**

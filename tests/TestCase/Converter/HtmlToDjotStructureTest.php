@@ -307,4 +307,60 @@ class HtmlToDjotStructureTest extends TestCase
             (new HtmlToDjot())->convert($html),
         );
     }
+
+    public function testKeepsCheckboxesInOrderedLists(): void
+    {
+        $convert = static fn (string $html): string => (new HtmlToDjot())->convert($html);
+
+        $this->assertSame("1. \\[x\\] Pack\n2. \\[ \\] Ship\n3. x\n", $convert('<ol><li><input type="checkbox" checked>Pack</li><li><input type="checkbox"> Ship</li><li>x</li></ol>'));
+        $this->assertSame("1. \\[x\\] Pack\n\n   more\n", $convert('<ol><li><p><input type="checkbox" checked> Pack</p><p>more</p></li></ol>'));
+        $this->assertSame("1. \\[x\\]\n\n   ```\n   x\n   ```\n", $convert('<ol><li><input type="checkbox" checked><pre><code>x</code></pre></li></ol>'));
+        $this->assertStringStartsWith("1. \\[ \\]\n", $convert('<ol><li><input type="checkbox"><ul><li>n</li></ul><p>after</p></li></ol>'));
+        $this->assertSame("1. \\[ \\]\n\n  - n\n", $convert('<ol><li><input type="checkbox"><ul><li>n</li></ul></li></ol>'));
+    }
+
+    public function testKeepsTheIdsOfASectionAndItsHeading(): void
+    {
+        foreach (['intro', 'Intro'] as $id) {
+            $djot = (new HtmlToDjot())->convert("<section id=\"$id\"><h2 id=\"start\" class=\"k\">Intro</h2><p>a</p></section><p>b</p>");
+
+            $this->assertSame(
+                "<div id=\"$id\">\n<h2 id=\"start\" class=\"k\">Intro</h2>\n<p>a</p>\n</div>\n<p>b</p>\n",
+                (new DjotConverter())->convert($djot),
+            );
+        }
+        $this->assertStringNotContainsString(':::', (new HtmlToDjot())->convert('<section id="a"><h2 id="a">Intro</h2></section>'));
+    }
+
+    public function testKeepsTheErrorSettingOfLibxml(): void
+    {
+        $previous = libxml_use_internal_errors(false);
+        try {
+            foreach ([false, true] as $setting) {
+                libxml_use_internal_errors($setting);
+                (new HtmlToDjot())->convert('<p>Hello</b></p>');
+
+                $this->assertSame($setting, libxml_use_internal_errors());
+            }
+        } finally {
+            libxml_use_internal_errors($previous);
+        }
+    }
+
+    public function testLongInlineContentTakesLinearTime(): void
+    {
+        $seconds = static function (int $count): float {
+            $html = '<div>' . str_repeat('<b>Station 12</b> Wind from the north at 10 km/h, pressure 1014 hPa, air temperature 18 degrees.<br>', $count) . '</div>';
+            $converter = new HtmlToDjot();
+            $before = getrusage();
+            $converter->convert($html);
+            $after = getrusage();
+
+            return $after['ru_utime.tv_sec'] - $before['ru_utime.tv_sec'] + ($after['ru_utime.tv_usec'] - $before['ru_utime.tv_usec']) / 1e6;
+        };
+        $seconds(100);
+
+        // Sixteen times the input: linear work takes about 16 times as long, copies of the text about 60.
+        $this->assertLessThan(32, $seconds(16000) / max(0.001, $seconds(1000)));
+    }
 }
