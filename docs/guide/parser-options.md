@@ -215,27 +215,24 @@ Output:
 
 Note: Soft break rendering is controlled separately via `SoftBreakMode` - see the [Soft Break Modes](#soft-break-modes) section above.
 
-#### Lone marker lines are not blocks
+#### One marker line is enough
 
-Hard-wrapped prose frequently starts a line with `-`, `*`, `+`, `>` or `|` as an
-arithmetic/comparison operator or pipe rather than a list/quote/table marker:
+A single line that starts with a marker interrupts the paragraph. This also
+applies to wrapped prose where the character is an operator:
 
 ```text
-Die Frage ist, wann ist x = 5
-* 3 + 17 wahr.
+The total is 5
+* 3 + 17
 ```
 
-To avoid turning these into spurious lists, a **single** marker line followed by
-ordinary prose does *not* interrupt a paragraph. A bullet/blockquote/table
-marker only interrupts when it forms a *real* block:
+This gives a paragraph and a list. Put a backslash in front of the character
+(`\* 3 + 17`) to keep the line in the paragraph.
 
-- two or more consecutive marker lines (`- a` / `- b`, or `> a` / `> b`), **or**
-- a marker line with an indented continuation (`- item` / `  more`), **or**
-- it is preceded by a blank line (then any single marker starts a block).
+These lines stay text:
 
-This mirrors the existing rule that only `1.` (not `5.` or `1985.`) interrupts
-a paragraph as an ordered list. Headings (`#`) and code/comment/div fences are
-unambiguous and still interrupt on a single line.
+- an empty marker (`-` or `1.` with no text)
+- a `|` that forms no table row
+- a list number other than 1 (`5.` or `1985.`)
 
 ### Preventing Block Interruption with Escaping
 

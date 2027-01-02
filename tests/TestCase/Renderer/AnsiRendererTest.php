@@ -306,4 +306,12 @@ class AnsiRendererTest extends TestCase
 
         $this->assertSame("    first\n    second\n", $renderer->render($document));
     }
+
+    public function testWidthsCountCharacters(): void
+    {
+        $output = (string)preg_replace('/\033\[[0-9;]*m/', '', $this->renderer->render($this->converter->parse("# Zürich ✓\n\n| Zürich |\n| 東京 |\n| Paris |")));
+
+        $this->assertStringContainsString("Zürich ✓\n════════\n", $output);
+        $this->assertStringContainsString("│ Zürich │\n│ 東京     │\n│ Paris  │", $output);
+    }
 }

@@ -480,7 +480,7 @@ class AnsiRenderer implements RendererInterface
             if (!$this->useUnicode) {
                 $underlineChar = $level === 1 ? '=' : '-';
             }
-            $underline = str_repeat($underlineChar, mb_strlen($content));
+            $underline = str_repeat($underlineChar, $this->characterCount($content));
             $styled .= "\n" . $this->style($underline, $color);
         }
 
@@ -650,7 +650,7 @@ class AnsiRenderer implements RendererInterface
                 $content = trim($this->renderChildren($cell));
                 // Strip ANSI codes for width calculation
                 $plainContent = preg_replace('/\033\[[0-9;]*m/', '', $content) ?? $content;
-                $width = mb_strlen($plainContent);
+                $width = $this->characterCount($plainContent);
                 $colWidths[$colIndex] = max($colWidths[$colIndex] ?? 0, $width);
                 $cells[] = ['content' => $content, 'plain' => $plainContent, 'isHeader' => $row->isHeader()];
                 $colIndex++;
@@ -746,7 +746,7 @@ class AnsiRenderer implements RendererInterface
         $parts = [];
         foreach ($cells as $index => $cell) {
             $width = $colWidths[$index] ?? 0;
-            $padding = $width - mb_strlen($cell['plain']);
+            $padding = $width - $this->characterCount($cell['plain']);
             $content = $cell['content'] . str_repeat(' ', $padding);
 
             if ($cell['isHeader']) {
@@ -1014,5 +1014,13 @@ class AnsiRenderer implements RendererInterface
         ];
 
         return strtr($text, $map);
+    }
+
+    /**
+     * Number of UTF-8 characters, without ext-mbstring.
+     */
+    protected function characterCount(string $text): int
+    {
+        return strlen($text) - (int)preg_match_all('/[\x80-\xBF]/', $text);
     }
 }

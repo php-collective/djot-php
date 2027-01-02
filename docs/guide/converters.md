@@ -90,7 +90,7 @@ $djot = $converter->convert($bbcodeText);
 | `[code]...[/code]` | ` ```...``` ` |
 | `[code=php]...[/code]` | ` ```php...``` ` |
 | `[quote]...[/quote]` | `> ...` |
-| `[quote=Author]...[/quote]` | `> *Author wrote:*` + quoted |
+| `[quote=Author]...[/quote]` | `> ...` with `^ Author` below |
 | `[list][*]...[/list]` | `- ...` |
 | `[list=1][*]...[/list]` | `1. ...` |
 | `[hr]` | `---` |

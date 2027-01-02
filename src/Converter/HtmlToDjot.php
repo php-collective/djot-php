@@ -633,6 +633,9 @@ class HtmlToDjot
 
     protected function parseHtml(string $markup, ?bool &$tooDeep): DOMDocument
     {
+        if (!class_exists(DOMDocument::class)) {
+            throw new RuntimeException('Converting HTML to Djot requires the PHP extension "dom".');
+        }
         $doc = new DOMDocument();
         $doc->encoding = 'UTF-8';
 

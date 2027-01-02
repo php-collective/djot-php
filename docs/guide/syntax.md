@@ -141,21 +141,20 @@ nothing after it is therefore a valid (empty) code block, not an inline code
 span.
 :::
 
-::: info Language specifier must be a single token
-After the opening fence, only a single-token language specifier (optionally
-surrounded by whitespace) is allowed - "nothing else". A would-be info string
-with internal whitespace is **not** a code block opener: the backtick form
-falls through to an inline verbatim span, and the tilde form to a plain
-paragraph.
+::: info What may follow the opening fence
+Djot allows only a language without spaces (optionally surrounded by
+whitespace). djot-php also allows
+[line numbers and a label](/reference/enhancements#line-numbers-and-labels-in-code-block-headers):
+`php #`, `php #=5`, `php [config.php]`. With any other text, the line is **not**
+a code block opener: the backtick form falls through to an inline verbatim span,
+and the tilde form to a plain paragraph.
 
 | Input | Result |
 |-------|--------|
 | `` ``` `` | empty code block |
 | `` ``` php `` | code block, `language-php` |
+| `` ``` php #=5 `` | code block with line numbers from 5 |
 | `` ``` not a code block `` | inline `<code>` span (not a code block) |
-
-The enhanced [code group](/extensions/) syntax (`lang [Label]`) is the one
-exception, and only applies to fences that have content lines.
 :::
 
 ### Block Quotes
@@ -1105,7 +1104,7 @@ Use `\^` or `\<` for literal characters. Content like `a < b` is NOT treated as 
 
 ### Thematic Breaks
 
-Use `***`, `---`, or `___` (3+ characters) on a line by itself.
+Use `***` or `---` (3+ characters) on a line by itself. Spaces between the characters are allowed. Underscores (`___`) make no thematic break.
 
 **Input:**
 ```djot
