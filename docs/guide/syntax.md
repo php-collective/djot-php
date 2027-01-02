@@ -145,7 +145,7 @@ span.
 Djot allows only a language without spaces (optionally surrounded by
 whitespace). djot-php also allows
 [line numbers and a label](/reference/enhancements#line-numbers-and-labels-in-code-block-headers):
-`php #`, `php #=5`, `php [config.php]`. Such a fence needs content below it, and
+`php #`, `php #=5`, `php [config.php]`. Such a fence needs a line below it, and
 your highlighter has to add the numbers. With any other text, the line is
 **not** a code block opener: the backtick form falls through to an inline verbatim span,
 and the tilde form to a plain paragraph.
